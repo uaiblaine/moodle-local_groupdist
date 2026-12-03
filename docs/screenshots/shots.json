@@ -1,0 +1,48 @@
+[
+  {
+    "name": "distribute-options",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/distribute.php?id=111&groupids=502,505,507,508,509,510",
+    "caption": "The distribution options: member filters, allocation order, affinity rules and seats for the selected groups",
+    "camp": true,
+    "viewport": "1440x1440"
+  },
+  {
+    "name": "preview",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/distribute.php?id=111&groupids=502,505,507,508,509,510",
+    "caption": "The preview before anything is written: totals, warnings and a sample of members for each group",
+    "camp": true,
+    "actions": [
+      {
+        "click": "input[name=\"previewbutton\"]"
+      },
+      {
+        "wait-for": "[data-region=\"groups\"] *"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "viewport": "1440x1440"
+  },
+  {
+    "name": "bulk-edit",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/bulkedit.php?id=111&groupids=502,505,507,508,509,510",
+    "caption": "Bulk edit groups: seats, location and other group fields edited inline for every selected group",
+    "camp": true,
+    "viewport": "1440x1100"
+  },
+  {
+    "name": "settings",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/admin/settings.php?section=local_groupdist",
+    "caption": "Plugin settings: audit retention, affinity rule limit and clean-up on uninstall",
+    "camp": true
+  }
+]

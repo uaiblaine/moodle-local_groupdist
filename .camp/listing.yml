@@ -35,13 +35,15 @@ labels:
   - fully-free
 links:
   issues: https://github.com/uaiblaine/moodle-local_groupdist/issues
-  changelog: https://github.com/uaiblaine/moodle-local_groupdist/blob/main/CHANGELOG.md
+  changelog: https://github.com/uaiblaine/moodle-local_groupdist/blob/MOODLE_503_STABLE/CHANGELOG.md
 screenshots:
   - path: docs/screenshots/camp/01-distribute-options.png
-    caption: "The distribution options: member filters, allocation order, affinity rules and seats for the selected groups"
+    caption: "The distribution options: who takes part, allocation order, an affinity rule by cohort and seats for six groups"
   - path: docs/screenshots/camp/02-preview.png
-    caption: "The preview before anything is written: totals, warnings and a sample of members for each group"
+    caption: "The preview before anything is written: totals, warnings and a sample of members for each group, within its seats"
   - path: docs/screenshots/camp/03-bulk-edit.png
     caption: "Bulk edit groups: seats, location and other group fields edited inline for every selected group"
-  - path: docs/screenshots/camp/04-settings.png
+  - path: docs/screenshots/camp/04-audit-log.png
+    caption: "The distribution log: the options and rules of an applied run, and where each participant was placed and why"
+  - path: docs/screenshots/camp/05-settings.png
     caption: "Plugin settings: audit retention, affinity rule limit and clean-up on uninstall"

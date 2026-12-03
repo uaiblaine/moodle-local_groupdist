@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   repository: many sites install straight from GitHub. The package for the Moodle plugins
   directory stays English-only and is built apart.
 
+### Fixed
+
+- The bulk edit table shows the stored option of every select-type group custom field (a
+  "Shift" select, for example). Each cell's options lost their selected flag when the row was
+  built, so every select cell read blank even when the value was saved.
+
 ## v5.1-r3 (2025100602) - 2026-10-29
 
 ### Added

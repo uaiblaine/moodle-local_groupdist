@@ -248,6 +248,75 @@ final class bulkedit_page_test extends \advanced_testcase {
     }
 
     /**
+     * A select field's cell marks the stored option selected, in the row
+     * context and in the rendered table, and a group with no value for the
+     * field selects no option.
+     *
+     * Changes that must make it fail: letting the column's own unannotated
+     * options win over the annotated ones when build_row() assembles the cell,
+     * or comparing the option value with the stored value across types.
+     *
+     * @return void
+     */
+    public function test_a_select_cell_selects_the_stored_option(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $evening = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Evening class']);
+        $unset = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Unassigned class']);
+        $this->create_group_field('select', 'shift', [
+            'options' => "Morning\nAfternoon\nEvening",
+            'defaultvalue' => '',
+        ]);
+        group_handler::create()->instance_form_save((object) ['id' => $evening->id, 'customfield_shift' => 3]);
+
+        $columns = bulkedit_page::get_field_columns();
+        $data = group_handler::create()->get_instances_data([(int) $evening->id, (int) $unset->id], true);
+
+        // Precondition: the value is stored, so a blank cell can only be the row's doing.
+        $stored = array_column(array_map(function ($d): array {
+            return [$d->get_field()->get('shortname'), $d->get_value()];
+        }, $data[(int) $evening->id]), 1, 0);
+        $this->assertSame(3, (int) $stored['shift']);
+
+        $selected = function (array $row): array {
+            $cell = array_column($row['cells'], null, 'shortname')['shift'];
+            $flags = array_column($cell['options'], 'selected', 'label');
+            return array_keys(array_filter($flags));
+        };
+        $eveningrow = bulkedit_page::build_row($evening, $columns, $data[(int) $evening->id], 0);
+        $unsetrow = bulkedit_page::build_row($unset, $columns, $data[(int) $unset->id], 0);
+        $this->assertSame(['Evening'], $selected($eveningrow));
+        $this->assertSame([], $selected($unsetrow));
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $renderer = $PAGE->get_renderer('core');
+        $page = new bulkedit_page($course, [$evening, $unset]);
+        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $this->assertSame(2, preg_match_all('/<tr data-groupid="(\d+)".*?<\/tr>/s', $html, $rows));
+        $byid = array_combine($rows[1], $rows[0]);
+        $this->assertSame(['3'], $this->selected_options($byid[$evening->id], 'shift'));
+        $this->assertSame([], $this->selected_options($byid[$unset->id], 'shift'));
+    }
+
+    /**
+     * The values of the selected options inside one field's cell of a rendered row.
+     *
+     * @param string $rowhtml The rendered table row.
+     * @param string $shortname The field shortname.
+     * @return array The selected option values, as strings.
+     */
+    private function selected_options(string $rowhtml, string $shortname): array {
+        $cell = '/<td data-colkey="cf_' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
+        $this->assertSame(1, preg_match($cell, $rowhtml, $cellmatch), "No cell for {$shortname}.");
+        $this->assertSame(1, preg_match('/<select\b[^>]*data-fieldtype="select"[^>]*>.*?<\/select>/s', $cellmatch[0], $select));
+        preg_match_all('/<option value="([^"]*)"\s*selected\b/', $select[0], $options);
+        return $options[1];
+    }
+
+    /**
      * Each number input states the floor the inline save enforces and the
      * step its field allows: seats never below 0 and whole, even with the
      * field's own minimum cleared; another field its configured minimum and

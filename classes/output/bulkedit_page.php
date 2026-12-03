@@ -172,13 +172,14 @@ class bulkedit_page implements \renderable, \templatable {
             if ($column['isseats']) {
                 $seats = ($rawvalue === '') ? null : (int) $rawvalue;
             }
-            $cells[] = $column + [
+            // A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
+            $cells[] = array_merge($column, [
                 'value' => $rawvalue,
                 'displayvalue' => $displayvalue,
                 'checked' => $checked,
                 'options' => $options,
                 'empty' => $column['isseats'] && $rawvalue === '',
-            ];
+            ]);
         }
 
         $over = ($seats !== null && $members > $seats) ? $members - $seats : 0;

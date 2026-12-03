@@ -10,6 +10,7 @@
 # Verify with:  git check-attr export-ignore -- <path>
 # (a path marked "set" is excluded from the archive; "unspecified" ships).
 
+/.camp                export-ignore
 /.claude              export-ignore
 /.DS_Store            export-ignore
 /.gitattributes       export-ignore

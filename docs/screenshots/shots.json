@@ -1,0 +1,57 @@
+[
+  {
+    "name": "distribute-options",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/distribute.php?id=190&groupids=13690,13691,13692,13693,13694,13695&affinityrulesources[0]=cohort_98&affinityrulemodes[0]=together",
+    "caption": "The distribution options: who takes part, allocation order, an affinity rule by cohort and seats for six groups",
+    "camp": true,
+    "viewport": "1440x1440"
+  },
+  {
+    "name": "preview",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/distribute.php?id=190&groupids=13690,13691,13692,13693,13694,13695&affinityrulesources[0]=cohort_98&affinityrulemodes[0]=together",
+    "caption": "The preview before anything is written: totals, warnings and a sample of members for each group, within its seats",
+    "camp": true,
+    "actions": [
+      {
+        "click": "input[name=\"previewbutton\"]"
+      },
+      {
+        "wait-for": "[data-region=\"groups\"] *"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "viewport": "1440x1440"
+  },
+  {
+    "name": "bulk-edit",
+    "user": "gddemo.t01",
+    "theme": "boost",
+    "url": "/local/groupdist/bulkedit.php?id=190&groupids=13690,13691,13692,13693,13694,13695",
+    "caption": "Bulk edit groups: seats, location and other group fields edited inline for every selected group",
+    "camp": true,
+    "viewport": "1440x1100"
+  },
+  {
+    "name": "audit-log",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/local/groupdist/audit.php?id=190&run=3",
+    "caption": "The distribution log: the options and rules of an applied run, and where each participant was placed and why",
+    "camp": true,
+    "viewport": "1440x1100"
+  },
+  {
+    "name": "settings",
+    "user": "admin",
+    "theme": "boost",
+    "url": "/admin/settings.php?section=local_groupdist",
+    "caption": "Plugin settings: audit retention, affinity rule limit and clean-up on uninstall",
+    "camp": true
+  }
+]

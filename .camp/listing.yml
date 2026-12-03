@@ -1,0 +1,49 @@
+# CAMP listing (camp-registry.org): read with its screenshots from git at each `v*` tag.
+# Validate with `mdl camp lint`; the screenshots block is rewritten by `mdl shots` from
+# docs/screenshots/shots.json. Template: moodle-dev/templates/camp/listing.yml.
+name: Group distribution
+summary: Distribute course participants into selected groups with role and cohort filters, affinity rules, seat limits, a preview and an audit log.
+description: |
+  Group distribution adds a **Distribute participants** action to the course group management
+  page, for teachers and managers who must fill many groups fairly. Select existing groups,
+  choose who takes part (role, cohort, only active enrolments), how they are ordered (randomly
+  or alphabetically, like core's auto-create groups), and optionally keep users together or
+  apart by a profile field, a cohort or an existing course group, with several rules in
+  priority order. Each group's **Seats** capacity is respected, with optional overbooking.
+
+  - **A preview before anything is written**: totals, warnings and a sample of members per
+    group. The preview is recomputed from a seed, and applying refuses if enrolments changed
+    since. Runs above 500 memberships apply in the background with a progress bar.
+  - **Bulk edit groups**: a table of the selected groups for editing seats, location and any
+    other group custom field inline, with a per-row modal carrying every setting of core's own
+    group form.
+  - **A distribution log**: every applied run is kept as a snapshot, readable as a course
+    report, with a "Why here?" explanation for each placement.
+
+  Requires Moodle 5.3 on this branch (other Moodle versions have their own branches); no other
+  plugin is required. Seats and Location are core group custom fields, and memberships are
+  written through core's group API, stamped with the plugin's component.
+
+  Personal data: two tables, `local_groupdist_run` (one row per applied distribution: course,
+  who applied it, options and rules, outcome, time) and `local_groupdist_run_user` (one row per
+  participant of a run: their value for each rule, the planned group and whether it was
+  written). Rows are kept for 365 days by default (setting `auditretentiondays`, 0 keeps them
+  forever), removed with the course and pseudonymised when a user is deleted. One user
+  preference stores the collapsed columns of the bulk edit table. All of it is exported and
+  deleted through the Privacy API.
+labels:
+  - fully-free
+links:
+  issues: https://github.com/uaiblaine/moodle-local_groupdist/issues
+  changelog: https://github.com/uaiblaine/moodle-local_groupdist/blob/main/CHANGELOG.md
+screenshots:
+  - path: docs/screenshots/camp/01-distribute-options.png
+    caption: "The distribution options: who takes part, allocation order, an affinity rule by cohort and seats for six groups"
+  - path: docs/screenshots/camp/02-preview.png
+    caption: "The preview before anything is written: totals, warnings and a sample of members for each group, within its seats"
+  - path: docs/screenshots/camp/03-bulk-edit.png
+    caption: "Bulk edit groups: seats, location and other group fields edited inline for every selected group"
+  - path: docs/screenshots/camp/04-audit-log.png
+    caption: "The distribution log: the options and rules of an applied run, and where each participant was placed and why"
+  - path: docs/screenshots/camp/05-settings.png
+    caption: "Plugin settings: audit retention, affinity rule limit and clean-up on uninstall"

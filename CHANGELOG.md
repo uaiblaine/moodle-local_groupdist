@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The bulk edit table shows the stored option of every select-type group custom field (a
+  "Shift" select, for example). Each cell's options lost their selected flag when the row was
+  built, so every select cell read blank even when the value was saved.
+
+### Fixed
+
 - The plugins directory readiness test splits a stylesheet rule's selector list
   at top-level commas only: a comma inside `:not()`, `:is()`, `:where()` or
   `:has()` no longer cuts a selector into fragments that read as unscoped.

@@ -3,8 +3,8 @@
     "name": "distribute-options",
     "user": "admin",
     "theme": "boost",
-    "url": "/local/groupdist/distribute.php?id=111&groupids=502,505,507,508,509,510",
-    "caption": "The distribution options: member filters, allocation order, affinity rules and seats for the selected groups",
+    "url": "/local/groupdist/distribute.php?id=190&groupids=13690,13691,13692,13693,13694,13695&affinityrulesources[0]=cohort_98&affinityrulemodes[0]=together",
+    "caption": "The distribution options: who takes part, allocation order, an affinity rule by cohort and seats for six groups",
     "camp": true,
     "viewport": "1440x1440"
   },
@@ -12,8 +12,8 @@
     "name": "preview",
     "user": "admin",
     "theme": "boost",
-    "url": "/local/groupdist/distribute.php?id=111&groupids=502,505,507,508,509,510",
-    "caption": "The preview before anything is written: totals, warnings and a sample of members for each group",
+    "url": "/local/groupdist/distribute.php?id=190&groupids=13690,13691,13692,13693,13694,13695&affinityrulesources[0]=cohort_98&affinityrulemodes[0]=together",
+    "caption": "The preview before anything is written: totals, warnings and a sample of members for each group, within its seats",
     "camp": true,
     "actions": [
       {
@@ -30,10 +30,19 @@
   },
   {
     "name": "bulk-edit",
+    "user": "gddemo.t01",
+    "theme": "boost",
+    "url": "/local/groupdist/bulkedit.php?id=190&groupids=13690,13691,13692,13693,13694,13695",
+    "caption": "Bulk edit groups: seats, location and other group fields edited inline for every selected group",
+    "camp": true,
+    "viewport": "1440x1100"
+  },
+  {
+    "name": "audit-log",
     "user": "admin",
     "theme": "boost",
-    "url": "/local/groupdist/bulkedit.php?id=111&groupids=502,505,507,508,509,510",
-    "caption": "Bulk edit groups: seats, location and other group fields edited inline for every selected group",
+    "url": "/local/groupdist/audit.php?id=190&run=3",
+    "caption": "The distribution log: the options and rules of an applied run, and where each participant was placed and why",
     "camp": true,
     "viewport": "1440x1100"
   },

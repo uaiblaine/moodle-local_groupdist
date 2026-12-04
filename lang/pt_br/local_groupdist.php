@@ -166,6 +166,7 @@ $string['recapcohort'] = 'Coorte: {$a}';
 $string['recapoverbook'] = 'Overbooking: até +{$a} por grupo';
 $string['recaprole'] = 'Papel: {$a}';
 $string['recaprule'] = '{$a->index} · {$a->mode}: {$a->label}';
+$string['reshuffle'] = 'Sortear de novo';
 $string['rulechoosecohort'] = 'Escolha a coorte…';
 $string['rulechoosefield'] = 'Escolha o campo…';
 $string['rulechoosegroup'] = 'Escolha o grupo…';

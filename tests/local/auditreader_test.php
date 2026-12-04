@@ -459,6 +459,59 @@ final class auditreader_test extends \advanced_testcase {
     }
 
     /**
+     * A checkbox field rule reads Yes in the audit log, never the stored '1'.
+     *
+     * The run records the checkbox flag in its snapshot and the reader maps
+     * the value from it. Changes that must make it fail: not recording the
+     * flag, or not mapping on it.
+     */
+    public function test_checkbox_rule_reads_yes_and_no(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $destination = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma 01']);
+        $field = $generator->create_custom_profile_field([
+            'shortname' => 'needsaccess',
+            'name' => 'Needs accessibility support',
+            'datatype' => 'checkbox',
+            'visible' => PROFILE_VISIBLE_ALL,
+        ]);
+        foreach ([1, 1, 0] as $checked) {
+            $user = $generator->create_and_enrol($course);
+            profile_save_data((object) ['id' => $user->id, 'profile_field_needsaccess' => $checked]);
+        }
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $destination->id],
+            'affinityrules' => [['source' => 'profile_' . $field->id, 'mode' => options::AFFINITY_TOGETHER]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $this->assertTrue(json_decode($run->rulesjson, true)['rules'][0]['checkbox']);
+
+        $lines = [];
+        $sections = (new auditreader($run, $context))->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE);
+        foreach ($sections['sections'] as $section) {
+            foreach ($section['members'] as $member) {
+                foreach ($member['why'] as $why) {
+                    $lines[] = $why['text'];
+                }
+            }
+        }
+        $joined = implode(' | ', $lines);
+        $this->assertStringContainsString(get_string('yes'), $joined);
+        $this->assertStringNotContainsString('"1"', $joined, 'The stored checkbox value reached the audit output.');
+    }
+
+    /**
      * A native identity field is masked for a viewer who may not see it.
      *
      * Department is shown by core only when showuseridentity lists it, so a

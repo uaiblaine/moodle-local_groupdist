@@ -594,6 +594,46 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * A checkbox field rule shows Yes and No in the preview, never '1' and '0'.
+     */
+    public function test_checkbox_rule_shows_yes_and_no(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $generator = $this->getDataGenerator();
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(2, 0);
+
+        $generator->create_custom_profile_field([
+            'shortname' => 'needsaccess',
+            'name' => 'Needs accessibility support',
+            'datatype' => 'checkbox',
+            'visible' => PROFILE_VISIBLE_ALL,
+        ]);
+        $fieldid = (int) $DB->get_field('user_info_field', 'id', ['shortname' => 'needsaccess']);
+        foreach ([1, 1, 0, 0] as $checked) {
+            $user = $generator->create_and_enrol($course);
+            profile_save_data((object) ['id' => $user->id, 'profile_field_needsaccess' => $checked]);
+        }
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+
+        $result = $this->call($args + [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'profile_' . $fieldid, 'mode' => 'together']],
+        ]);
+
+        $badges = [];
+        foreach ($result['groups'] as $group) {
+            foreach ($group['members'] as $member) {
+                foreach ($member['affinities'] as $affinity) {
+                    $badges[] = $affinity['value'];
+                }
+            }
+        }
+        sort($badges);
+        $this->assertSame([get_string('no'), get_string('no'), get_string('yes'), get_string('yes')], $badges);
+    }
+
+    /**
      * A group from another course is rejected as a rule source, and one from
      * this course passes (control).
      */

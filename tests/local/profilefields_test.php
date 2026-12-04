@@ -448,4 +448,74 @@ final class profilefields_test extends \advanced_testcase {
         $this->assertStringNotContainsString('Turma A &amp; B', $label);
         $this->assertStringContainsString('Group:', $label);
     }
+
+    /**
+     * The builder offers every visible custom field whose values can group
+     * people, and only those; the audit's visibility check still accepts the
+     * rest.
+     *
+     * Changes that must make it fail: dropping the type filter from the offer,
+     * or moving it into get_fields() (a recorded run would turn masked).
+     *
+     * @return void
+     */
+    public function test_offered_fields_leave_out_text_areas_and_dates(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $context = \core\context\course::instance($generator->create_course()->id);
+
+        $ids = [];
+        foreach (['text', 'menu', 'checkbox', 'textarea', 'datetime'] as $datatype) {
+            $field = $generator->create_custom_profile_field([
+                'shortname' => 'f' . $datatype,
+                'name' => 'Field ' . $datatype,
+                'datatype' => $datatype,
+                'visible' => PROFILE_VISIBLE_ALL,
+                'param1' => $datatype === 'menu' ? "One\nTwo" : null,
+            ]);
+            $ids[$datatype] = 'profile_' . $field->id;
+        }
+
+        $offered = profilefields::get_offered_fields($context);
+        foreach (['text', 'menu', 'checkbox'] as $datatype) {
+            $this->assertArrayHasKey($ids[$datatype], $offered, "A {$datatype} field was not offered.");
+        }
+        foreach (['textarea', 'datetime'] as $datatype) {
+            $this->assertArrayNotHasKey($ids[$datatype], $offered, "A {$datatype} field was offered.");
+            $this->assertTrue(profilefields::is_allowed($ids[$datatype], $context), "A {$datatype} field turned masked.");
+        }
+        // The native columns are offered as before.
+        $this->assertArrayHasKey('city', $offered);
+    }
+
+    /**
+     * A checkbox profile field is recognised as one, and nothing else is.
+     *
+     * @return void
+     */
+    public function test_checkbox_source_is_recognised(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $checkbox = $generator->create_custom_profile_field([
+            'shortname' => 'needsaccess',
+            'name' => 'Needs accessibility support',
+            'datatype' => 'checkbox',
+        ]);
+        $text = $generator->create_custom_profile_field([
+            'shortname' => 'bench',
+            'name' => 'Bench',
+            'datatype' => 'text',
+        ]);
+
+        $this->assertTrue(profilefields::is_checkbox_source('profile_' . $checkbox->id));
+        $this->assertFalse(profilefields::is_checkbox_source('profile_' . $text->id));
+        $this->assertFalse(profilefields::is_checkbox_source('city'));
+        $this->assertFalse(profilefields::is_checkbox_source('cohort_' . $checkbox->id));
+        $this->assertSame(['1' => get_string('yes'), '0' => get_string('no')], profilefields::checkbox_labels());
+    }
 }

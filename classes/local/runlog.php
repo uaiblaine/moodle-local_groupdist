@@ -73,7 +73,12 @@ class runlog {
         $options = $distribution->options;
         $rules = [];
         foreach ($options->affinityrules->get_rules() as $rule) {
-            $rules[] = $rule + ['label' => profilefields::get_label($rule['source'], $context)];
+            $rules[] = $rule + [
+                'label' => profilefields::get_label($rule['source'], $context),
+                // The reader shows Yes and No from this flag, so a field whose
+                // type changes later never reinterprets the stored values.
+                'checkbox' => profilefields::is_checkbox_source($rule['source']),
+            ];
         }
         $groups = [];
         foreach ($distribution->groups as $group) {

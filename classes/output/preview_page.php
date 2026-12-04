@@ -108,9 +108,7 @@ class preview_page implements \renderable, \templatable {
         foreach ($options->affinityrules->get_rules() as $i => $rule) {
             $affinitychips[] = ['text' => get_string('recaprule', 'local_groupdist', (object) [
                 'index' => $i + 1,
-                'mode' => ($rule['mode'] === options::AFFINITY_TOGETHER)
-                    ? get_string('modetogether', 'local_groupdist')
-                    : get_string('modeapart', 'local_groupdist'),
+                'mode' => options::mode_label($rule['mode']),
                 'label' => profilefields::get_label($rule['source'], $this->context),
             ])];
         }

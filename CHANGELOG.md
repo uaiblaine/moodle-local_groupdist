@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Balance across groups**, a third affinity rule mode beside keep together and keep apart,
+  for profile field, cohort and course group sources: each value is spread over the groups in
+  proportion (30 holders over 8 groups land 4, 4, 4, 4, 4, 4, 3, 3), where keep apart stops
+  having a say once every group holds the value. In the placement order a balance rule weighs how
+  many holders of the value a group already has, list position still decides between rules, and
+  seats stay the only hard limit. The preview's *Rules report* shows a balance table per rule
+  (groups by values, the ideal, an overall row and a verdict), each group card names its value
+  furthest from the ideal, and the distribution log explains each placement with the group's count
+  and the ideal (2026100507). The idea and the balance table come from
+  [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups) by Kind of
+  Lost; no code was taken from it, and the balancing stays local and deterministic.
+- The *Affinity* section of the options form has a help text explaining the three modes.
+
 - **Shuffle again** in the preview footer, offered under the random allocation order: it draws
   a new seed and reloads the preview with the same options, so the teacher can look at another
   equally valid plan before applying (2026100506). The idea comes from the *Run again* button of

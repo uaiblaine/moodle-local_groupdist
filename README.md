@@ -11,8 +11,9 @@ The plugin adds a **"Distribute participants"** action to the course group
 management page (*Participants → Groups*). Select existing groups, choose who
 takes part (role, cohort, only active enrolments), how they are ordered
 (randomly or alphabetically, like core's auto-create groups), optionally keep
-users together or apart by a profile field, a cohort or an existing course
-group (several rules, in priority order), respect each
+users together, keep them apart or balance them across the groups by a profile
+field, a cohort or an existing course group (several rules, in priority
+order), respect each
 group's **Seats** capacity with optional overbooking — then inspect a preview
 (totals, warnings, sample members per group) before anything is written.
 
@@ -133,8 +134,9 @@ the group has members.
    groups and press **Distribute participants**.
 2. Choose the options: member source (role, cohort, only active enrolments,
    ignore users already in the selected groups), allocation order (random or
-   alphabetical), affinity rules (keep together / keep apart by a profile
-   field, a cohort or a course group, in priority order) and whether to
+   alphabetical), affinity rules (keep together, keep apart or balance across
+   groups by a profile field, a cohort or a course group, in priority order)
+   and whether to
    respect the **Seats** field, with optional overbooking. Text area and date
    custom fields are not offered, since their values do not group people; a
    checkbox field reads *Yes* and *No*. A profile field is
@@ -146,7 +148,11 @@ the group has members.
    users without a value in the affinity field, infeasible keep-apart
    constraints) and a sample of members per group, paged five groups at a
    time up to 25. Under the random order, **Shuffle again** draws another
-   random order with the same options and shows its plan instead.
+   random order with the same options and shows its plan instead. The
+   *Rules report* shows, for each balance rule, how many holders of each value
+   every group gets against the ideal (the value's holders over the number of
+   groups), flags any group two or more away from it, and each group card names
+   its value furthest from the ideal.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
    memberships changed since the preview, the apply refuses and asks for a
@@ -219,7 +225,7 @@ simply has no seats.
 Limitations
 -----------
 
-- Affinity (keep together / keep apart) considers the participants of the
+- Affinity (keep together, keep apart, balance) considers the participants of the
   current run. With *Ignore users already in the selected groups* off, a
   participant already in a selected group stays there and their values bind
   the others; members the role or cohort filter leaves out are not taken into
@@ -244,10 +250,13 @@ Acknowledgements
 
 Some ideas come from
 [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups)
-by Kind of Lost (GPL v3): the preview's **Shuffle again** follows its *Run
-again*, and the choice of which custom profile field types can be a rule
-source follows the types it balances on. No code was taken from it: this
-plugin computes every distribution locally, from its own allocator.
+by Kind of Lost (GPL v3): the **Balance across groups** rule mode and the
+preview's balance table follow its balancing by category and its per-field
+balance table, the preview's **Shuffle again** follows its *Run again*, and the
+choice of which custom profile field types can be a rule source follows the
+types it balances on. No code was taken from it: this plugin computes every
+distribution locally and deterministically, from its own allocator, and sends
+nothing to an outside service.
 
 License
 -------

@@ -609,4 +609,149 @@ final class allocator_test extends \basic_testcase {
         $this->assertSame([], $result->assignments);
         $this->assertSame(0, $result->count_memberships());
     }
+
+    /**
+     * How many holders of a value each group got, largest first.
+     *
+     * @param allocation $result The allocation.
+     * @param array $values The rule's value map (userid => value).
+     * @param string $value The value to count.
+     * @return array The per-group counts, sorted descending.
+     */
+    private function spread_of(allocation $result, array $values, string $value): array {
+        $counts = [];
+        foreach ($result->assignments as $userids) {
+            $counts[] = count(array_filter($userids, function (int $userid) use ($values, $value): bool {
+                return ($values[$userid] ?? '') === $value;
+            }));
+        }
+        rsort($counts);
+        return $counts;
+    }
+
+    /**
+     * A balance rule spreads a value in proportion, where keep apart follows group size.
+     *
+     * Thirty holders of one city and ten of another go into eight groups, four
+     * of them empty and four already holding four members the filters left
+     * out. Keep apart, the control, gives every group one holder and then
+     * falls back to the smallest group of the moment, so the empty groups
+     * soak up the value; the balance rule spreads it by its own count.
+     */
+    public function test_balance_spreads_a_value_in_proportion(): void {
+        $city = [];
+        foreach (range(1, 40) as $userid) {
+            $city[$userid] = ($userid <= 30) ? 'Fortaleza' : 'Recife';
+        }
+        $groups = array_map(function (int $id): array {
+            return $this->make_group($id, null, ($id > 4) ? 4 : 0);
+        }, range(1, 8));
+
+        $balance = allocator::allocate(array_keys($city), [$city], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+        $this->assertSame([4, 4, 4, 4, 4, 4, 3, 3], $this->spread_of($balance, $city, 'Fortaleza'));
+        $this->assertSame(40, $balance->count_memberships());
+        $this->assertSame([], $balance->warnings);
+
+        $apart = allocator::allocate(array_keys($city), [$city], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+        ]));
+        $this->assertSame([6, 6, 6, 6, 2, 2, 1, 1], $this->spread_of($apart, $city, 'Fortaleza'));
+        $this->assertNotEmpty($this->warnings_of($apart, allocator::WARNING_APART));
+    }
+
+    /**
+     * A balance rule has no failure state: past the pigeonhole it warns nothing.
+     */
+    public function test_balance_is_never_infeasible(): void {
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $city = [1 => 'A', 2 => 'A', 3 => 'A'];
+        $result = allocator::allocate([1, 2, 3], [$city], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([2, 1], $this->spread_of($result, $city, 'A'));
+        $this->assertSame([], $result->warnings);
+    }
+
+    /**
+     * Capacity stays the only hard constraint under a balance rule.
+     */
+    public function test_balance_respects_capacity(): void {
+        $groups = [$this->make_group(1, 1), $this->make_group(2, 5)];
+        $city = [1 => 'A', 2 => 'A', 3 => 'A', 4 => 'A'];
+        $result = allocator::allocate([1, 2, 3, 4], [$city], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertCount(1, $result->assignments[1]);
+        $this->assertCount(3, $result->assignments[2]);
+        $this->assertSame([], $result->unassigned);
+    }
+
+    /**
+     * A member kept in its group counts toward the balance of its value.
+     *
+     * Both groups hold one member already; only group 1's holds the value. The
+     * first new holder therefore goes to group 2, where without the kept
+     * member's count the tie would have sent it to group 1.
+     */
+    public function test_balance_counts_a_kept_member(): void {
+        $groups = [$this->make_group(1, null, 1, [100]), $this->make_group(2, null, 1)];
+        $city = [100 => 'A', 1 => 'A', 2 => 'A'];
+        $result = allocator::allocate([100, 1, 2], [$city], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([2], $result->assignments[1]);
+        $this->assertSame([1], $result->assignments[2]);
+    }
+
+    /**
+     * A together cluster is placed whole and its members count toward the balance.
+     */
+    public function test_balance_counts_a_cluster_placed_whole(): void {
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $department = [1 => 'X', 2 => 'X', 3 => 'X'];
+        $city = [1 => 'A', 2 => 'A', 3 => 'A', 4 => 'A', 5 => 'A'];
+        $result = allocator::allocate([1, 2, 3, 4, 5], [$department, $city], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'department', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+
+        $this->assertSame([1, 2, 3], $result->assignments[1]);
+        $this->assertSame([4, 5], $result->assignments[2]);
+        $this->assertSame([], $this->warnings_of($result, allocator::WARNING_CONTRADICTION));
+    }
+
+    /**
+     * List position decides: a keep-apart rule above a balance rule holds first.
+     *
+     * Four mentors over four groups take one group each, and the city balance
+     * ranks the groups only among those the apart rule leaves equal.
+     */
+    public function test_keep_apart_above_balance_holds_first(): void {
+        $groups = array_map(function (int $id): array {
+            return $this->make_group($id, null);
+        }, range(1, 4));
+        $mentor = [1 => '1', 2 => '1', 3 => '1', 4 => '1'];
+        $city = [];
+        foreach (range(1, 12) as $userid) {
+            $city[$userid] = ($userid % 3 === 0) ? 'B' : 'A';
+        }
+        $result = allocator::allocate(range(1, 12), [$mentor, $city], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'cohort_5', 'mode' => options::AFFINITY_APART],
+                ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+
+        $this->assertSame([1, 1, 1, 1], $this->spread_of($result, $mentor, '1'));
+        $this->assertSame([2, 2, 2, 2], $this->spread_of($result, $city, 'A'));
+        $this->assertSame([1, 1, 1, 1], $this->spread_of($result, $city, 'B'));
+        $this->assertSame([], $this->warnings_of($result, allocator::WARNING_APART));
+    }
 }

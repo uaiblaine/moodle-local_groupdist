@@ -49,6 +49,12 @@ class options {
     /** @var string Affinity strategy: avoid repeating a field value inside a group. */
     public const AFFINITY_APART = 'apart';
 
+    /** @var string Affinity strategy: spread each field value over the groups in proportion. */
+    public const AFFINITY_BALANCE = 'balance';
+
+    /** @var string[] Every affinity strategy, the allowlist {@see ruleset::from_array()} checks. */
+    public const AFFINITY_MODES = [self::AFFINITY_TOGETHER, self::AFFINITY_APART, self::AFFINITY_BALANCE];
+
     /** @var string[] Native user table columns offered as affinity sources. */
     public const NATIVE_AFFINITY_FIELDS = ['city', 'department', 'institution', 'country'];
 
@@ -183,6 +189,23 @@ class options {
             ];
         }
         return $rules;
+    }
+
+    /**
+     * The localised name of an affinity strategy, as the rule builder shows it.
+     *
+     * One literal string id per mode, so the lang checks see every key; an
+     * unknown mode reads as keep together, the builder's default.
+     *
+     * @param string $mode One of the AFFINITY_* constants.
+     * @return string The name.
+     */
+    public static function mode_label(string $mode): string {
+        return match ($mode) {
+            self::AFFINITY_APART => get_string('modeapart', 'local_groupdist'),
+            self::AFFINITY_BALANCE => get_string('modebalance', 'local_groupdist'),
+            default => get_string('modetogether', 'local_groupdist'),
+        };
     }
 
     /**

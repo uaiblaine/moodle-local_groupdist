@@ -32,7 +32,8 @@
 
     Context variables required for this template:
     * index - 1-based position (priority)
-    * isapart - whether the current mode is keep-apart (row accent)
+    * isapart / isbalance - whether the current mode is keep apart or balance
+      (row accent; keep together is the default accent)
     * notfirst - whether the connector row is shown
     * isfirst / islast - disable the up/down buttons at the edges
     * isfield / iscohort / isgroup - which source type is selected (exactly one)
@@ -41,12 +42,13 @@
       chip and its clear button instead of the search box
     * query - current search text
     * options - options for the source select (value, label, selected, disabled)
-    * together / apart - selected flags for the mode select
+    * together / apart / balance - selected flags for the mode select
 
     Example context (json):
     {
         "index": 2,
         "isapart": true,
+        "isbalance": false,
         "notfirst": true,
         "isfirst": false,
         "islast": true,
@@ -58,6 +60,7 @@
         "query": "",
         "together": false,
         "apart": true,
+        "balance": false,
         "options": [
             {"value": "group_7", "label": "Lab team 2026.1", "selected": true, "disabled": false},
             {"value": "group_9", "label": "Group 01 - a destination of this run (unavailable)",
@@ -70,11 +73,11 @@
     <span class="badge bg-light text-dark border fw-normal">{{#str}} ruleconnector, local_groupdist {{/str}}</span>
 </div>
 {{/notfirst}}
-<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}}"
+<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}} {{#isbalance}}local-groupdist-rule-balance{{/isbalance}}"
     data-region="rule"
     draggable="true">
     <span class="local-groupdist-rulegrip text-muted" aria-hidden="true">&#10303;</span>
-    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{^isapart}}text-bg-success{{/isapart}}">{{index}}</span>
+    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{^isapart}}{{^isbalance}}text-bg-success{{/isbalance}}{{/isapart}}">{{index}}</span>
     <label class="visually-hidden" for="local-groupdist-ruletype-{{index}}">
         {{#str}} ruletypelabel, local_groupdist, {{index}} {{/str}}
     </label>
@@ -181,6 +184,7 @@
     <select id="local-groupdist-rulemode-{{index}}" class="form-select form-select-sm w-auto" data-action="mode">
         <option value="together" {{#together}}selected{{/together}}>{{#str}} modetogether, local_groupdist {{/str}}</option>
         <option value="apart" {{#apart}}selected{{/apart}}>{{#str}} modeapart, local_groupdist {{/str}}</option>
+        <option value="balance" {{#balance}}selected{{/balance}}>{{#str}} modebalance, local_groupdist {{/str}}</option>
     </select>
     <span class="d-flex gap-1">
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="moveup" {{#isfirst}}disabled{{/isfirst}}

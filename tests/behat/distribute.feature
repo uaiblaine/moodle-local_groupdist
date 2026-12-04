@@ -49,6 +49,19 @@ Feature: Distribute participants into selected groups
     And I click on "Apply distribution" "button"
     Then I should see "Distribution applied: 4 memberships across 2 groups."
 
+  Scenario: Shuffle again draws a new plan that applies
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Distribute participants" "button"
+    And I press "Preview distribution"
+    And I should see "Showing 2 of 2 groups"
+    And I click on "Shuffle again" "button"
+    And I should see "Showing 2 of 2 groups"
+    # The apply form must carry the new seed with the matching fingerprint, or
+    # the apply step refuses the plan as stale.
+    And I click on "Apply distribution" "button"
+    Then I should see "Distribution applied: 4 memberships across 2 groups."
+
   Scenario: A second run over the same groups says why it would add nobody
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0),Group B (0)"

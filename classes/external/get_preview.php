@@ -423,8 +423,9 @@ class get_preview extends external_api {
      * Per-rule maps of raw values to display text.
      *
      * Raw values are shown as-is except where they would be opaque: country
-     * codes map to country names, and the binary membership flag of a cohort or
-     * group source maps to that source's label.
+     * codes map to country names, the binary membership flag of a cohort or
+     * group source maps to that source's label, and a checkbox profile field's
+     * '1' and '0' map to Yes and No.
      *
      * @param array $rules The ruleset entries.
      * @param \core\context\course $context The course context.
@@ -439,6 +440,8 @@ class get_preview extends external_api {
                 // Cohort and group sources both store '1' for members, so the
                 // only sensible display text is the rule's own label.
                 $valuemaps[$i] = ['1' => profilefields::get_label($rule['source'], $context)];
+            } else if (profilefields::is_checkbox_source($rule['source'])) {
+                $valuemaps[$i] = profilefields::checkbox_labels();
             } else {
                 $valuemaps[$i] = [];
             }
@@ -450,9 +453,9 @@ class get_preview extends external_api {
      * One affinity value as the preview should show it.
      *
      * A mapped source (country, cohort or group) resolves to its display text;
-     * anything else is stored profile text and can hold markup: a textarea
-     * custom profile field is PARAM_RAW, and profilefields::get_fields() offers
-     * every datatype. {@see plaintext::format()} makes it safe for the
+     * anything else is stored profile text and can hold markup: the builder
+     * no longer offers a text area source, but profilefields::is_allowed()
+     * still accepts one, and a text area is PARAM_RAW. {@see plaintext::format()} makes it safe for the
      * PARAM_TEXT return fields, where one participant's bare "<" would
      * otherwise fail the whole response.
      *

@@ -43,6 +43,8 @@ const SELECTORS = {
     SKELETONS: '[data-region="skeleton"]',
     FINGERPRINT: '[data-region="fingerprint"]',
     APPLY: '[data-action="apply"]',
+    RESHUFFLE: '[data-action="reshuffle"]',
+    SEEDINPUT: 'input[type="hidden"][name="seed"]',
 };
 
 const PAGESIZE = 5;
@@ -204,6 +206,55 @@ const loadPage = async(root) => {
 };
 
 /**
+ * A new random seed in the range distribute.php mints (1..2147483646).
+ *
+ * @returns {Number} The seed.
+ */
+const newSeed = () => {
+    const buffer = new Uint32Array(1);
+    window.crypto.getRandomValues(buffer);
+    return (buffer[0] % 2147483646) + 1;
+};
+
+/**
+ * Draw another random order: same options, a new seed, the preview reloaded.
+ *
+ * The footer forms carry the new seed at once, while the fingerprint is
+ * emptied and Apply stays disabled until the new first page fills them in,
+ * so a failed reload can never pair the new seed with the old plan.
+ *
+ * @param {Element} root The preview region.
+ * @param {Element} button The "Shuffle again" button.
+ * @returns {Promise<void>}
+ */
+const reshuffle = async(root, button) => {
+    button.disabled = true;
+    const seed = newSeed();
+    state.options = {...state.options, seed};
+    state.offset = 0;
+    state.total = 0;
+    state.shownmax = 0;
+    state.fingerprint = null;
+    state.stale = false;
+
+    document.querySelectorAll(SELECTORS.SEEDINPUT).forEach((input) => {
+        input.value = String(seed);
+    });
+    document.querySelectorAll(SELECTORS.FINGERPRINT).forEach((input) => {
+        input.value = '';
+    });
+    document.querySelectorAll(SELECTORS.APPLY).forEach((apply) => {
+        apply.disabled = true;
+    });
+    root.querySelector(SELECTORS.GROUPS).textContent = '';
+    root.querySelector(SELECTORS.COUNTER).textContent = '';
+    root.querySelector(SELECTORS.CAPNOTE).hidden = true;
+
+    await loadPage(root);
+    button.disabled = false;
+};
+
+/**
  * Initialise the preview region.
  *
  * @returns {Promise<void>}
@@ -228,5 +279,12 @@ export const init = async() => {
     });
 
     root.querySelector(SELECTORS.LOADMORE).addEventListener('click', () => loadPage(root));
+    const shuffle = document.querySelector(SELECTORS.RESHUFFLE);
+    if (shuffle) {
+        shuffle.addEventListener('click', () => reshuffle(root, shuffle));
+    }
     await loadPage(root);
+    if (shuffle) {
+        shuffle.disabled = false;
+    }
 };

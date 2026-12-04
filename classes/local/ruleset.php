@@ -87,7 +87,7 @@ class ruleset {
             if (self::source_kind($source) === '') {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad source');
             }
-            if (!in_array($mode, [options::AFFINITY_TOGETHER, options::AFFINITY_APART], true)) {
+            if (!in_array($mode, options::AFFINITY_MODES, true)) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad mode');
             }
             if (isset($seen[$source])) {

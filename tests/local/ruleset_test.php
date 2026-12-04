@@ -92,6 +92,20 @@ final class ruleset_test extends \basic_testcase {
     }
 
     /**
+     * The balance mode is accepted for every source kind and round-trips.
+     */
+    public function test_accepts_balance_mode(): void {
+        $rules = [
+            ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+            ['source' => 'profile_7', 'mode' => options::AFFINITY_BALANCE],
+            ['source' => 'cohort_31', 'mode' => options::AFFINITY_BALANCE],
+            ['source' => 'group_9', 'mode' => options::AFFINITY_BALANCE],
+        ];
+        $ruleset = ruleset::from_json(ruleset::from_array($rules)->to_json());
+        $this->assertSame($rules, $ruleset->to_array());
+    }
+
+    /**
      * An invalid mode is rejected.
      */
     public function test_rejects_bad_mode(): void {

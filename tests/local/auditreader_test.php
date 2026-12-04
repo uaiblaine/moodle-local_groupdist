@@ -512,6 +512,44 @@ final class auditreader_test extends \advanced_testcase {
     }
 
     /**
+     * A balance rule explains each placement with its group's count and the ideal.
+     *
+     * The page holds one group of three, but the ideal (7 holders over 3
+     * groups) comes from every group of the run: reading only the window's
+     * groups would make it 1.0 or 0.7.
+     */
+    public function test_balance_rule_names_the_count_and_the_ideal(): void {
+        $this->resetAfterTest();
+        $users = array_merge($this->users(7, 'Fortaleza', 'Fort'), $this->users(2, 'Recife', 'Reci'));
+        [, $context, $run] = $this->seed(['Turma 01', 'Turma 02', 'Turma 03'], $users, [
+            ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+        ]);
+        $reader = new auditreader($run, $context);
+        $label = $reader->get_rule_info()[0]['label'];
+        $this->assertTrue($reader->get_rule_info()[0]['balance']);
+
+        $sections = $reader->get_sections('', '', 0, 1);
+        $this->assertCount(1, $sections['sections']);
+        $members = $sections['sections'][0]['members'];
+        $holders = count(array_filter($members, function (array $member): bool {
+            return str_contains($member['name'], 'Fort');
+        }));
+        $this->assertGreaterThan(0, $holders);
+        $expected = get_string('auditwhybalance', 'local_groupdist', (object) [
+            'index' => 1,
+            'label' => $label,
+            'value' => 'Fortaleza',
+            'count' => $holders,
+            'ideal' => format_float(7 / 3, 1),
+        ]);
+        foreach ($members as $member) {
+            if (str_contains($member['name'], 'Fort')) {
+                $this->assertSame([$expected], array_column($member['why'], 'text'));
+            }
+        }
+    }
+
+    /**
      * A native identity field is masked for a viewer who may not see it.
      *
      * Department is shown by core only when showuseridentity lists it, so a

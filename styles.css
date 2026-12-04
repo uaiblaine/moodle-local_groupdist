@@ -43,6 +43,10 @@
     border-left-color: var(--bs-warning, var(--warning, #f0ad4e));
 }
 
+.local-groupdist-rules .local-groupdist-rule-balance {
+    border-left-color: var(--bs-info, var(--info, #008196));
+}
+
 .local-groupdist-rulegrip {
     cursor: grab;
 }
@@ -455,6 +459,11 @@ body.local-groupdist-bs4 .text-bg-success {
     background-color: var(--success, #357a32);
 }
 
+body.local-groupdist-bs4 .text-bg-info {
+    color: #fff;
+    background-color: var(--info, #008196);
+}
+
 body.local-groupdist-bs4 .text-bg-danger {
     color: #fff;
     background-color: var(--danger, #ca3120);
@@ -520,4 +529,20 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
 #page-wrapper #page .btn-link.local-groupdist-sourceclear:focus {
     color: var(--bs-link-hover-color, #0a58ca);
     text-decoration: none;
+}
+
+/* Balance table of the preview's rules report: scrolls inside its frame past a dozen groups. */
+.local-groupdist-rulereport .local-groupdist-balancetable {
+    max-height: 24rem;
+    overflow: auto;
+}
+
+.local-groupdist-rulereport .local-groupdist-balancetable thead th {
+    position: sticky;
+    top: 0;
+    background-color: var(--bs-body-bg, #fff);
+}
+
+.local-groupdist-rulereport .local-groupdist-balanceoff {
+    color: var(--bs-warning-text-emphasis, #b25e09);
 }

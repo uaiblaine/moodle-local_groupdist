@@ -308,6 +308,50 @@ final class distribute_page_test extends \advanced_testcase {
     }
 
     /**
+     * "Shuffle again" is offered under the random order only.
+     *
+     * The seed orders nothing under the name and ID number orders, so a new
+     * one would redraw the same plan. Changes that must make it fail: offering
+     * the button whatever the order, or never.
+     *
+     * @return void
+     */
+    public function test_shuffle_again_only_under_the_random_order(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $group = (int) $generator->create_group(['courseid' => $course->id])->id;
+        $generator->create_and_enrol($course);
+        $preview = function (string $allocateby) use ($course, $group): string {
+            \local_groupdist\form\options_form::mock_submit([
+                'id' => (int) $course->id,
+                'groupids' => (string) $group,
+                'seed' => 301,
+                'roleid' => 0,
+                'allocateby' => $allocateby,
+                'ignoregrouped' => 1,
+                'includeonlyactiveenrol' => 1,
+                'useseats' => 0,
+                'overbook' => 0,
+                'previewbutton' => 1,
+            ]);
+            try {
+                return $this->render_distribute();
+            } finally {
+                $_POST = [];
+            }
+        };
+
+        $this->assertStringContainsString('data-action="reshuffle"', $preview(options::ALLOCATE_RANDOM));
+        $html = $preview(options::ALLOCATE_LASTNAME);
+        // Control: the footer did render, with its apply button.
+        $this->assertStringContainsString('data-action="apply"', $html);
+        $this->assertStringNotContainsString('data-action="reshuffle"', $html);
+    }
+
+    /**
      * The groups among the given ones that a user belongs to.
      *
      * @param int $userid The user id.

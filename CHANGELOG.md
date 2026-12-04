@@ -6,7 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- **Shuffle again** in the preview footer, offered under the random allocation order: it draws
+  a new seed and reloads the preview with the same options, so the teacher can look at another
+  equally valid plan before applying (2025100605). The idea comes from the *Run again* button of
+  [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups) by Kind of
+  Lost; no code was taken from it.
+
 ### Changed
+
+- The rule builder no longer offers text area and date custom profile fields as sources: their
+  values do not group people (a date is a timestamp almost everyone holds alone). Runs already
+  recorded with one keep their values in the distribution log. A checkbox field's values now read
+  *Yes* and *No* in the preview and in the log of new runs, instead of `1` and `0`. Choosing which
+  field types suit a grouping follows local_balancedgroups (Kind of Lost), which offers menu,
+  checkbox and text fields; no code was taken from it.
 
 - The audit's "Clear filters" and "Show more members" links and the rule builder's clear-source
   cross no longer show an underline, at rest or hovered; the pointer changes their colour instead

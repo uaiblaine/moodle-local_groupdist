@@ -190,6 +190,7 @@ class options_form extends \moodleform {
         $this->maxrules = options::max_affinity_rules();
 
         $mform->addElement('header', 'affinityhdr', get_string('affinitysection', 'local_groupdist'));
+        $mform->addHelpButton('affinityhdr', 'affinitysection', 'local_groupdist');
         $mform->setExpanded('affinityhdr', true);
         $mform->addElement('html', $OUTPUT->render_from_template('local_groupdist/rules_builder', [
             'fieldsjson' => json_encode($fields),

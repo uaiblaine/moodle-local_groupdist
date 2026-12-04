@@ -28,7 +28,7 @@
     * heading / byname / byprofileurl / meta - header texts
     * status - label and class
     * restored - whether the run was recreated by a course restore
-    * hasrules / rules - chips: index, mode, label, apart, masked
+    * hasrules / rules - chips: index, mode, label, apart, balance, masked
     * warnings - array of message entries
     * pinned / pinnedgroup - whether one group is being walked on its own
     * userquery / groupquery / hasfilters / formaction / clearurl / courseid /
@@ -47,7 +47,8 @@
         "restored": true,
         "hasrules": true,
         "rules": [
-            {"index": 1, "mode": "Keep together", "label": "City", "apart": false, "masked": false}
+            {"index": 1, "mode": "Keep together", "label": "City", "apart": false, "balance": false, "masked": false},
+            {"index": 2, "mode": "Balance across groups", "label": "Department", "apart": false, "balance": true, "masked": false}
         ],
         "warnings": [
             {"message": "3 participants have no value in \"City\"."}
@@ -124,7 +125,7 @@
     <div class="d-flex flex-wrap gap-1 mb-3">
         {{#rules}}
         <span class="badge bg-light text-dark border fw-normal">
-            <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{^apart}}text-bg-success{{/apart}}">{{index}}</span>
+            <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{^apart}}{{^balance}}text-bg-success{{/balance}}{{/apart}}">{{index}}</span>
             {{mode}}: {{label}}
             {{#masked}}<i class="fa fa-eye-slash text-muted" aria-hidden="true"
                 title="{{#str}} auditmaskedvalue, local_groupdist {{/str}}"></i>{{/masked}}

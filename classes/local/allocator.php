@@ -33,7 +33,12 @@ namespace local_groupdist\local;
  * and separated at once, the rule closer to the top of the list prevails and
  * the loser's violations are counted; when no group satisfies every apart
  * rule, violations are taken lexicographically — the lowest-priority rule
- * yields first. Capacity stays the only hard constraint.
+ * yields first. A balance rule sits in the same comparison but ranks
+ * groups instead of refusing them: it contributes how many holders of the
+ * participant's value a group already has, where a keep-apart rule
+ * contributes held or not, so each value is spread over the groups in
+ * proportion (30 holders over 8 groups land 4, 4, 4, 4, 4, 4, 3, 3) and a
+ * balance rule is never infeasible. Capacity stays the only hard constraint.
  *
  * A candidate who already belongs to a selected group (possible only with the
  * ignore-grouped filter off) is kept there: it is never written anywhere, never
@@ -152,13 +157,15 @@ class allocator {
     }
 
     /**
-     * Multi-rule fill: cluster by composite together-keys, spread apart-values.
+     * Multi-rule fill: cluster by composite together-keys, spread apart and balance values.
      *
-     * The users kept in their groups ({@see keep_existing()}) are not placed,
-     * but their values are: each apart value they hold is held by each of
-     * their groups, and a cluster sharing their composite together value
-     * prefers their groups. The no-value warnings count the users being
-     * placed only.
+     * Keep-apart and balance rules are the "spread" rules: both read the
+     * per-group count of holders of each (rule, value), apart as held or not,
+     * balance as the count itself. The users kept in their groups
+     * ({@see keep_existing()}) are not placed, but their values are: each
+     * spread value they hold counts in each of their groups, and a cluster
+     * sharing their composite together value prefers their groups. The
+     * no-value warnings count the users being placed only.
      *
      * @param array $state Group state, modified in place.
      * @param array $userids Ordered ids of the candidates to place.
@@ -180,15 +187,20 @@ class allocator {
             return trim((string) ($affinity[$ruleindex][$userid] ?? ''));
         };
 
+        // The spread rules map rule index => whether it balances (true) or
+        // keeps apart (false), in priority order.
         $togetheridx = [];
-        $apartidx = [];
+        $spread = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                 $togetheridx[] = $i;
             } else {
-                $apartidx[] = $i;
+                $spread[$i] = ($rule['mode'] === options::AFFINITY_BALANCE);
             }
         }
+        $apartidx = array_keys(array_filter($spread, function (bool $isbalance): bool {
+            return !$isbalance;
+        }));
 
         // Per-rule no-value warnings (informative; empty values never constrain).
         foreach (array_keys($rules) as $i) {
@@ -203,16 +215,17 @@ class allocator {
             }
         }
 
-        // The kept users' apart values are held by their groups from the start,
+        // The kept users' spread values count in their groups from the start,
         // and their composite together values say which groups a cluster prefers.
         $anchors = [];
         foreach ($kept as $userid => $indexes) {
             $key = $togetheridx ? self::together_key($togetheridx, $userid, $val) : null;
             foreach ($indexes as $index) {
-                foreach ($apartidx as $i) {
+                foreach (array_keys($spread) as $i) {
                     $value = $val($i, $userid);
                     if ($value !== '') {
-                        $state[$index]['values'][$i . self::KEY_SEPARATOR . $value] = true;
+                        $valuekey = $i . self::KEY_SEPARATOR . $value;
+                        $state[$index]['values'][$valuekey] = ($state[$index]['values'][$valuekey] ?? 0) + 1;
                     }
                 }
                 if ($key !== null) {
@@ -243,15 +256,17 @@ class allocator {
                 return $bysize !== 0 ? $bysize : strcmp($a['key'], $b['key']);
             });
         } else {
-            /* Apart-only: everyone is placed one by one, ordered by the
-               highest-priority apart rule's value groups (largest first, then
+            /* No together rule: everyone is placed one by one, ordered by the
+               highest-priority spread rule's value groups (largest first, then
                value, members in candidate order, empty values last). */
-            $singles = self::order_by_first_apart($userids, $apartidx, $val);
+            $singles = self::order_by_first_spread($userids, (int) array_key_first($spread), $val);
         }
 
         // Contradiction scan: a pair inside one cluster sharing an apart value.
         // The composite binds every pair through the highest-priority together
-        // rule; comparing that against the apart rule's position decides.
+        // rule; comparing that against the apart rule's position decides. A
+        // balance rule never contradicts a cluster: the cluster is placed
+        // whole and its members count toward the balance where it lands.
         $ejected = [];
         if ($clusters && $apartidx) {
             $mintogether = $togetheridx[0];
@@ -297,10 +312,10 @@ class allocator {
         $mintogether = $togetheridx ? $togetheridx[0] : null;
         foreach ($clusters as $cluster) {
             $prefer = $anchors[$cluster['key']] ?? [];
-            self::place_cluster($state, $cluster, $apartidx, $mintogether, $prefer, $val, $violations, $result);
+            self::place_cluster($state, $cluster, $spread, $mintogether, $prefer, $val, $violations, $result);
         }
         foreach (array_merge($ejected, $singles) as $userid) {
-            self::place_single($state, $userid, $apartidx, $val, $violations, $result);
+            self::place_single($state, $userid, $spread, $val, $violations, $result);
         }
 
         ksort($violations);
@@ -342,15 +357,15 @@ class allocator {
      * Place one cluster, splitting across groups when it does not fit.
      *
      * Groups are chosen by a lexicographic key in rule priority order: the
-     * violations of each apart rule above the highest together rule, then the
+     * cost of each spread rule above the highest together rule, then the
      * pull of the cluster's kept members (more of them in a group is better),
-     * then the violations of the apart rules below it; after those, most
+     * then the cost of the spread rules below it; after those, most
      * remaining capacity, smallest final size and group order. With no kept
-     * members and no apart rules that is plain keep-together packing.
+     * members and no spread rules that is plain keep-together packing.
      *
      * @param array $state Group state, modified in place.
      * @param array $cluster Cluster entry ('key' and 'members').
-     * @param array $apartidx Apart rule indexes in priority order.
+     * @param array $spread Spread rules in priority order: rule index => whether it balances.
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
@@ -361,7 +376,7 @@ class allocator {
     private static function place_cluster(
         array &$state,
         array $cluster,
-        array $apartidx,
+        array $spread,
         ?int $mintogether,
         array $prefer,
         callable $val,
@@ -378,15 +393,15 @@ class allocator {
                     continue;
                 }
                 $take = min(count($remainder), $groupstate['remaining']);
-                $chunkvector = self::chunk_violations($groupstate, array_slice($remainder, 0, $take), $apartidx, $val);
+                $chunkvector = self::chunk_costs($groupstate, array_slice($remainder, 0, $take), $spread, $val);
                 $key = [];
                 $pulled = false;
-                foreach ($apartidx as $position => $i) {
+                foreach ($chunkvector as $i => $cost) {
                     if (!$pulled && $mintogether !== null && $i > $mintogether) {
                         $key[] = -($prefer[$index] ?? 0);
                         $pulled = true;
                     }
-                    $key[] = $chunkvector[$position];
+                    $key[] = $cost;
                 }
                 if (!$pulled) {
                     $key[] = -($prefer[$index] ?? 0);
@@ -405,7 +420,7 @@ class allocator {
             }
 
             $take = min(count($remainder), $state[$best]['remaining']);
-            self::assign_many($state[$best], array_slice($remainder, 0, $take), $apartidx, $val, $violations);
+            self::assign_many($state[$best], array_slice($remainder, 0, $take), $spread, $val, $violations);
             $remainder = array_slice($remainder, $take);
             $parts++;
         }
@@ -419,14 +434,16 @@ class allocator {
     }
 
     /**
-     * Place one unclustered user (apart-only mode, ejected users, no-value pool).
+     * Place one unclustered user (no together rule, ejected users, no-value pool).
      *
-     * Groups are chosen by (apart violations by rule priority, smallest final
-     * size, group order); for a user with no apart value this is a balanced fill.
+     * Groups are chosen by (one entry per spread rule in priority order, smallest
+     * final size, group order): a keep-apart rule's entry is 1 when the group
+     * already holds the user's value, a balance rule's is how many holders of
+     * it the group has. For a user with no spread value this is a balanced fill.
      *
      * @param array $state Group state, modified in place.
      * @param int $userid The user to place.
-     * @param array $apartidx Apart rule indexes in priority order.
+     * @param array $spread Spread rules in priority order: rule index => whether it balances.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @param allocation $result Receives unassigned users.
@@ -435,7 +452,7 @@ class allocator {
     private static function place_single(
         array &$state,
         int $userid,
-        array $apartidx,
+        array $spread,
         callable $val,
         array &$violations,
         allocation $result
@@ -447,10 +464,10 @@ class allocator {
                 continue;
             }
             $vector = [];
-            foreach ($apartidx as $i) {
+            foreach ($spread as $i => $isbalance) {
                 $value = $val($i, $userid);
-                $held = ($value !== '') && isset($groupstate['values'][$i . self::KEY_SEPARATOR . $value]);
-                $vector[] = $held ? 1 : 0;
+                $count = ($value === '') ? 0 : ($groupstate['values'][$i . self::KEY_SEPARATOR . $value] ?? 0);
+                $vector[] = $isbalance ? $count : min(1, $count);
             }
             $key = array_merge($vector, [$groupstate['final'], $index]);
             if ($best === null || $key < $bestkey) {
@@ -462,24 +479,27 @@ class allocator {
             $result->unassigned[] = $userid;
             return;
         }
-        self::assign_many($state[$best], [$userid], $apartidx, $val, $violations);
+        self::assign_many($state[$best], [$userid], $spread, $val, $violations);
     }
 
     /**
-     * Violations, per apart rule, of placing a chunk into a group as-is.
+     * Cost, per spread rule, of placing a chunk into a group as-is.
      *
-     * Placing k members sharing a value costs k violations when the group
-     * already holds the value, k - 1 otherwise.
+     * Keep apart: placing k members sharing a value costs k violations when
+     * the group already holds the value, k - 1 otherwise. Balance: the pairs
+     * of same-value holders the placement creates, k * c + k * (k - 1) / 2
+     * with c holders already in the group, which for one member is c, the
+     * count {@see place_single()} compares.
      *
      * @param array $groupstate The group's state entry.
      * @param array $chunk Candidate member ids.
-     * @param array $apartidx Apart rule indexes in priority order.
+     * @param array $spread Spread rules in priority order: rule index => whether it balances.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
-     * @return array Violation counts, one entry per apart rule in priority order.
+     * @return array Costs keyed by rule index, in priority order.
      */
-    private static function chunk_violations(array $groupstate, array $chunk, array $apartidx, callable $val): array {
+    private static function chunk_costs(array $groupstate, array $chunk, array $spread, callable $val): array {
         $vector = [];
-        foreach ($apartidx as $i) {
+        foreach ($spread as $i => $isbalance) {
             $counts = [];
             foreach ($chunk as $userid) {
                 $value = $val($i, $userid);
@@ -489,28 +509,31 @@ class allocator {
             }
             $total = 0;
             foreach ($counts as $value => $k) {
-                $held = isset($groupstate['values'][$i . self::KEY_SEPARATOR . $value]);
-                $total += $held ? $k : ($k - 1);
+                $held = $groupstate['values'][$i . self::KEY_SEPARATOR . $value] ?? 0;
+                if ($isbalance) {
+                    $total += $k * $held + intdiv($k * ($k - 1), 2);
+                } else {
+                    $total += ($held > 0) ? $k : ($k - 1);
+                }
             }
-            $vector[] = $total;
+            $vector[$i] = $total;
         }
         return $vector;
     }
 
     /**
-     * Processing order for apart-only rulesets.
+     * Processing order for rulesets without a together rule.
      *
-     * By the first apart rule: value groups largest first, then value order,
-     * members in candidate order; users without a value come last, in
-     * candidate order.
+     * By the first spread rule (keep apart or balance): value groups largest
+     * first, then value order, members in candidate order; users without a
+     * value come last, in candidate order.
      *
      * @param array $userids Ordered candidate ids.
-     * @param array $apartidx Apart rule indexes in priority order.
+     * @param int $first Index of the highest-priority spread rule.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
      * @return array The reordered user ids.
      */
-    private static function order_by_first_apart(array $userids, array $apartidx, callable $val): array {
-        $first = $apartidx[0];
+    private static function order_by_first_spread(array $userids, int $first, callable $val): array {
         $map = [];
         $novalue = [];
         foreach ($userids as $userid) {
@@ -576,11 +599,14 @@ class allocator {
     }
 
     /**
-     * Append users to a group's assignment, updating counters, held values and violations.
+     * Append users to a group's assignment, updating counters, value counts and violations.
+     *
+     * Only a keep-apart rule records a violation: a balance rule has no
+     * failure state, only a more or less even spread, which the preview reports.
      *
      * @param array $groupstate One group's state entry, modified in place.
      * @param array $userids Users to add.
-     * @param array $apartidx Apart rule indexes in priority order.
+     * @param array $spread Spread rules in priority order: rule index => whether it balances.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @return void
@@ -588,7 +614,7 @@ class allocator {
     private static function assign_many(
         array &$groupstate,
         array $userids,
-        array $apartidx,
+        array $spread,
         callable $val,
         array &$violations
     ): void {
@@ -596,17 +622,17 @@ class allocator {
             $groupstate['assigned'][] = $userid;
             $groupstate['final']++;
             $groupstate['remaining']--;
-            foreach ($apartidx as $i) {
+            foreach ($spread as $i => $isbalance) {
                 $value = $val($i, $userid);
                 if ($value === '') {
                     continue;
                 }
                 $key = $i . self::KEY_SEPARATOR . $value;
-                if (isset($groupstate['values'][$key])) {
+                $held = $groupstate['values'][$key] ?? 0;
+                if (!$isbalance && $held > 0) {
                     $violations[$i][$value] = ($violations[$i][$value] ?? 0) + 1;
-                } else {
-                    $groupstate['values'][$key] = true;
                 }
+                $groupstate['values'][$key] = $held + 1;
             }
         }
     }

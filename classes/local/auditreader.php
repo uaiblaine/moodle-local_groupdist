@@ -850,6 +850,9 @@ class auditreader {
         if (!empty($this->ruleinfo[$ruleindex]['membership'])) {
             return $this->ruleinfo[$ruleindex]['label'];
         }
+        if (!empty($this->rules[$ruleindex]['checkbox'])) {
+            return profilefields::checkbox_labels()[$value] ?? plaintext::format($value, $this->context);
+        }
         if (($this->rules[$ruleindex]['source'] ?? '') === 'country') {
             if ($this->countries === null) {
                 $this->countries = get_string_manager()->get_list_of_countries(true);

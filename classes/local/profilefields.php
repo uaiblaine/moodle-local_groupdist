@@ -38,6 +38,19 @@ namespace local_groupdist\local;
  */
 class profilefields {
     /**
+     * Custom profile field types the rule builder does not offer.
+     *
+     * Their values do not group people: a text area holds free prose (and the
+     * candidate query compares only its first 255 characters), a date is a
+     * timestamp almost every participant holds alone. They stay visibility
+     * sources for {@see self::is_allowed()}, so a run recorded with one keeps
+     * its values unmasked in the audit log.
+     *
+     * @var string[]
+     */
+    private const UNGROUPABLE_DATATYPES = ['textarea', 'datetime'];
+
+    /**
      * The profile-field sources the acting user may rule on, as select options.
      *
      * Custom profile fields are filtered per core's listing semantics:
@@ -84,6 +97,53 @@ class profilefields {
             $result['profile_' . (int) $field->id] = self::plain($field->name, \core\context\system::instance());
         }
         return $result;
+    }
+
+    /**
+     * The profile-field sources the rule builder offers: {@see self::get_fields()}
+     * without the types whose values do not group people.
+     *
+     * @param \core\context\course $context The course context.
+     * @return array Option key => label, as get_fields() returns them.
+     */
+    public static function get_offered_fields(\core\context\course $context): array {
+        $offered = self::get_fields($context);
+        foreach (profile_get_custom_fields() as $field) {
+            if (in_array($field->datatype, self::UNGROUPABLE_DATATYPES, true)) {
+                unset($offered['profile_' . (int) $field->id]);
+            }
+        }
+        return $offered;
+    }
+
+    /**
+     * Whether a source is a checkbox custom profile field.
+     *
+     * Core stores such a field as '1' or '0', which the preview and the audit
+     * log show as Yes and No. A participant who never saved the field has no
+     * row at all, and so no value.
+     *
+     * @param string $source The source encoding.
+     * @return bool True for a checkbox profile field.
+     */
+    public static function is_checkbox_source(string $source): bool {
+        global $CFG;
+
+        $fieldid = ruleset::source_profile_fieldid($source);
+        if (!$fieldid) {
+            return false;
+        }
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        return (profile_get_custom_fields()[$fieldid]->datatype ?? '') === 'checkbox';
+    }
+
+    /**
+     * Display text of a checkbox profile field's stored value.
+     *
+     * @return array Stored value => display text.
+     */
+    public static function checkbox_labels(): array {
+        return ['1' => get_string('yes'), '0' => get_string('no')];
     }
 
     /**

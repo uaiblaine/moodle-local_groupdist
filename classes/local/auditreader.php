@@ -77,7 +77,7 @@ class auditreader {
     /** @var array Decoded ruleset entries, in priority order. */
     protected array $rules;
 
-    /** @var array Per-rule display info: index, label, apart, membership, masked. */
+    /** @var array Per-rule display info: index, label, mode, apart, balance, membership, masked. */
     protected array $ruleinfo;
 
     /** @var array Snapshot group entries, in snapshot order. */
@@ -111,10 +111,16 @@ class auditreader {
            keeps its label but never shows values or value-derived facts. */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
+            $mode = (string) ($rule['mode'] ?? '');
+            if (!in_array($mode, options::AFFINITY_MODES, true)) {
+                $mode = options::AFFINITY_TOGETHER;
+            }
             $this->ruleinfo[$i] = [
                 'index' => $i + 1,
                 'label' => (string) ($rule['label'] ?? $rule['source']),
-                'apart' => ($rule['mode'] ?? '') === 'apart',
+                'mode' => $mode,
+                'apart' => $mode === options::AFFINITY_APART,
+                'balance' => $mode === options::AFFINITY_BALANCE,
                 'membership' => ruleset::is_membership_source((string) ($rule['source'] ?? '')),
                 'masked' => !profilefields::is_allowed((string) ($rule['source'] ?? ''), $context),
             ];
@@ -375,7 +381,7 @@ class auditreader {
      */
     protected function has_masked_together_rule(): bool {
         foreach ($this->ruleinfo as $info) {
-            if (!$info['apart'] && $info['masked']) {
+            if ($info['mode'] === options::AFFINITY_TOGETHER && $info['masked']) {
                 return true;
             }
         }
@@ -571,7 +577,7 @@ class auditreader {
         global $DB;
 
         $needed = [];
-        $hasapart = false;
+        $wholerun = false;
         $groupids = [];
         foreach ($rows as $row) {
             $groupids[(int) $row->groupid] = true;
@@ -580,7 +586,7 @@ class auditreader {
                     continue;
                 }
                 $needed[$i][$value] = true;
-                $hasapart = $hasapart || $this->ruleinfo[$i]['apart'];
+                $wholerun = $wholerun || $this->ruleinfo[$i]['apart'] || $this->ruleinfo[$i]['balance'];
             }
         }
         if (!$needed) {
@@ -588,11 +594,12 @@ class auditreader {
         }
 
         /* Keep-together facts are group-local, so only the window's own groups
-           are read; keep-apart lines name peers anywhere, which costs one pass
-           over the run's rows. */
+           are read; keep-apart lines name peers anywhere and a balance line
+           needs a value's holders in every group, which costs one pass over
+           the run's rows. */
         $params = ['runid' => (int) $this->run->id];
         $where = '';
-        if (!$hasapart) {
+        if (!$wholerun) {
             [$insql, $inparams] = $DB->get_in_or_equal(array_keys($groupids), SQL_PARAMS_NAMED, 'gdgrp');
             $where = " AND ru.groupid {$insql}";
             $params += $inparams;
@@ -663,6 +670,28 @@ class auditreader {
                 continue;
             }
             $buckets = $peers[$i][$value] ?? [];
+            if ($info['balance']) {
+                // A participant left without a group was not placed by any rule.
+                if ($groupid === 0) {
+                    continue;
+                }
+                // The ideal is the value's placed holders over the run's groups,
+                // as the preview computes it ({@see \local_groupdist\external\get_preview}).
+                $holders = 0;
+                foreach ($buckets as $bucketgroupid => $bucket) {
+                    if ($bucketgroupid !== 0) {
+                        $holders += (int) $bucket['count'];
+                    }
+                }
+                $plan[] = [
+                    'type' => 'balance',
+                    'rule' => $i,
+                    'value' => $value,
+                    'count' => (int) ($buckets[$groupid]['count'] ?? 0),
+                    'ideal' => $holders / max(1, count($this->snapshotgroups)),
+                ];
+                continue;
+            }
             if (!$info['apart']) {
                 $count = (int) ($buckets[$groupid]['count'] ?? 0);
                 $plan[] = [
@@ -750,6 +779,15 @@ class auditreader {
                         'label' => $info['label'],
                         'value' => $this->display_value($entry['rule'], $entry['value']),
                         'count' => $entry['count'],
+                    ]), 'muted' => false, 'warn' => false];
+                    break;
+                case 'balance':
+                    $why[] = ['text' => get_string('auditwhybalance', 'local_groupdist', (object) [
+                        'index' => $info['index'],
+                        'label' => $info['label'],
+                        'value' => $this->display_value($entry['rule'], $entry['value']),
+                        'count' => $entry['count'],
+                        'ideal' => format_float($entry['ideal'], 1),
                     ]), 'muted' => false, 'warn' => false];
                     break;
                 default:

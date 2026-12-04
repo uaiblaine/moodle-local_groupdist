@@ -166,6 +166,28 @@ Feature: Distribute participants into selected groups
     And I should see "2 · Keep together: Cohort: Mentors"
     And I should see "Rules report"
 
+  Scenario: Balance a field across groups and read its table in the rules report
+    Given the following "users" exist:
+      | username | firstname | lastname | city      |
+      | student5 | Ana       | Five     | Fortaleza |
+      | student6 | Bia       | Six      | Fortaleza |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student5 | C1     | student |
+      | student6 | C1     | student |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Distribute participants" "button"
+    And I click on "Add rule" "button"
+    And I set the field "Rule 1 field" to "City"
+    And I set the field "Rule 1 strategy" to "Balance across groups"
+    And I press "Preview distribution"
+    Then I should see "1 · Balance across groups: City/town"
+    And I should see "R1 City/town: Fortaleza 1 · ideal 1.0"
+    And I click on "Balance across groups: City/town" "text" in the "[data-region='rulereport']" "css_element"
+    And I should see "Every group within 1 of the ideal"
+    And I should see "ideal 1.0" in the "[data-region='rulereport']" "css_element"
+
   Scenario: Build a rule sourced from an existing course group and keep it across a round trip
     Given the following "group members" exist:
       | user     | group |

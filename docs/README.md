@@ -20,6 +20,7 @@ deployment these screens were designed for.
 | [`mockups/bulk-edit.html`](mockups/bulk-edit.html) | Bulk edit groups (approved v3, 2026-08-12; refreshed 2026-08-20) — table of selected groups with inline custom-field editing, mass-apply for seats, dynamic overbooking indicator on the members column, empty-seats highlighting + filter, collapsible columns menu, floating tooltips on truncated names/idnumbers, per-row "Edit" modal wrapping core's group settings, responsive card layout on mobile. The footer carries "Save changes" and "Back to groups" only — there is no cancel, because saving writes as it goes, and leaving with unsaved cells is confirmed first |
 | [`mockups/affinity-rules.html`](mockups/affinity-rules.html) | Multi-rule affinity (approved 2026-08-13) — rule builder (repeatable rows summed with an explicit "AND" connector, list position = priority, drag + button reordering), member enrolment options (new "include future-start enrolments" checkbox, distinct from suspended), preview explainability alternatives A (per-rule badges on group cards), B (per-participant "why here?") and C (per-rule report with clusters/pairs), and the audit log screens (run list under the course Reports section, run detail reading the stored snapshot, reader-side masking, pseudonymised participants, deleted-group marker). Rule rows pick a **type** first (profile field / cohort); the cohort picker is a menu up to 10 visible cohorts and a debounced search beyond that — the mockup has a toggle simulating the large-platform search mode. Section 3 explored the audit log; the built report now has its own prototype in `distribution-log.html` |
 | [`mockups/rule-source-groups.html`](mockups/rule-source-groups.html) | **Group membership as a rule source** (proposed 2026-08-21, v2 backlog item 2, **stage 1 — groups only**) — a third rule type beside profile field and cohort, with the source key `group_<id>` and a binary '1'/empty value. Live builder with three simulation switches (a course past the menu limit, the "ignore users already in the selected groups" filter, a role without `viewhiddengroups`), the self-reference trap and how it is prevented in the picker, the visibility matrix deciding which groups may be a source, and today/proposed switches over the preview and audit wording. Carries five decisions: **A (picker), B (self-reference) and C (visibility) are implemented**; **D (membership wording) and E (deleted source group) remain proposals**, because both change how cohort rules read today |
+| [`mockups/balance-rules.html`](mockups/balance-rules.html) | **Balance rules** (approved 2026-12-04; ideas credited to local_balancedgroups by Kind of Lost, no code reused) — a third rule mode "Balance across groups" beside keep together and keep apart, with a switch comparing keep apart and balance over 30 participants from one city in 8 groups; the placement key a balance rule adds (a count where keep apart adds 0 or 1); a grade item as a numeric source (balance only, `grade_<itemid>`, `moodle/grade:viewall`) and a trace of its greedy; the per-rule balance tables in the preview's rules report; "Why here?" lines with the grade masked for readers without `grade:viewall`; the proposed strings. Decisions in "Balance rules" below |
 
 The mockups link to each other the same way the real pages flow ("Preview
 distribution" / "Back and adjust"). The bottom action bar represents core's
@@ -90,6 +91,75 @@ content, which is why the bulk edit footer has no cancel and no counter.
   "Include course logs" is ticked (excluded under anonymised backups).
 - **sticky_footer carries action buttons only** — explanatory notes render in
   the page content area, never in the footer.
+
+## Balance rules (approved 2026-12-04)
+
+Prototype: [`mockups/balance-rules.html`](mockups/balance-rules.html). The ideas
+come from [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups)
+by Kind of Lost (GPL v3), which builds new groups balanced by profile fields,
+grades and CSV columns through an external optimisation service. Its two
+central ideas are adopted here, **reimplemented locally and
+deterministically**: no code is taken from it, nothing leaves the site, and
+the seed + fingerprint contract above is untouched. The same comparison gave
+the preview's **Shuffle again** (after its *Run again*) and the narrower set of
+custom profile field types the builder offers; both shipped on their own
+(#82, ported in #84-#87). The owner approved decisions A-E on 2026-12-04;
+A, B, D and E are implemented (2026100507) and C, the grade source, follows
+on its own.
+
+Three points were settled while building it. The ideal is a value's holders
+over the number of destination groups, in the preview and in the log alike,
+and a cell, a card or the verdict is flagged at two or more from it. Keep
+apart drifts only when the groups differ in size (members already there,
+clusters placed first): with equal groups it, too, ends 4, 4, 4, 4, 4, 4, 3, 3,
+because the largest value is placed first; `allocator_test` measures the
+drift case (6, 6, 6, 6, 2, 2, 1, 1 against balance's even spread). And the
+"Why here?" line states the group's count and the ideal without the
+prototype's "placed where the value was least represented", which a
+higher-priority rule or a full group can make untrue.
+
+- **A. A third rule mode, "Balance across groups".** Keep apart means "never
+  two holders of a value in one group", which only holds while a value has at
+  most as many holders as there are groups. Past that the allocator reports
+  `apartinfeasible` and, once every group holds the value, falls back to the
+  smallest group, so 30 participants from one city over 8 groups can land
+  8, 8, 4, 4, 2, 2, 1, 1. What the teacher wants then is a proportional
+  spread (4, 4, 4, 4, 4, 4, 3, 3), and a checkbox field ("Needs accessibility
+  support") only makes sense balanced. Sources: profile fields, cohorts and
+  course groups. The `rulesjson` envelope is versioned (`"v"`), so the mode
+  lands without a migration.
+- **B. Priority and strength.** Capacity stays the only hard constraint. In
+  the lexicographic placement key a balance rule contributes how many holders
+  of the participant's value the group already has (a count), where keep
+  apart contributes held or not (0 or 1); list position still decides between
+  rules. Together clusters are placed whole and their members count toward
+  the balance.
+- **C. Numeric balance by a grade.** A new source type, a grade item (the
+  course total included; number and scale grades; needs
+  `moodle/grade:viewall`), offered with the Balance mode only. Equal group
+  averages through a deterministic greedy: highest value first, to the group
+  with the fewest members, ties to the lowest running sum. Participants
+  without a grade are placed last and left out of the averages. The grade
+  becomes an allocator input, so `compute_fingerprint()` must cover it, and it
+  is stored in the audit snapshot: the README's *Data stored*, the privacy
+  metadata and the reader-side masking (`grade:viewall`) change with it.
+- **D. Balance table in the preview**, one collapsible per balance rule in the
+  rules report: groups by values (at most six, then "Other" and "No value"),
+  an overall row with counts and shares, a one-line verdict; for a grade, the
+  count, average and range per group.
+- **E. "Why here?"** for a balance rule names the value, how many holders the
+  group got and the ideal share; a grade is masked for readers without
+  `moodle/grade:viewall`.
+
+Deliberately not adopted from local_balancedgroups: the external solver (it
+would break preview-apply determinism and send data off the site), weighted
+priorities (list order stays the priority, which is what "Why here?" can
+explain), and creating new groups inside the flow (core's auto-create already
+does it, and this plugin fills groups the teacher chose). A CSV file as a
+value source stays an open idea: the preview recomputes on every page and the
+apply can run in an adhoc task on another node, where the teacher's session
+does not exist, so the file would need shared, revisioned storage with its own
+retention and privacy cover.
 
 ## v2 backlog (recorded 2026-08-13, none scheduled)
 

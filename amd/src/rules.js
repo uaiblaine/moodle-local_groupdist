@@ -358,6 +358,7 @@ const render = async() => {
         {
             index: index + 1,
             isapart: rule.mode === 'apart',
+            isbalance: rule.mode === 'balance',
             notfirst: index > 0,
             isfirst: index === 0,
             islast: index === state.rules.length - 1,
@@ -369,6 +370,7 @@ const render = async() => {
             query: '',
             together: rule.mode === 'together',
             apart: rule.mode === 'apart',
+            balance: rule.mode === 'balance',
             options: optionsFor(rule),
         }
     )));

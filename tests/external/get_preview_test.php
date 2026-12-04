@@ -631,6 +631,115 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * Enrol students with a city and, optionally, a team in a text profile field.
+     *
+     * @param \stdClass $course The course.
+     * @param array $specs One [city, team] pair per student; team '' for none.
+     * @return int The team field id.
+     */
+    private function enrol_cities(\stdClass $course, array $specs): int {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $generator = $this->getDataGenerator();
+        $generator->create_custom_profile_field([
+            'shortname' => 'team',
+            'name' => 'Team',
+            'datatype' => 'text',
+            'visible' => PROFILE_VISIBLE_ALL,
+        ]);
+        foreach ($specs as [$city, $team]) {
+            $user = $generator->create_and_enrol($course, 'student', ['city' => $city]);
+            profile_save_data((object) ['id' => $user->id, 'profile_field_team' => $team]);
+        }
+        return (int) $DB->get_field('user_info_field', 'id', ['shortname' => 'team']);
+    }
+
+    /**
+     * A balance rule reports its table, verdict and per-group status line.
+     *
+     * Four from Fortaleza and two from Recife over two groups land two and one
+     * in each: every cell on its ideal, the verdict within 1, the cards clean.
+     */
+    public function test_balance_rule_reports_an_even_table(): void {
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(2, 0);
+        $this->enrol_cities($course, [
+            ['Fortaleza', ''], ['Fortaleza', ''], ['Fortaleza', ''], ['Fortaleza', ''], ['Recife', ''], ['Recife', ''],
+        ]);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = $this->call($args + [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'balance']],
+        ]);
+
+        $report = $result['rulereport'][0];
+        $this->assertTrue($report['balance']);
+        $this->assertFalse($report['apart']);
+        $this->assertSame(get_string('modebalance', 'local_groupdist'), $report['mode']);
+        $this->assertSame([], $report['entries']);
+        $table = $report['table'];
+        $this->assertSame([
+            ['value' => 'Fortaleza', 'ideal' => get_string('balanceideal', 'local_groupdist', format_float(2, 1))],
+            ['value' => 'Recife', 'ideal' => get_string('balanceideal', 'local_groupdist', format_float(1, 1))],
+        ], $table['columns']);
+        $this->assertCount(2, $table['rows']);
+        foreach ($table['rows'] as $row) {
+            $this->assertSame([['count' => 2, 'off' => false], ['count' => 1, 'off' => false]], $row['cells']);
+        }
+        $this->assertSame([4, 2], array_column($table['overall'], 'count'));
+        $this->assertSame(get_string('balanceverdictwithin', 'local_groupdist', 1), $table['verdict']);
+        $this->assertTrue($table['verdictok']);
+
+        foreach ($result['groups'] as $group) {
+            $this->assertTrue($group['rules'][0]['ok']);
+            $this->assertSame(get_string('rulestatusbalance', 'local_groupdist', (object) [
+                'value' => 'Fortaleza',
+                'count' => 2,
+                'ideal' => format_float(2, 1),
+            ]), $group['rules'][0]['text']);
+        }
+    }
+
+    /**
+     * An uneven balance is flagged in the cells, the verdict and the cards.
+     *
+     * A keep-together rule above the balance rule places the four from
+     * Fortaleza, one team, whole in one group: two off the ideal in both groups.
+     */
+    public function test_balance_rule_flags_an_uneven_table(): void {
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(2, 0);
+        $teamfield = $this->enrol_cities($course, [
+            ['Fortaleza', 'Blue'], ['Fortaleza', 'Blue'], ['Fortaleza', 'Blue'], ['Fortaleza', 'Blue'],
+            ['Recife', ''], ['Recife', ''],
+        ]);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = $this->call($args + [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [
+                ['source' => 'profile_' . $teamfield, 'mode' => 'together'],
+                ['source' => 'city', 'mode' => 'balance'],
+            ],
+        ]);
+
+        $table = $result['rulereport'][1]['table'];
+        $cells = array_map(function (array $row): array {
+            return $row['cells'][0];
+        }, $table['rows']);
+        usort($cells, function (array $a, array $b): int {
+            return $b['count'] <=> $a['count'];
+        });
+        $this->assertSame([['count' => 4, 'off' => true], ['count' => 0, 'off' => true]], $cells);
+        $this->assertSame(get_string('balanceverdictoff', 'local_groupdist', 2), $table['verdict']);
+        $this->assertFalse($table['verdictok']);
+        foreach ($result['groups'] as $group) {
+            $this->assertFalse($group['rules'][1]['ok']);
+        }
+    }
+
+    /**
      * A group from another course is rejected as a rule source, and one from
      * this course passes (control).
      */

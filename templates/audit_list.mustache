@@ -23,7 +23,7 @@
     Context variables required for this template:
     * hasruns - whether any run exists
     * runs - array of rows: when, byname, byprofileurl (empty when there is no
-      profile to reach), rules (index, apart), rulecount, written, total,
+      profile to reach), rules (index, apart and balance flags), rulecount, written, total,
       status (label, class), restored, detailurl
 
     Example context (json):
@@ -35,8 +35,9 @@
                 "byname": "Terry Teacher",
                 "byprofileurl": "https://example.com/user/view.php?id=3&course=2",
                 "rules": [
-                    {"index": 1, "apart": false},
-                    {"index": 2, "apart": true}
+                    {"index": 1, "apart": false, "balance": false},
+                    {"index": 2, "apart": true, "balance": false},
+                    {"index": 3, "apart": false, "balance": true}
                 ],
                 "rulecount": 2,
                 "written": 43,
@@ -77,7 +78,7 @@
                 </td>
                 <td>
                     {{#rules}}
-                    <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{^apart}}text-bg-success{{/apart}}">{{index}}</span>
+                    <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{^apart}}{{^balance}}text-bg-success{{/balance}}{{/apart}}">{{index}}</span>
                     {{/rules}}
                     {{^rules}}<span class="text-muted">—</span>{{/rules}}
                 </td>

@@ -398,6 +398,16 @@ reviews).
   `cohort_get_cohort()` as well, so all four entry points (form, `apply.php`,
   `get_preview`, `preview_page`) state the same check rather than leaning on
   QuickForm dropping unknown option values.
+- **Keep apart and balance are both "spread" rules over one count.** The
+  allocator's per-group `values` map holds how many holders of each
+  (rule, value) a group has: keep apart reads it as held or not, balance as the
+  count, and only keep apart records violations (`apartinfeasible`). A balance
+  rule never ejects a member from a together cluster. The ideal the preview and
+  the audit's "Why here?" show is the value's holders over the number of
+  destination groups, computed in `get_preview::build_balance_stats()` and
+  `auditreader::plan_explanations()`; change both together. The balance line
+  needs the whole run's rows, so it forces the audit's full peer scan like a
+  keep-apart rule does.
 - **"Prevent last small group" is deliberately absent** — core disables it in
   fixed-group-count mode and this allocator balances within one member.
 - **WS return structure is an allowlist**: preview data is rendered client-side

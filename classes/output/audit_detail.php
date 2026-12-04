@@ -17,6 +17,7 @@
 namespace local_groupdist\output;
 
 use local_groupdist\local\auditreader;
+use local_groupdist\local\options;
 
 /**
  * Audit run detail: the snapshot rendered one page at a time.
@@ -299,9 +300,8 @@ class audit_detail implements \renderable, \templatable {
                 'index' => $info['index'],
                 'label' => $info['label'],
                 'apart' => $info['apart'],
-                'mode' => $info['apart']
-                    ? get_string('modeapart', 'local_groupdist')
-                    : get_string('modetogether', 'local_groupdist'),
+                'balance' => $info['balance'],
+                'mode' => options::mode_label($info['mode']),
                 'masked' => $info['masked'],
             ];
         }

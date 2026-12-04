@@ -255,8 +255,8 @@
 
   <div class="rec" style="margin-top:0">
     <span class="tag">Status</span>
-    <span><b>Decisions A, B, C, D and F are proposed</b> and approved in direction by the owner; nothing of them is
-      built. <b>E (Shuffle again) is being built now</b> and is drawn here only so the footer reads as it will ship.</span>
+    <span><b>Decisions A, B, C, D and F were approved by the owner on 2026-12-04</b>; their implementation
+      follows. <b>E (Shuffle again) shipped in #82</b> and is drawn here as it ships.</span>
   </div>
 
   <!-- 1 · Rule builder -->
@@ -285,7 +285,7 @@
     <div class="switches" role="radiogroup" aria-label="Rule strategy for City">
       <span class="lbl">Rule 1 on City</span>
       <label><input type="radio" name="fmode" value="apart"> Keep apart (today)</label>
-      <label><input type="radio" name="fmode" value="balance" checked> Balance across groups (proposed)</label>
+      <label><input type="radio" name="fmode" value="balance" checked> Balance across groups</label>
     </div>
     <div class="card pad">
       <div class="note warn" id="fwarn" hidden style="margin:0 0 .9rem">
@@ -297,7 +297,7 @@
       <p class="verdict" id="fverdict"></p>
     </div>
     <div class="rec">
-      <span class="tag">Proposed · A</span>
+      <span class="tag">Approved · A</span>
       <span><b>A third mode, “Balance across groups”, for every category source</b> (profile field, cohort, course group).
         Each value <i>v</i> held by <i>n<sub>v</sub></i> participants is spread in proportion, about <i>n<sub>v</sub> / G</i>
         per group. Keep apart answers a different question — “never two in one group” — and once every group holds the
@@ -330,7 +330,7 @@
         there; group size only breaks ties after every rule has spoken.</p>
     </div>
     <div class="rec">
-      <span class="tag">Proposed · B</span>
+      <span class="tag">Approved · B</span>
       <span><b>Seats stay the only hard constraint; Balance is softer than Keep apart; list position still decides between
         rules.</b> In the placement key a keep-apart rule contributes “held or not” (0/1) and a balance rule contributes
         “how many of this value the group already holds” (a count) — so a balance rule never refuses a group, it ranks
@@ -361,7 +361,7 @@
           the preview says how many, as it does for “no value” today.</span></div>
     </div>
     <div class="rec">
-      <span class="tag">Proposed · C</span>
+      <span class="tag">Approved · C</span>
       <span><b>A grade item becomes a rule source, and only the Balance mode is offered for it.</b> Offered to an actor
         holding <code>moodle/grade:viewall</code> in the course; only items of type <b>value</b> and <b>scale</b> (a scale
         grade balances by its position in the scale); text and none items are not listed. Keep together and Keep apart
@@ -405,7 +405,7 @@
       </details>
     </div>
     <div class="rec">
-      <span class="tag">Proposed · D</span>
+      <span class="tag">Approved · D</span>
       <span><b>A category table</b>: rows are groups, columns are the values — at most 6, the most frequent, then
         <b>Other</b> and <b>No value</b> — with an <b>Overall</b> row of count and share, and a one-line verdict
         (“Every group within 1 of the ideal” / “3 groups off by 2 or more”; the cells off by 2 or more are marked).
@@ -415,10 +415,10 @@
         that group (“Fortaleza 4 · ideal 3.8”), a grade rule the group's average against the overall one.</span>
     </div>
     <div class="rec built">
-      <span class="tag">Being built · E</span>
+      <span class="tag">Shipped · E</span>
       <span><b>Shuffle again</b>, the secondary button beside <b>Apply distribution</b> in the bottom bar, appears only
         when the allocation order is <b>Random</b>: a new seed, the same options, a new preview (try it — the seed chip
-        and the member sample change). Not a proposal: it is being built now.</span>
+        and the member sample change). Shipped in #82.</span>
     </div>
   </section>
 
@@ -447,7 +447,7 @@
       </article>
     </div>
     <div class="rec">
-      <span class="tag">Proposed · F</span>
+      <span class="tag">Approved · F</span>
       <span><b>One “Why here?” line per balance rule.</b> For a category: the value, how many of it the group holds and
         the ideal. For a grade: the participant's grade with the group and overall averages, shown only to a reader holding
         <code>moodle/grade:viewall</code>; anyone else gets the existing masked line, like any other hidden rule value
@@ -464,12 +464,12 @@
       <div class="tablewrap">
         <table class="dtable">
           <tr><th style="width:9rem">Decision</th><th>What</th><th style="width:8rem">Status</th></tr>
-          <tr><td><b>A</b> · Balance mode</td><td>Third strategy for profile field, cohort and group sources; about n<sub>v</sub> / G per group.</td><td>Proposed</td></tr>
-          <tr><td><b>B</b> · Strength</td><td>Seats hard; balance contributes a count to the key where keep apart contributes 0/1; list order decides between rules.</td><td>Proposed</td></tr>
-          <tr><td><b>C</b> · Grade source</td><td>Value and scale items, course total included, <code>moodle/grade:viewall</code>, Balance only, greedy by highest value.</td><td>Proposed</td></tr>
-          <tr><td><b>D</b> · Balance tables</td><td>Category and number tables in the Rules report; status line on each group card.</td><td>Proposed</td></tr>
-          <tr><td><b>E</b> · Shuffle again</td><td>Secondary button beside “Apply distribution” when the order is Random: new seed, same options.</td><td>Being built</td></tr>
-          <tr><td><b>F</b> · Why here?</td><td>Balance lines in the log; grade masked without <code>moodle/grade:viewall</code>; README and privacy wording.</td><td>Proposed</td></tr>
+          <tr><td><b>A</b> · Balance mode</td><td>Third strategy for profile field, cohort and group sources; about n<sub>v</sub> / G per group.</td><td>Approved</td></tr>
+          <tr><td><b>B</b> · Strength</td><td>Seats hard; balance contributes a count to the key where keep apart contributes 0/1; list order decides between rules.</td><td>Approved</td></tr>
+          <tr><td><b>C</b> · Grade source</td><td>Value and scale items, course total included, <code>moodle/grade:viewall</code>, Balance only, greedy by highest value.</td><td>Approved</td></tr>
+          <tr><td><b>D</b> · Balance tables</td><td>Category and number tables in the Rules report; status line on each group card.</td><td>Approved</td></tr>
+          <tr><td><b>E</b> · Shuffle again</td><td>Secondary button beside “Apply distribution” when the order is Random: new seed, same options.</td><td>Shipped (#82)</td></tr>
+          <tr><td><b>F</b> · Why here?</td><td>Balance lines in the log; grade masked without <code>moodle/grade:viewall</code>; README and privacy wording.</td><td>Approved</td></tr>
         </table>
       </div>
       <h3>New language strings (proposed wording)</h3>
@@ -492,7 +492,7 @@
         <dt>rulestatusaverage</dt><dd>average {$a->average} · overall {$a->overall}</dd>
         <dt>rulestatusbalance</dt><dd>{$a->value} {$a->count} · ideal {$a->ideal}</dd>
         <dt>ruletypegrade</dt><dd>Grade item</dd>
-        <dt>shuffleagain</dt><dd>Shuffle again <span class="muted">— decision E, being built</span></dd>
+        <dt>reshuffle</dt><dd>Shuffle again <span class="muted">— decision E, shipped in #82</span></dd>
         <dt>warningnograde</dt><dd>{$a->count} participants have no grade in "{$a->field}"; they were placed last and are not counted in the averages.</dd>
       </dl>
       <p class="muted" style="margin:.7rem 0 0">Each lands in <code>lang/en</code> and <code>lang/pt_br</code> in the same

@@ -559,6 +559,12 @@ reviews).
   city and country follow `hiddenuserfields` + `moodle/course:viewhiddenuserfields`.
   `profilefields::get_fields()` is the one gate: the form, `get_preview`,
   `apply.php` and the audit masking all reach it through `is_allowed()`.
+- **What the builder offers is narrower than what `is_allowed()` accepts.**
+  `get_offered_fields()` drops text area and date custom fields (their values
+  do not group people), but the filter lives in the offer only: moving it into
+  `get_fields()` would mask every recorded run that used such a field. A
+  checkbox field reads Yes/No from the `checkbox` flag `runlog` records in the
+  rule snapshot, never from the field's current type.
 
 ## Testing notes
 

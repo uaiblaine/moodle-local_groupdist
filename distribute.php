@@ -140,6 +140,8 @@ if ($data && !empty($data->previewbutton)) {
         'backurl' => $PAGE->url->out(false),
         'cancelurl' => $returnurl->out(false),
         'sesskey' => sesskey(),
+        // Only the random order reads the seed, so only it can draw another plan.
+        'canreshuffle' => $options->allocateby === \local_groupdist\local\options::ALLOCATE_RANDOM,
         'fields' => call_user_func(function () use ($options): array {
             // Flatten the canonical shape into scalar hidden inputs; the
             // ruleset becomes the two parallel arrays rules_from_post() reads.

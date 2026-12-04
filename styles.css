@@ -498,3 +498,26 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
         opacity: 0.2;
     }
 }
+
+/* Link buttons that stand on their own carry no underline, at rest or hovered, and the pointer
+   changes their ink instead: the audit's "clear filters" and "show more members" and the rule
+   builder's clear-source cross. Bootstrap underlines every .btn-link on hover and focus at
+   (0,2,0), and Moodle 5.3.1+ of 2026-12-03 underlines them in dark mode inside #region-main at
+   (1,8,1); two ids outweigh that, and each :hover form outweighs Bootstrap's. A link inside
+   running text keeps core's underline and is not listed. Every control is on a page, never in a
+   dialogue. Pinned by tests/local/link_buttons_css_test.php. */
+#page-wrapper #page .local-groupdist-auditdetail .btn-link[data-action="clearfilters"],
+#page-wrapper #page .local-groupdist-auditsection .btn-link[data-action="loadmembers"],
+#page-wrapper #page .btn-link.local-groupdist-sourceclear {
+    text-decoration: none;
+}
+
+#page-wrapper #page .local-groupdist-auditdetail .btn-link[data-action="clearfilters"]:hover,
+#page-wrapper #page .local-groupdist-auditdetail .btn-link[data-action="clearfilters"]:focus,
+#page-wrapper #page .local-groupdist-auditsection .btn-link[data-action="loadmembers"]:hover,
+#page-wrapper #page .local-groupdist-auditsection .btn-link[data-action="loadmembers"]:focus,
+#page-wrapper #page .btn-link.local-groupdist-sourceclear:hover,
+#page-wrapper #page .btn-link.local-groupdist-sourceclear:focus {
+    color: var(--bs-link-hover-color, #0a58ca);
+    text-decoration: none;
+}

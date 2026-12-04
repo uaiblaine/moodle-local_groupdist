@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype — Balance across groups</title>
+<style>
+  /* Tokens: same system as the approved step1/step2 prototypes, plus a balance hue. */
+  :root {
+    --brand: #0f6cbf; --brand-ink: #0a4a84; --bg: #f8f9fa; --surface: #ffffff; --surface-2: #f1f3f5;
+    --ink: #1d2125; --ink-2: #5b6470; --line: #dee2e6;
+    --ok: #357a32; --ok-bg: #e9f2e9; --apart: #a4511e; --apart-bg: #f9ede4;
+    --bal: #5b45a8; --bal-bg: #efebf9;
+    --warn-bg: #fcefdc; --warn-ink: #7a5a1e; --info-bg: #e7f1fa; --info-ink: #0a4a84;
+    --chip-bg: #eef2f6; --danger: #a32b2b; --danger-bg: #f8e7e7;
+    --shadow: 0 1px 2px rgba(29, 33, 37, .06); --radius: .5rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --brand: #4da3e8; --brand-ink: #8ec4f0; --bg: #14171a; --surface: #1f2429; --surface-2: #262c33;
+      --ink: #e8eaed; --ink-2: #9aa4b0; --line: #343b43; --ok: #6fbf6b; --ok-bg: #223122;
+      --apart: #dd9663; --apart-bg: #362a20; --bal: #b4a2ee; --bal-bg: #2b2540;
+      --warn-bg: #3a3120; --warn-ink: #ecc879; --info-bg: #1d2f40; --info-ink: #9ec9ee; --chip-bg: #2b323a;
+      --danger: #e88b8b; --danger-bg: #3a2223; --shadow: 0 1px 2px rgba(0, 0, 0, .35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --brand: #4da3e8; --brand-ink: #8ec4f0; --bg: #14171a; --surface: #1f2429; --surface-2: #262c33;
+    --ink: #e8eaed; --ink-2: #9aa4b0; --line: #343b43; --ok: #6fbf6b; --ok-bg: #223122;
+    --apart: #dd9663; --apart-bg: #362a20; --bal: #b4a2ee; --bal-bg: #2b2540;
+    --warn-bg: #3a3120; --warn-ink: #ecc879; --info-bg: #1d2f40; --info-ink: #9ec9ee; --chip-bg: #2b323a;
+    --danger: #e88b8b; --danger-bg: #3a2223; --shadow: 0 1px 2px rgba(0, 0, 0, .35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+  .topbar { display: flex; align-items: baseline; gap: 1rem; }
+  .crumbs { font-size: .82rem; color: var(--ink-2); margin-bottom: .35rem; }
+  .crumbs a { color: var(--brand); text-decoration: none; }
+  h1 { font-size: 1.6rem; font-weight: 700; margin: 0 0 .2rem; text-wrap: balance; }
+  .lede { color: var(--ink-2); margin: 0 0 1.25rem; }
+  .lede b { color: var(--ink); font-weight: 600; }
+  a { color: var(--brand); }
+  code { font-size: .84em; background: var(--surface-2); border-radius: .25rem; padding: .05rem .3rem; }
+
+  /* Record blocks: banner, status and decision blocks. Tags are sentence case on a rounded rectangle. */
+  .proto-banner, .rec {
+    display: flex; gap: .6rem; align-items: baseline; border: 1px solid var(--line);
+    border-radius: var(--radius); padding: .65rem .95rem; font-size: .86rem;
+  }
+  .proto-banner { background: var(--info-bg); color: var(--info-ink); margin-bottom: 1rem; }
+  .proto-banner + .proto-banner { margin-top: -.4rem; }
+  .rec { background: var(--bal-bg); color: var(--ink); margin-top: 1rem; }
+  .rec.built { background: var(--ok-bg); }
+  .tag {
+    flex: none; font-size: .74rem; font-weight: 700; border: 1px solid currentColor;
+    border-radius: .3rem; padding: .05rem .45rem; white-space: nowrap;
+  }
+  .rec .tag { color: var(--bal); }
+  .rec.built .tag { color: var(--ok); }
+
+  section { margin-bottom: 2.25rem; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .pad { padding: 1rem 1.25rem; }
+  h2 { font-size: 1.12rem; font-weight: 700; margin: 0; }
+  h3 { font-size: .95rem; font-weight: 600; margin: 1.2rem 0 .5rem; }
+  .sec-head { display: flex; align-items: baseline; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
+  .sec-head .sub { font-size: .85rem; color: var(--ink-2); }
+  .muted { color: var(--ink-2); font-size: .85rem; }
+  p.body { font-size: .9rem; margin: 0 0 .75rem; max-width: 76ch; }
+
+  /* Buttons: standalone link buttons change colour on hover and carry no underline. */
+  .btn {
+    font: inherit; font-size: .9rem; border-radius: var(--radius); cursor: pointer; padding: .45rem 1.1rem;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none;
+    display: inline-block;
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+  .btn.link { border: none; background: none; color: var(--brand); padding: .45rem .4rem; }
+  .btn.link:hover { color: var(--brand-ink); background: none; }
+  .btn.small { font-size: .82rem; padding: .25rem .7rem; }
+
+  /* Simulation switches. */
+  .switches {
+    display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; background: var(--surface-2);
+    border: 1px dashed var(--line); border-radius: .45rem; padding: .55rem .8rem; margin-bottom: .9rem; font-size: .84rem;
+  }
+  .switches .lbl { font-weight: 600; color: var(--ink-2); }
+  .switches label { display: flex; align-items: center; gap: .35rem; cursor: pointer; }
+  .switches input { accent-color: var(--brand); }
+
+  /* Rule builder rows. */
+  .rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
+  .rule {
+    display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; background: var(--surface);
+    border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: .45rem; padding: .5rem .6rem;
+  }
+  .rule.apart { border-left-color: var(--apart); }
+  .rule.balance { border-left-color: var(--bal); }
+  .prio {
+    flex: none; width: 1.55rem; height: 1.55rem; border-radius: .35rem; display: grid; place-items: center;
+    background: var(--ok-bg); color: var(--ok); font-size: .82rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .rule.apart .prio { background: var(--apart-bg); color: var(--apart); }
+  .rule.balance .prio { background: var(--bal-bg); color: var(--bal); }
+  .rule select {
+    font: inherit; font-size: .9rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+    border-radius: .4rem; padding: .35rem .5rem; min-width: 0;
+  }
+  .rule select:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .rule .type { flex: 0 1 9rem; }
+  .rule .src { flex: 1 1 13rem; }
+  .rule .mode { flex: 0 1 13rem; }
+  .rulenote { flex: 1 1 100%; font-size: .8rem; margin: .1rem 0 0 2.1rem; color: var(--ink-2); }
+  .rulenote.warn { color: var(--warn-ink); }
+  .connector { font-size: .74rem; color: var(--ink-2); padding-left: 2.6rem; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .chip {
+    display: inline-flex; align-items: center; gap: .35rem; background: var(--chip-bg); border-radius: .35rem;
+    padding: .12rem .55rem; font-size: .82rem; white-space: nowrap;
+  }
+  .chip .dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--ok); flex: none; }
+  .chip.apart .dot { background: var(--apart); }
+  .chip.balance .dot { background: var(--bal); }
+
+  .note {
+    display: flex; gap: .5rem; font-size: .84rem; margin-top: .9rem; background: var(--info-bg); color: var(--info-ink);
+    border: 1px solid var(--line); border-radius: .4rem; padding: .55rem .75rem;
+  }
+  .note.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .note .ico { flex: none; font-weight: 700; }
+
+  /* Fortaleza bar chart: one column per group, the dashed line is the ideal share. */
+  .chart { position: relative; display: flex; align-items: flex-end; gap: .6rem; height: 11rem; padding: 1.2rem .5rem 0; border-bottom: 1px solid var(--line); }
+  .chart .col { flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; }
+  .chart .bar { width: 100%; max-width: 3.2rem; border-radius: .3rem .3rem 0 0; background: var(--bal); transition: height .3s ease; }
+  .chart.apart .bar { background: var(--apart); }
+  .chart .n { font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: .15rem; }
+  .chart .ideal { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink-2); pointer-events: none; }
+  .chart .ideal span { position: absolute; right: 0; top: -1.3rem; font-size: .74rem; color: var(--ink-2); background: var(--surface); padding: 0 .3rem; }
+  .chartx { display: flex; gap: .6rem; padding: .3rem .5rem 0; }
+  .chartx span { flex: 1 1 0; text-align: center; font-size: .74rem; color: var(--ink-2); }
+  @media (prefers-reduced-motion: reduce) { .chart .bar { transition: none; } }
+
+  /* Tables: decision, placement key, balance tables. */
+  .dtable { border-collapse: collapse; width: 100%; font-size: .86rem; }
+  .dtable th, .dtable td { text-align: left; padding: .45rem .6rem; border-top: 1px solid var(--line); vertical-align: top; }
+  .dtable th { color: var(--ink-2); font-weight: 600; font-size: .8rem; border-top: none; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  .dtable th.num { text-align: right; }
+  .dtable tr.pick td { background: var(--bal-bg); font-weight: 600; }
+  .dtable tr.out td { color: var(--ink-2); text-decoration: line-through; }
+  .tablewrap { overflow-x: auto; }
+
+  /* Preview group cards. */
+  .group { border: 1px solid var(--line); border-radius: var(--radius); padding: .85rem 1rem; background: var(--surface); }
+  .group + .group { margin-top: .75rem; }
+  .g-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .9rem; margin-bottom: .45rem; }
+  .g-name { font-size: 1rem; font-weight: 600; margin: 0; }
+  .g-cap { margin-left: auto; font-size: .82rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .g-cap b { color: var(--ink); }
+  .meter { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-bottom: .6rem; }
+  .meter .fill { height: 100%; background: var(--ok); }
+  .members { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .9rem; }
+  @media (max-width: 640px) { .members { grid-template-columns: 1fr; } }
+  .mrow { display: flex; align-items: center; gap: .55rem; font-size: .88rem; min-width: 0; }
+  .avatar {
+    flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--surface-2); color: var(--ink-2);
+    display: grid; place-items: center; font-size: .68rem; font-weight: 700;
+  }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fv { flex: none; font-size: .72rem; border-radius: .3rem; padding: .05rem .45rem; background: var(--chip-bg); color: var(--ink-2); }
+  .fv.bal { background: var(--bal-bg); color: var(--bal); }
+  .fv.first { margin-left: auto; }
+  .rulestatus {
+    display: flex; flex-wrap: wrap; gap: .3rem .9rem; border-top: 1px dashed var(--line); margin-top: .65rem;
+    padding-top: .55rem; font-size: .78rem; color: var(--ink-2);
+  }
+  .okmark { color: var(--ok); font-weight: 700; }
+  .warnmark { color: var(--warn-ink); font-weight: 700; }
+
+  /* Rules report: one collapsible per balance rule. */
+  details.rrule { border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); }
+  details.rrule + details.rrule { margin-top: .6rem; }
+  details.rrule summary { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; cursor: pointer; list-style: none; padding: .65rem .9rem; font-size: .9rem; }
+  details.rrule summary::-webkit-details-marker { display: none; }
+  details.rrule summary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+  details.rrule summary .chev { flex: none; color: var(--ink-2); font-size: .75rem; transition: transform .15s ease; }
+  details[open].rrule summary .chev { transform: rotate(90deg); }
+  .rsum { margin-left: auto; font-size: .8rem; color: var(--ink-2); }
+  .rbody { padding: 0 .9rem .8rem; }
+  .btable { max-height: 24rem; overflow: auto; border: 1px solid var(--line); border-radius: .35rem; }
+  .btable table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+  .btable th, .btable td { padding: .35rem .55rem; border-top: 1px solid var(--line); white-space: nowrap; }
+  .btable thead th { position: sticky; top: 0; background: var(--surface-2); border-top: none; font-weight: 600; font-size: .8rem; color: var(--ink-2); text-align: right; }
+  .btable thead th:first-child, .btable td:first-child { text-align: left; }
+  .btable td.off { color: var(--warn-ink); font-weight: 700; }
+  .btable tr.overall td { font-weight: 600; background: var(--surface-2); }
+  .btable tr.overall small { font-weight: 400; color: var(--ink-2); }
+  .verdict { margin: .55rem 0 0; font-size: .85rem; }
+
+  /* Audit log why-box. */
+  .whybox { margin: .3rem 0 .2rem 2.25rem; background: var(--info-bg); color: var(--info-ink); border: 1px solid var(--line); border-radius: .45rem; padding: .6rem .8rem; font-size: .84rem; }
+  .whybox ul { margin: 0; padding-left: 1.1rem; }
+  .whybox li { margin: .25rem 0; }
+  .whybox .r { font-weight: 700; }
+
+  .strings { font-size: .84rem; margin: 0; }
+  .strings dt { font-weight: 600; margin-top: .45rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; color: var(--brand-ink); }
+  .strings dd { margin: .1rem 0 0; color: var(--ink-2); }
+
+  /* Stands for core's sticky footer: action buttons only. */
+  .actionbar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px rgba(0, 0, 0, .06); }
+  .actionbar .inner { max-width: 940px; margin: 0 auto; padding: .7rem 1.25rem; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <nav class="crumbs" aria-label="Location">
+      <a href="#">Software Engineering — 2026.2</a> › <a href="#">Participants</a> › <a href="#">Groups</a> ›
+      <span>Distribute participants</span>
+    </nav>
+    <button class="btn link small" type="button" id="themetoggle" style="margin-left:auto">Dark mode</button>
+  </div>
+  <h1>Balance across groups — prototype</h1>
+  <p class="lede">
+    A third rule mode beside <b>Keep together</b> and <b>Keep apart</b>: spread each value of a source evenly over the
+    selected groups, and a new <b>Grade item</b> source that balances group averages. The rule builder it extends is in
+    <a href="affinity-rules.html">affinity-rules.html</a> and <a href="rule-source-groups.html">rule-source-groups.html</a>;
+    the preview it lands in is <a href="step2-preview.html">step2-preview.html</a>; the log is
+    <a href="distribution-log.html">distribution-log.html</a>.
+  </p>
+
+  <div class="proto-banner">
+    <span class="tag">Prototype</span>
+    <span>Everything is interactive: the rule builder in section 1, the Keep apart / Balance switch over the Fortaleza
+      example, the two balance tables in section 4, <b>Shuffle again</b> in the bottom bar and the reader switch in
+      section 6. Sample data is fictitious and every number is derived from one scenario: 96 participants into
+      8 groups of 12 seats.</span>
+  </div>
+  <div class="proto-banner">
+    <span class="tag">Credit</span>
+    <span>Idea credit: balancing by category and by number, and the per-field balance table, come from
+      <a href="https://github.com/kindoflost/moodle-local_balancedgroups">local_balancedgroups</a> by Kind of Lost.
+      No code is reused: local_groupdist computes everything locally and deterministically.</span>
+  </div>
+
+  <div class="rec" style="margin-top:0">
+    <span class="tag">Status</span>
+    <span><b>Decisions A, B, C, D and F are proposed</b> and approved in direction by the owner; nothing of them is
+      built. <b>E (Shuffle again) is being built now</b> and is drawn here only so the footer reads as it will ship.</span>
+  </div>
+
+  <!-- 1 · Rule builder -->
+  <section aria-labelledby="builder-h">
+    <div class="sec-head">
+      <h2 id="builder-h">1 · Rule builder — a third mode and a grade source</h2>
+      <span class="sub">type, source, strategy · summed with AND · order = priority</span>
+    </div>
+    <div class="card pad">
+      <p class="muted" style="margin:0 0 .7rem">Change a row's type to <b>Grade item</b>: the strategy menu keeps only
+        <b>Balance across groups</b>. Pick the checkbox field <b>Needs accessibility support</b> with <b>Keep apart</b> to see
+        why Balance is its natural mode.</p>
+      <ul class="rules" id="rulelist" aria-label="Affinity rules, in priority order"></ul>
+      <div style="margin-top:.8rem"><button class="btn" type="button" id="addrule">+ Add rule</button></div>
+      <h3>Recap (as it appears on the preview page)</h3>
+      <div class="chips" id="rulechips"></div>
+    </div>
+  </section>
+
+  <!-- 2 · Why a balance mode -->
+  <section aria-labelledby="why-h">
+    <div class="sec-head">
+      <h2 id="why-h">2 · Why Keep apart is not enough</h2>
+      <span class="sub">30 participants from Fortaleza, 8 groups</span>
+    </div>
+    <div class="switches" role="radiogroup" aria-label="Rule strategy for City">
+      <span class="lbl">Rule 1 on City</span>
+      <label><input type="radio" name="fmode" value="apart"> Keep apart (today)</label>
+      <label><input type="radio" name="fmode" value="balance" checked> Balance across groups (proposed)</label>
+    </div>
+    <div class="card pad">
+      <div class="note warn" id="fwarn" hidden style="margin:0 0 .9rem">
+        <span class="ico" aria-hidden="true">!</span>
+        <span>"Fortaleza" (City) has more participants than available groups; 22 placements repeat the value inside a group.</span>
+      </div>
+      <div class="chart" id="fchart" aria-label="Participants from Fortaleza in each group"></div>
+      <div class="chartx" id="fchartx"></div>
+      <p class="verdict" id="fverdict"></p>
+    </div>
+    <div class="rec">
+      <span class="tag">Proposed · A</span>
+      <span><b>A third mode, “Balance across groups”, for every category source</b> (profile field, cohort, course group).
+        Each value <i>v</i> held by <i>n<sub>v</sub></i> participants is spread in proportion, about <i>n<sub>v</sub> / G</i>
+        per group. Keep apart answers a different question — “never two in one group” — and once every group holds the
+        value it has nothing left to say: the remaining placements fall back to the smallest group of the moment, which the
+        other participants are filling too, and the spread drifts (8, 8, 4, 4, 2, 2, 1, 1 above, plus the
+        <code>warningapart</code> warning). A <b>checkbox</b> profile field is the clearest Balance case: Keep apart on
+        “Needs accessibility support” also tries to separate every “No”, while Balance puts one or two “Yes” in each group.</span>
+    </div>
+  </section>
+
+  <!-- 3 · Priority and strength -->
+  <section aria-labelledby="prio-h">
+    <div class="sec-head">
+      <h2 id="prio-h">3 · Priority and strength</h2>
+      <span class="sub">one placement, read as the lexicographic key the allocator compares</span>
+    </div>
+    <div class="card pad">
+      <p class="body">Placing <b>Lucas Araújo Lima</b> (City Fortaleza, member of Cohort: Mentors) under
+        <b>1 · Keep apart: Cohort: Mentors</b> and <b>2 · Balance across groups: City</b>. Lower wins, column by column.</p>
+      <div class="tablewrap">
+        <table class="dtable">
+          <tr><th>Group</th><th>Seats</th><th class="num">Rule 1 · Mentors held (0/1)</th><th class="num">Rule 2 · Fortaleza already here (count)</th><th class="num">Members</th><th>Key</th></tr>
+          <tr class="out"><td>Group 08</td><td>12 / 12 — full</td><td class="num">0</td><td class="num">2</td><td class="num">12</td><td>excluded</td></tr>
+          <tr><td>Group 03</td><td>10 / 12</td><td class="num">1</td><td class="num">3</td><td class="num">10</td><td>(1, 3, 10)</td></tr>
+          <tr><td>Group 05</td><td>9 / 12</td><td class="num">0</td><td class="num">4</td><td class="num">9</td><td>(0, 4, 9)</td></tr>
+          <tr class="pick"><td>Group 07 ✓</td><td>11 / 12</td><td class="num">0</td><td class="num">3</td><td class="num">11</td><td>(0, 3, 11)</td></tr>
+        </table>
+      </div>
+      <p class="muted" style="margin:.6rem 0 0">Group 05 has the fewest members, but Fortaleza is already better represented
+        there; group size only breaks ties after every rule has spoken.</p>
+    </div>
+    <div class="rec">
+      <span class="tag">Proposed · B</span>
+      <span><b>Seats stay the only hard constraint; Balance is softer than Keep apart; list position still decides between
+        rules.</b> In the placement key a keep-apart rule contributes “held or not” (0/1) and a balance rule contributes
+        “how many of this value the group already holds” (a count) — so a balance rule never refuses a group, it ranks
+        them. Keep-together clusters are placed whole, as today, and their members count toward balance the moment
+        they land. No new failure state: a balance rule cannot be infeasible, only more or less even, which section 4
+        reports.</span>
+    </div>
+  </section>
+
+  <!-- 4 · Numeric balance -->
+  <section aria-labelledby="grade-h">
+    <div class="sec-head">
+      <h2 id="grade-h">4 · Numeric balance by a grade</h2>
+      <span class="sub">new source type “Grade item”, course total included</span>
+    </div>
+    <div class="card pad">
+      <p class="body">Equal group averages through a <b>deterministic greedy</b>: participants with a grade are taken highest
+        value first; each goes to the group with the <b>fewest members</b> (among those with a free seat), ties to the
+        <b>lowest running sum</b>, then to list order. Nine grades into three groups:</p>
+      <div class="tablewrap">
+        <table class="dtable" id="greedy">
+          <tr><th>Step</th><th class="num">Grade</th><th>Goes to</th><th>Why</th><th class="num">A sum</th><th class="num">B sum</th><th class="num">C sum</th></tr>
+        </table>
+      </div>
+      <p class="muted" style="margin:.6rem 0 0" id="greedyresult"></p>
+      <div class="note"><span class="ico" aria-hidden="true">i</span>
+        <span>Participants <b>without a grade</b> are placed last, by group size only, and are not counted in any average —
+          the preview says how many, as it does for “no value” today.</span></div>
+    </div>
+    <div class="rec">
+      <span class="tag">Proposed · C</span>
+      <span><b>A grade item becomes a rule source, and only the Balance mode is offered for it.</b> Offered to an actor
+        holding <code>moodle/grade:viewall</code> in the course; only items of type <b>value</b> and <b>scale</b> (a scale
+        grade balances by its position in the scale); text and none items are not listed. Keep together and Keep apart
+        stay in the menu, disabled, with the reason as a hint — equal grades are not a meaningful “same value”. The
+        source key is <code>grade_&lt;itemid&gt;</code>; the server repeats the capability and item-type checks on submit.</span>
+    </div>
+  </section>
+
+  <!-- 5 · Preview -->
+  <section aria-labelledby="prev-h">
+    <div class="sec-head">
+      <h2 id="prev-h">5 · Balance table in the preview</h2>
+      <span class="sub">inside the existing “Rules report”, one collapsible per balance rule</span>
+    </div>
+    <div class="switches">
+      <span class="lbl">Simulate</span>
+      <label><input type="checkbox" id="simlow"> City sits below two keep-together rules <span class="muted">(clusters crowd it)</span></label>
+    </div>
+    <div class="card pad">
+      <div class="chips" style="margin-bottom:.9rem">
+        <span class="chip balance"><span class="dot"></span>1 · Balance across groups: <b>City</b></span>
+        <span class="chip balance"><span class="dot"></span>2 · Balance across groups: <b>Grade: Course total</b></span>
+        <span class="chip">Random · seed <b id="seedchip">48213</b></span>
+      </div>
+      <div id="cards"></div>
+
+      <h3>Rules report</h3>
+      <details class="rrule" open>
+        <summary><span class="chev" aria-hidden="true">▶</span><span class="chip balance"><span class="dot"></span><b>1</b> Balance across groups: City</span><span class="rsum">3 participants without a value</span></summary>
+        <div class="rbody">
+          <div class="btable"><table id="cattable"></table></div>
+          <p class="verdict" id="catverdict"></p>
+        </div>
+      </details>
+      <details class="rrule">
+        <summary><span class="chev" aria-hidden="true">▶</span><span class="chip balance"><span class="dot"></span><b>2</b> Balance across groups: Grade: Course total</span><span class="rsum">5 participants without a grade</span></summary>
+        <div class="rbody">
+          <div class="btable"><table id="numtable"></table></div>
+          <p class="verdict"><span class="okmark">✓</span> Averages within 2.1 points</p>
+        </div>
+      </details>
+    </div>
+    <div class="rec">
+      <span class="tag">Proposed · D</span>
+      <span><b>A category table</b>: rows are groups, columns are the values — at most 6, the most frequent, then
+        <b>Other</b> and <b>No value</b> — with an <b>Overall</b> row of count and share, and a one-line verdict
+        (“Every group within 1 of the ideal” / “3 groups off by 2 or more”; the cells off by 2 or more are marked).
+        <b>A number table</b>: Counted, Average, Lowest–highest per group, an overall row, and “Averages within 2.1 points”.
+        Past about 12 groups the table scrolls inside its frame with a sticky header, so the report stays one screen per
+        rule. The group cards keep their per-rule status line: a balance rule shows the value furthest from its ideal in
+        that group (“Fortaleza 4 · ideal 3.8”), a grade rule the group's average against the overall one.</span>
+    </div>
+    <div class="rec built">
+      <span class="tag">Being built · E</span>
+      <span><b>Shuffle again</b>, the secondary button beside <b>Apply distribution</b> in the bottom bar, appears only
+        when the allocation order is <b>Random</b>: a new seed, the same options, a new preview (try it — the seed chip
+        and the member sample change). Not a proposal: it is being built now.</span>
+    </div>
+  </section>
+
+  <!-- 6 · Audit log -->
+  <section aria-labelledby="audit-h">
+    <div class="sec-head">
+      <h2 id="audit-h">6 · “Why here?” in the distribution log</h2>
+      <span class="sub">derived from the snapshot stored at apply time</span>
+    </div>
+    <div class="switches">
+      <span class="lbl">Simulate</span>
+      <label><input type="checkbox" id="simviewall" checked> the reader holds <code>moodle/grade:viewall</code></label>
+    </div>
+    <div class="card pad">
+      <article class="group">
+        <div class="g-head"><h3 class="g-name">Group 07</h3><span class="g-cap"><b>12</b> written</span></div>
+        <div class="mrow"><span class="avatar" aria-hidden="true">LA</span><span class="nm">Lucas Araújo Lima</span>
+          <span class="fv first">Cohort: Mentors</span><span class="fv bal">Fortaleza</span></div>
+        <div class="whybox">
+          <ul>
+            <li><span class="r">Rule 1 · Keep apart · Cohort: Mentors:</span> separated from Camila Rocha Teixeira (Group 03), Paulo Nunes Barbosa (Group 06).</li>
+            <li><span class="r">Rule 2 · Balance across groups · City:</span> Fortaleza: 4 here, ideal 3.8 — placed where the value was least represented.</li>
+            <li id="gradeline"></li>
+          </ul>
+        </div>
+      </article>
+    </div>
+    <div class="rec">
+      <span class="tag">Proposed · F</span>
+      <span><b>One “Why here?” line per balance rule.</b> For a category: the value, how many of it the group holds and
+        the ideal. For a grade: the participant's grade with the group and overall averages, shown only to a reader holding
+        <code>moodle/grade:viewall</code>; anyone else gets the existing masked line, like any other hidden rule value
+        (untick the switch). The grade is part of the stored snapshot, so the README's “Data stored” section must say so:
+        <i>“For a grade rule, the snapshot keeps each participant's grade in that item as it was at apply time.”</i> The
+        privacy metadata string for <code>valuesjson</code> gains “grades” in the same change.</span>
+    </div>
+  </section>
+
+  <!-- 7 · Summary -->
+  <section aria-labelledby="sum-h">
+    <div class="sec-head"><h2 id="sum-h">7 · Decisions and the strings they imply</h2></div>
+    <div class="card pad">
+      <div class="tablewrap">
+        <table class="dtable">
+          <tr><th style="width:9rem">Decision</th><th>What</th><th style="width:8rem">Status</th></tr>
+          <tr><td><b>A</b> · Balance mode</td><td>Third strategy for profile field, cohort and group sources; about n<sub>v</sub> / G per group.</td><td>Proposed</td></tr>
+          <tr><td><b>B</b> · Strength</td><td>Seats hard; balance contributes a count to the key where keep apart contributes 0/1; list order decides between rules.</td><td>Proposed</td></tr>
+          <tr><td><b>C</b> · Grade source</td><td>Value and scale items, course total included, <code>moodle/grade:viewall</code>, Balance only, greedy by highest value.</td><td>Proposed</td></tr>
+          <tr><td><b>D</b> · Balance tables</td><td>Category and number tables in the Rules report; status line on each group card.</td><td>Proposed</td></tr>
+          <tr><td><b>E</b> · Shuffle again</td><td>Secondary button beside “Apply distribution” when the order is Random: new seed, same options.</td><td>Being built</td></tr>
+          <tr><td><b>F</b> · Why here?</td><td>Balance lines in the log; grade masked without <code>moodle/grade:viewall</code>; README and privacy wording.</td><td>Proposed</td></tr>
+        </table>
+      </div>
+      <h3>New language strings (proposed wording)</h3>
+      <dl class="strings">
+        <dt>auditwhybalance</dt><dd>Rule {$a->index} · Balance across groups · {$a->label}: {$a->value}: {$a->count} here, ideal {$a->ideal} — placed where the value was least represented.</dd>
+        <dt>auditwhybalancegrade</dt><dd>Rule {$a->index} · Balance across groups · {$a->label}: {$a->value} — group average {$a->average}, overall {$a->overall}.</dd>
+        <dt>balanceaverage</dt><dd>Average</dd>
+        <dt>balancecounted</dt><dd>Counted</dd>
+        <dt>balanceother</dt><dd>Other</dd>
+        <dt>balanceoverall</dt><dd>Overall</dd>
+        <dt>balancerange</dt><dd>Lowest–highest</dd>
+        <dt>balanceverdictaverages</dt><dd>Averages within {$a} points</dd>
+        <dt>balanceverdictoff</dt><dd>{$a} groups off by 2 or more</dd>
+        <dt>balanceverdictwithin</dt><dd>Every group within {$a} of the ideal</dd>
+        <dt>gradesourcelabel</dt><dd>Grade: {$a}</dd>
+        <dt>modebalance</dt><dd>Balance across groups</dd>
+        <dt>rulechoosegrade</dt><dd>Choose the grade item…</dd>
+        <dt>rulegradelabel</dt><dd>Rule {$a} grade item</dd>
+        <dt>rulegradeonlybalance</dt><dd>A grade item can only be balanced across groups.</dd>
+        <dt>rulestatusaverage</dt><dd>average {$a->average} · overall {$a->overall}</dd>
+        <dt>rulestatusbalance</dt><dd>{$a->value} {$a->count} · ideal {$a->ideal}</dd>
+        <dt>ruletypegrade</dt><dd>Grade item</dd>
+        <dt>shuffleagain</dt><dd>Shuffle again <span class="muted">— decision E, being built</span></dd>
+        <dt>warningnograde</dt><dd>{$a->count} participants have no grade in "{$a->field}"; they were placed last and are not counted in the averages.</dd>
+      </dl>
+      <p class="muted" style="margin:.7rem 0 0">Each lands in <code>lang/en</code> and <code>lang/pt_br</code> in the same
+        commit, in its alphabetical slot. The mode is read through a literal <code>match</code> per key, never a built id.</p>
+    </div>
+  </section>
+</div>
+
+<div class="actionbar">
+  <div class="inner">
+    <button class="btn primary" type="button">Apply distribution</button>
+    <button class="btn" type="button" id="shuffle">Shuffle again</button>
+    <a class="btn" href="step1-options.html">Back and adjust</a>
+    <button class="btn" type="button">Cancel</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  // Theme toggle.
+  const root = document.documentElement;
+  const tbtn = $('themetoggle');
+  const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const paintToggle = () => { tbtn.textContent = isDark() ? 'Light mode' : 'Dark mode'; };
+  tbtn.addEventListener('click', () => { root.dataset.theme = isDark() ? 'light' : 'dark'; paintToggle(); });
+  paintToggle();
+
+  // 1 · Rule builder.
+  const SOURCES = {
+    field: ['City', 'Department', 'Institution', 'Needs accessibility support (checkbox)'],
+    cohort: ['Cohort: Mentors', 'Cohort: 2026 intake', 'Cohort: Scholarship holders'],
+    group: ['Group: Lab team 2026.1', 'Group: Seminar A', 'Group: Monitors'],
+    grade: ['Grade: Course total', 'Grade: Midterm exam', 'Grade: Project 1 (scale)'],
+  };
+  const TYPES = { field: 'Profile field', cohort: 'Cohort', group: 'Group', grade: 'Grade item' };
+  const MODES = { together: 'Keep together', apart: 'Keep apart', balance: 'Balance across groups' };
+  const rules = [
+    { type: 'field', src: 'City', mode: 'balance' },
+    { type: 'cohort', src: 'Cohort: Mentors', mode: 'apart' },
+    { type: 'grade', src: 'Grade: Course total', mode: 'balance' },
+  ];
+  const list = $('rulelist');
+
+  function renderRules() {
+    list.innerHTML = '';
+    rules.forEach((r, i) => {
+      const n = i + 1;
+      const grade = r.type === 'grade';
+      if (grade) {
+        r.mode = 'balance';
+      }
+      if (i > 0) {
+        const c = document.createElement('li');
+        c.className = 'connector';
+        c.textContent = 'and also';
+        list.appendChild(c);
+      }
+      const li = document.createElement('li');
+      li.className = 'rule ' + r.mode;
+      const typeopts = Object.entries(TYPES).map(([k, v]) =>
+        `<option value="${k}"${k === r.type ? ' selected' : ''}>${v}</option>`).join('');
+      const srcopts = SOURCES[r.type].map(s => `<option${s === r.src ? ' selected' : ''}>${esc(s)}</option>`).join('');
+      const modeopts = Object.entries(MODES).map(([k, v]) => {
+        const off = grade && k !== 'balance';
+        const label = off ? v + ' — not for a grade' : v;
+        return `<option value="${k}"${k === r.mode ? ' selected' : ''}${off ? ' disabled' : ''}>${label}</option>`;
+      }).join('');
+      let note = '';
+      if (grade) {
+        note = '<span class="rulenote">A grade item can only be balanced across groups. Offered because you hold ' +
+          '<code>moodle/grade:viewall</code>; value and scale items only.</span>';
+      } else if (r.src.includes('checkbox') && r.mode === 'apart') {
+        note = '<span class="rulenote warn">Keep apart on a checkbox also separates every “No”. To spread the “Yes” ' +
+          'evenly, choose Balance across groups.</span>';
+      }
+      li.innerHTML = `<span class="prio">${n}</span>
+        <select class="type" aria-label="Rule ${n} type">${typeopts}</select>
+        <select class="src" aria-label="Rule ${n} source">${srcopts}</select>
+        <select class="mode" aria-label="Rule ${n} strategy">${modeopts}</select>
+        <button class="btn link small" type="button" aria-label="Remove rule ${n}"${rules.length < 2 ? ' disabled' : ''}>Remove</button>${note}`;
+      const [type, src, mode] = li.querySelectorAll('select');
+      type.addEventListener('change', () => { r.type = type.value; r.src = SOURCES[r.type][0]; renderRules(); });
+      src.addEventListener('change', () => { r.src = src.value; renderRules(); });
+      mode.addEventListener('change', () => { r.mode = mode.value; renderRules(); });
+      li.querySelector('button').addEventListener('click', () => { rules.splice(i, 1); renderRules(); });
+      list.appendChild(li);
+    });
+    $('rulechips').innerHTML = rules.map((r, i) =>
+      `<span class="chip ${r.mode}"><span class="dot"></span>${i + 1} · ${MODES[r.mode]}: <b>${esc(r.src)}</b></span>`).join('');
+    $('addrule').disabled = rules.length >= 10;
+  }
+  $('addrule').addEventListener('click', () => {
+    rules.push({ type: 'field', src: 'Needs accessibility support (checkbox)', mode: 'apart' });
+    renderRules();
+  });
+  renderRules();
+
+  // 2 · Fortaleza example.
+  const FORT = { apart: [8, 8, 4, 4, 2, 2, 1, 1], balance: [4, 4, 4, 4, 4, 4, 3, 3] };
+  const IDEAL = 30 / 8;
+  const MAXY = 9;
+  const chart = $('fchart');
+  chart.innerHTML = FORT.balance.map(() => '<div class="col"><span class="n"></span><div class="bar"></div></div>').join('') +
+    `<div class="ideal" style="bottom:${(IDEAL / MAXY) * 100}%"><span>ideal 3.8</span></div>`;
+  $('fchartx').innerHTML = FORT.balance.map((_, i) => `<span>Group ${String(i + 1).padStart(2, '0')}</span>`).join('');
+  function paintFort(mode) {
+    const data = FORT[mode];
+    chart.className = 'chart ' + mode;
+    chart.querySelectorAll('.col').forEach((col, i) => {
+      col.querySelector('.n').textContent = data[i];
+      col.querySelector('.bar').style.height = `calc(${(data[i] / MAXY) * 100}% - 1.2rem)`;
+    });
+    $('fwarn').hidden = mode !== 'apart';
+    const spread = Math.max(...data) - Math.min(...data);
+    $('fverdict').innerHTML = mode === 'apart'
+      ? `<span class="warnmark">!</span> 4 groups off by 2 or more · spread ${spread} (highest minus lowest)`
+      : `<span class="okmark">✓</span> Every group within 1 of the ideal · spread ${spread}`;
+  }
+  document.querySelectorAll('input[name="fmode"]').forEach(el => el.addEventListener('change', () => paintFort(el.value)));
+  paintFort('balance');
+
+  // 4 · Greedy trace: highest first, fewest members, then lowest running sum, then list order.
+  const grades = [92, 85, 81, 77, 74, 70, 66, 61, 55];
+  const gs = [{ n: 'A', m: [] }, { n: 'B', m: [] }, { n: 'C', m: [] }];
+  const sum = g => g.m.reduce((a, b) => a + b, 0);
+  let rows = '';
+  grades.forEach((v, step) => {
+    const fewest = Math.min(...gs.map(g => g.m.length));
+    const cands = gs.filter(g => g.m.length === fewest);
+    const low = Math.min(...cands.map(sum));
+    const pick = cands.find(g => sum(g) === low);
+    const why = cands.length === 1 ? 'fewest members'
+      : cands.filter(g => sum(g) === low).length > 1 ? 'tie, list order' : 'tie on members, lowest sum';
+    pick.m.push(v);
+    rows += `<tr><td>${step + 1}</td><td class="num">${v}</td><td>Group ${pick.n}</td><td>${why}</td>` +
+      gs.map(g => `<td class="num">${sum(g)}</td>`).join('') + '</tr>';
+  });
+  $('greedy').insertAdjacentHTML('beforeend', rows);
+  const avgs = gs.map(g => sum(g) / g.m.length);
+  $('greedyresult').textContent = 'Averages ' + gs.map((g, i) => `${g.n} ${avgs[i].toFixed(1)}`).join(', ') +
+    ` — within ${(Math.max(...avgs) - Math.min(...avgs)).toFixed(1)} points.`;
+
+  // 5 · Preview data: 8 groups of 12; columns are the six most frequent cities, Other, No value.
+  const VALUES = ['Fortaleza', 'Sobral', 'Juazeiro do Norte', 'Crato', 'Quixadá', 'Itapipoca', 'Other', 'No value'];
+  const BASE = [
+    [4, 2, 2, 2, 1, 1, 0, 0], [4, 2, 2, 2, 1, 1, 0, 0], [4, 2, 2, 1, 1, 1, 1, 0], [4, 2, 2, 1, 1, 1, 1, 0],
+    [4, 2, 2, 2, 1, 0, 0, 1], [4, 2, 2, 2, 1, 0, 1, 0], [3, 3, 1, 1, 2, 1, 0, 1], [3, 3, 1, 1, 1, 1, 1, 1],
+  ];
+  // Crowded variant: clusters ahead of City push Fortaleza into three groups and Sobral out of them.
+  const LOW = BASE.map(r => r.slice());
+  [[6, 0], [6, 0], [6, 0], [3, 3], [3, 3], [2, 4], [2, 4], [2, 4]].forEach(([f, s], i) => { LOW[i][0] = f; LOW[i][1] = s; });
+  const NUM = [
+    [12, 71.4, '41.0–96.5'], [12, 72.0, '44.5–98.0'], [11, 70.9, '38.5–95.0'], [11, 72.3, '45.0–94.5'],
+    [12, 73.0, '47.5–97.0'], [11, 71.8, '40.0–93.5'], [11, 71.2, '42.5–96.0'], [11, 72.5, '46.0–95.5'],
+  ];
+  const gname = i => 'Group ' + String(i + 1).padStart(2, '0');
+
+  function catTable(data) {
+    const totals = VALUES.map((_, c) => data.reduce((a, r) => a + r[c], 0));
+    const all = totals.reduce((a, b) => a + b, 0);
+    const G = data.length;
+    // Participants without a value are allocated without the rule, so the last column has no ideal.
+    const isOff = (v, c) => c < VALUES.length - 1 && Math.abs(v - totals[c] / G) >= 2;
+    let worst = 0;
+    let offgroups = 0;
+    const body = data.map((r, i) => {
+      let off = false;
+      const cells = r.map((v, c) => {
+        if (c < VALUES.length - 1) {
+          worst = Math.max(worst, Math.abs(v - totals[c] / G));
+        }
+        off = off || isOff(v, c);
+        return `<td class="num${isOff(v, c) ? ' off' : ''}">${v}</td>`;
+      }).join('');
+      if (off) {
+        offgroups++;
+      }
+      return `<tr><td>${gname(i)}</td>${cells}</tr>`;
+    }).join('');
+    const overall = totals.map(t => `<td class="num">${t} <small>${Math.round((t / all) * 100)}%</small></td>`).join('');
+    $('cattable').innerHTML = `<thead><tr><th>Group</th>${VALUES.map(v => `<th>${v}</th>`).join('')}</tr></thead>` +
+      `<tbody>${body}<tr class="overall"><td>Overall</td>${overall}</tr></tbody>`;
+    $('catverdict').innerHTML = offgroups
+      ? `<span class="warnmark">!</span> ${offgroups} groups off by 2 or more`
+      : `<span class="okmark">✓</span> Every group within ${worst < 1 ? 1 : 2} of the ideal`;
+    return totals;
+  }
+
+  $('numtable').innerHTML = '<thead><tr><th>Group</th><th>Counted</th><th>Average</th><th>Lowest–highest</th></tr></thead><tbody>' +
+    NUM.map((r, i) => `<tr><td>${gname(i)}</td><td class="num">${r[0]}</td><td class="num">${r[1].toFixed(1)}</td><td class="num">${r[2]}</td></tr>`).join('') +
+    '<tr class="overall"><td>Overall</td><td class="num">91 <small>of 96</small></td><td class="num">71.9</td><td class="num">38.5–98.0</td></tr></tbody>';
+
+  // Group cards: two of the eight, with a seeded member sample so Shuffle again visibly changes it.
+  const FIRST = ['Ana', 'Bruno', 'Camila', 'Diego', 'Elisa', 'Felipe', 'Gabriela', 'Heitor', 'Isabela', 'João', 'Karina', 'Mariana', 'Olívia', 'Rafaela', 'Tainá', 'Yasmin'];
+  const LAST = ['Silva', 'Santos', 'Oliveira', 'Souza', 'Lima', 'Pereira', 'Costa', 'Almeida', 'Carvalho', 'Ribeiro', 'Rocha', 'Teixeira'];
+  let seed = 48213;
+  function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+  const pick = a => a[Math.floor(rnd() * a.length)];
+
+  function cards(data) {
+    const totals = VALUES.map((_, c) => data.reduce((a, r) => a + r[c], 0));
+    const shown = [0, 6];
+    let s = seed;
+    $('cards').innerHTML = shown.map(i => {
+      // The status line names the value furthest from its ideal in this group.
+      let best = 0;
+      for (let c = 1; c < VALUES.length - 1; c++) {
+        if (Math.abs(data[i][c] - totals[c] / 8) > Math.abs(data[i][best] - totals[best] / 8)) {
+          best = c;
+        }
+      }
+      const dev = Math.abs(data[i][best] - totals[best] / 8);
+      const mark = dev >= 2 ? '<span class="warnmark">!</span>' : '<span class="okmark">✓</span>';
+      const cities = [];
+      data[i].forEach((n, c) => { for (let k = 0; k < n; k++) { cities.push(VALUES[c]); } });
+      const members = cities.slice(0, 6).map(city => {
+        const nm = pick(FIRST) + ' ' + pick(LAST) + ' ' + pick(LAST);
+        const ini = nm.split(' ').slice(0, 2).map(w => w[0]).join('');
+        const grade = (40 + rnd() * 58).toFixed(1);
+        const cv = city === 'No value' ? '' : `<span class="fv bal first">${city === 'Other' ? 'Maracanaú' : city}</span>`;
+        return `<li class="mrow"><span class="avatar" aria-hidden="true">${ini}</span><span class="nm">${nm}</span>` +
+          `${cv}<span class="fv${cv ? '' : ' first'}">${grade}</span></li>`;
+      }).join('');
+      return `<article class="group"><div class="g-head"><h4 class="g-name">${gname(i)}</h4>` +
+        `<span class="g-cap"><b>12</b> / 12 seats</span></div><div class="meter"><div class="fill" style="width:100%"></div></div>` +
+        `<ul class="members">${members}</ul><p class="muted" style="margin:.35rem 0 0 2.25rem">… and 6 more</p>` +
+        `<div class="rulestatus"><span>${mark} R1 City: ${VALUES[best]} ${data[i][best]} · ideal ${(totals[best] / 8).toFixed(1)}</span>` +
+        `<span><span class="okmark">✓</span> R2 Grade: Course total: average ${NUM[i][1].toFixed(1)} · overall 71.9</span></div></article>`;
+    }).join('');
+    seed = s;
+  }
+
+  function paintPreview() {
+    const data = $('simlow').checked ? LOW : BASE;
+    catTable(data);
+    cards(data);
+  }
+  $('simlow').addEventListener('change', paintPreview);
+  paintPreview();
+
+  // E · Shuffle again: new seed, same options, new preview.
+  $('shuffle').addEventListener('click', () => {
+    seed = 10000 + Math.floor(Math.random() * 89999);
+    $('seedchip').textContent = seed;
+    paintPreview();
+  });
+
+  // 6 · Grade line, masked for a reader without moodle/grade:viewall.
+  function paintGrade() {
+    $('gradeline').innerHTML = $('simviewall').checked
+      ? '<span class="r">Rule 3 · Balance across groups · Grade: Course total:</span> 81.2 — group average 71.2, overall 71.9.'
+      : '<span class="r">Rule 3 · Grade: Course total:</span> value hidden from you.';
+  }
+  $('simviewall').addEventListener('change', paintGrade);
+  paintGrade();
+})();
+</script>
+</body>
+</html>

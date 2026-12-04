@@ -54,6 +54,12 @@ class get_preview extends external_api {
     /** @var int Most destination group names listed per report entry. */
     public const REPORT_GROUP_CAP = 5;
 
+    /** @var int Most values a balance table names as columns before "Other". */
+    public const BALANCE_COLUMNS = 6;
+
+    /** @var int Distance from the ideal at which a balance cell, card or verdict is flagged. */
+    public const BALANCE_OFF = 2;
+
     /**
      * Parameter definition.
      *
@@ -72,7 +78,7 @@ class get_preview extends external_api {
             'affinityrules' => new external_multiple_structure(
                 new external_single_structure([
                     'source' => new external_value(PARAM_ALPHANUMEXT, 'Rule source key'),
-                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart)'),
+                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart/balance)'),
                 ]),
                 'Affinity rules in priority order',
                 VALUE_DEFAULT,
@@ -181,6 +187,7 @@ class get_preview extends external_api {
 
         $rules = $options->affinityrules->get_rules();
         $valuemaps = self::build_value_maps($rules, $context);
+        $balancestats = self::build_balance_stats($distribution, $rules);
 
         $groupspayload = [];
         foreach ($window as $group) {
@@ -231,7 +238,16 @@ class get_preview extends external_api {
                         $counts[$value] = ($counts[$value] ?? 0) + 1;
                     }
                 }
-                if ($rule['mode'] === options::AFFINITY_TOGETHER) {
+                if ($rule['mode'] === options::AFFINITY_BALANCE) {
+                    // The value furthest from its ideal in this group speaks for the rule.
+                    $furthest = self::furthest_from_ideal($balancestats[$i], (int) $group['id']);
+                    $ok = ($furthest === null) || ($furthest['deviation'] < self::BALANCE_OFF);
+                    $text = ($furthest === null) ? '' : get_string('rulestatusbalance', 'local_groupdist', (object) [
+                        'value' => self::display_value($valuemaps, $i, $furthest['value'], $context),
+                        'count' => $furthest['count'],
+                        'ideal' => format_float($furthest['ideal'], 1),
+                    ]);
+                } else if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                     $ok = count($counts) <= 1;
                     $single = $counts ? array_key_first($counts) : '';
                     $text = $ok
@@ -291,7 +307,7 @@ class get_preview extends external_api {
                payload's other sentinels (seats -1, location ''). */
             'noopreason' => $distribution->noop_reason(),
             'noopmessage' => $distribution->noop_message(),
-            'rulereport' => self::build_rule_report($distribution, $valuemaps, $context),
+            'rulereport' => self::build_rule_report($distribution, $valuemaps, $balancestats, $context),
             'groups' => $groupspayload,
             'locationlabel' => \local_groupdist\local\fields::get_location_label(),
             'total' => $groupstotal,
@@ -328,6 +344,7 @@ class get_preview extends external_api {
                 'label' => new external_value(PARAM_TEXT, 'Rule source label'),
                 'mode' => new external_value(PARAM_TEXT, 'Localised short mode name'),
                 'apart' => new external_value(PARAM_BOOL, 'Whether the rule is keep-apart'),
+                'balance' => new external_value(PARAM_BOOL, 'Whether the rule balances across groups'),
                 'entries' => new external_multiple_structure(new external_single_structure([
                     'value' => new external_value(PARAM_TEXT, 'Display value'),
                     'count' => new external_value(PARAM_INT, 'Allocated holders of the value'),
@@ -336,6 +353,26 @@ class get_preview extends external_api {
                 ])),
                 'more' => new external_value(PARAM_INT, 'Value entries beyond the cap'),
                 'novalue' => new external_value(PARAM_INT, 'Participants without a value in this rule'),
+                'table' => new external_single_structure([
+                    'columns' => new external_multiple_structure(new external_single_structure([
+                        'value' => new external_value(PARAM_TEXT, 'Display value, "Other" or "No value"'),
+                        'ideal' => new external_value(PARAM_TEXT, 'Ideal holders per group, localised ("" for the two buckets)'),
+                    ])),
+                    'rows' => new external_multiple_structure(new external_single_structure([
+                        'name' => new external_value(PARAM_TEXT, 'Group name'),
+                        'cells' => new external_multiple_structure(new external_single_structure([
+                            'count' => new external_value(PARAM_INT, 'Holders of the column value in the group'),
+                            'off' => new external_value(PARAM_BOOL, 'Whether the count is BALANCE_OFF or more from the ideal'),
+                        ])),
+                    ])),
+                    'overall' => new external_multiple_structure(new external_single_structure([
+                        'count' => new external_value(PARAM_INT, 'Holders of the column value in every group'),
+                        'share' => new external_value(PARAM_TEXT, 'Their share of the allocated participants, localised'),
+                    ])),
+                    'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
+                    'verdict' => new external_value(PARAM_TEXT, 'One-line verdict ("" when nothing to judge)'),
+                    'verdictok' => new external_value(PARAM_BOOL, 'Whether every group is within BALANCE_OFF of the ideal'),
+                ], 'Balance table (empty for keep together and keep apart)'),
             ])),
             'groups' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Group id'),
@@ -478,16 +515,19 @@ class get_preview extends external_api {
      * Computed over the full allocation, not the paged window: which values
      * clustered where, which were split, which keep-apart values had to repeat.
      * Values held by fewer than two allocated members are skipped; entries
-     * beyond REPORT_VALUE_CAP are reported as a remainder count ('more').
+     * beyond REPORT_VALUE_CAP are reported as a remainder count ('more'). A
+     * balance rule carries its table instead of value entries.
      *
      * @param distribution $distribution The distribution.
      * @param array $valuemaps Per-rule display maps from build_value_maps().
+     * @param array $balancestats Per balance rule facts from build_balance_stats().
      * @param \core\context\course $context The course context.
      * @return array Report entries, one per rule.
      */
     private static function build_rule_report(
         distribution $distribution,
         array $valuemaps,
+        array $balancestats,
         \core\context\course $context
     ): array {
         $rules = $distribution->options->affinityrules->get_rules();
@@ -512,6 +552,20 @@ class get_preview extends external_api {
 
         $report = [];
         foreach ($rules as $i => $rule) {
+            if ($rule['mode'] === options::AFFINITY_BALANCE) {
+                $report[] = [
+                    'index' => $i + 1,
+                    'label' => profilefields::get_label($rule['source'], $context),
+                    'mode' => options::mode_label($rule['mode']),
+                    'apart' => false,
+                    'balance' => true,
+                    'entries' => [],
+                    'more' => 0,
+                    'novalue' => $novalue[$i] ?? 0,
+                    'table' => self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
+                ];
+                continue;
+            }
             $buckets = [];
             foreach ($distribution->allocation->assignments as $groupid => $userids) {
                 foreach ($userids as $userid) {
@@ -554,16 +608,201 @@ class get_preview extends external_api {
             $report[] = [
                 'index' => $i + 1,
                 'label' => profilefields::get_label($rule['source'], $context),
-                'mode' => $apart
-                    ? get_string('modeapart', 'local_groupdist')
-                    : get_string('modetogether', 'local_groupdist'),
+                'mode' => options::mode_label($rule['mode']),
                 'apart' => $apart,
+                'balance' => false,
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $novalue[$i] ?? 0,
+                'table' => [
+                    'columns' => [],
+                    'rows' => [],
+                    'overall' => [],
+                    'more' => 0,
+                    'verdict' => '',
+                    'verdictok' => true,
+                ],
             ];
         }
         return $report;
+    }
+
+    /**
+     * Per balance rule: how many holders of each value every group got.
+     *
+     * Over the members this run allocates, like every other rule fact of the
+     * preview, and across every destination group rather than the paged
+     * window. A value's ideal is its holders over the number of destination
+     * groups; the "Why here?" line of the distribution log divides the same
+     * way ({@see \local_groupdist\local\auditreader::plan_explanations()}).
+     *
+     * @param distribution $distribution The distribution.
+     * @param array $rules The ruleset entries.
+     * @return array Rule index => facts: 'counts' (groupid => value => holders),
+     *   'novalue' (groupid => participants without a value), 'totals' (value =>
+     *   holders, most held first, then by value) and 'groups' (the divisor).
+     */
+    private static function build_balance_stats(distribution $distribution, array $rules): array {
+        $stats = [];
+        foreach ($rules as $i => $rule) {
+            if ($rule['mode'] !== options::AFFINITY_BALANCE) {
+                continue;
+            }
+            $counts = [];
+            $novalue = [];
+            $totals = [];
+            foreach ($distribution->groups as $group) {
+                $groupid = (int) $group['id'];
+                $counts[$groupid] = [];
+                $novalue[$groupid] = 0;
+                foreach ($distribution->allocation->assignments[$groupid] ?? [] as $userid) {
+                    $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
+                    if ($value === '') {
+                        $novalue[$groupid]++;
+                        continue;
+                    }
+                    $counts[$groupid][$value] = ($counts[$groupid][$value] ?? 0) + 1;
+                    $totals[$value] = ($totals[$value] ?? 0) + 1;
+                }
+            }
+            // A numeric value becomes an integer array key: compare as strings.
+            uksort($totals, function ($a, $b) use ($totals): int {
+                $byholders = $totals[$b] <=> $totals[$a];
+                return $byholders !== 0 ? $byholders : strcmp((string) $a, (string) $b);
+            });
+            $stats[$i] = [
+                'counts' => $counts,
+                'novalue' => $novalue,
+                'totals' => $totals,
+                'groups' => max(1, count($distribution->groups)),
+            ];
+        }
+        return $stats;
+    }
+
+    /**
+     * The value of a balance rule furthest from its ideal in one group.
+     *
+     * Every value of the rule is weighed, the ones the group did not get
+     * included; on a tie the most held value wins.
+     *
+     * @param array $stat One rule's facts from build_balance_stats().
+     * @param int $groupid The group.
+     * @return array|null Keys 'value' (raw), 'count', 'ideal' and 'deviation';
+     *   null when nobody holds a value.
+     */
+    private static function furthest_from_ideal(array $stat, int $groupid): ?array {
+        $furthest = null;
+        foreach ($stat['totals'] as $value => $holders) {
+            $ideal = $holders / $stat['groups'];
+            $count = $stat['counts'][$groupid][$value] ?? 0;
+            $deviation = abs($count - $ideal);
+            if ($furthest === null || $deviation > $furthest['deviation']) {
+                $furthest = ['value' => (string) $value, 'count' => $count, 'ideal' => $ideal, 'deviation' => $deviation];
+            }
+        }
+        return $furthest;
+    }
+
+    /**
+     * The balance table of one rule: groups by values, an overall row and a verdict.
+     *
+     * Columns are the BALANCE_COLUMNS most held values, then "Other" for the
+     * rest and "No value" for participants without one. Rows stop at
+     * GROUP_CAP groups, like the preview itself, but the verdict and the
+     * flagged cells weigh every value of every group.
+     *
+     * @param array $stat One rule's facts from build_balance_stats().
+     * @param array $groupnames Display names by group id, in distribution order.
+     * @param array $valuemaps Per-rule display maps from build_value_maps().
+     * @param int $ruleindex Position of the rule in the ruleset.
+     * @param \core\context\course $context The course context.
+     * @return array The table context (columns, rows, overall, more, verdict, verdictok).
+     */
+    private static function build_balance_table(
+        array $stat,
+        array $groupnames,
+        array $valuemaps,
+        int $ruleindex,
+        \core\context\course $context
+    ): array {
+        $shown = array_slice($stat['totals'], 0, self::BALANCE_COLUMNS, true);
+        $hasother = count($stat['totals']) > count($shown);
+        $novaluetotal = array_sum($stat['novalue']);
+        $allocated = array_sum($stat['totals']) + $novaluetotal;
+
+        $columns = [];
+        foreach ($shown as $value => $holders) {
+            $columns[] = [
+                'value' => self::display_value($valuemaps, $ruleindex, (string) $value, $context),
+                'ideal' => get_string('balanceideal', 'local_groupdist', format_float($holders / $stat['groups'], 1)),
+            ];
+        }
+        if ($hasother) {
+            $columns[] = ['value' => get_string('balanceother', 'local_groupdist'), 'ideal' => ''];
+        }
+        if ($novaluetotal > 0) {
+            $columns[] = ['value' => get_string('balancenovalue', 'local_groupdist'), 'ideal' => ''];
+        }
+
+        $rows = [];
+        $offgroups = 0;
+        $maxdeviation = 0.0;
+        foreach (array_keys($groupnames) as $groupid) {
+            $groupcounts = $stat['counts'][$groupid] ?? [];
+            $groupoff = false;
+            foreach ($stat['totals'] as $value => $holders) {
+                $deviation = abs(($groupcounts[$value] ?? 0) - $holders / $stat['groups']);
+                $maxdeviation = max($maxdeviation, $deviation);
+                $groupoff = $groupoff || ($deviation >= self::BALANCE_OFF);
+            }
+            $offgroups += $groupoff ? 1 : 0;
+            if (count($rows) >= self::GROUP_CAP) {
+                continue;
+            }
+            $cells = [];
+            foreach ($shown as $value => $holders) {
+                $count = $groupcounts[$value] ?? 0;
+                $cells[] = ['count' => $count, 'off' => abs($count - $holders / $stat['groups']) >= self::BALANCE_OFF];
+            }
+            if ($hasother) {
+                $cells[] = ['count' => array_sum(array_diff_key($groupcounts, $shown)), 'off' => false];
+            }
+            if ($novaluetotal > 0) {
+                $cells[] = ['count' => $stat['novalue'][$groupid] ?? 0, 'off' => false];
+            }
+            $rows[] = ['name' => $groupnames[$groupid], 'cells' => $cells];
+        }
+
+        $share = function (int $count) use ($allocated): string {
+            return get_string('percents', 'moodle', format_float(100 * $count / max(1, $allocated), 0));
+        };
+        $overall = [];
+        foreach ($shown as $holders) {
+            $overall[] = ['count' => $holders, 'share' => $share($holders)];
+        }
+        if ($hasother) {
+            $other = array_sum(array_diff_key($stat['totals'], $shown));
+            $overall[] = ['count' => $other, 'share' => $share($other)];
+        }
+        if ($novaluetotal > 0) {
+            $overall[] = ['count' => $novaluetotal, 'share' => $share($novaluetotal)];
+        }
+
+        $verdict = '';
+        if ($stat['totals']) {
+            $verdict = ($offgroups > 0)
+                ? get_string('balanceverdictoff', 'local_groupdist', $offgroups)
+                : get_string('balanceverdictwithin', 'local_groupdist', max(1, (int) ceil($maxdeviation)));
+        }
+        return [
+            'columns' => $columns,
+            'rows' => $rows,
+            'overall' => $overall,
+            'more' => max(0, count($groupnames) - self::GROUP_CAP),
+            'verdict' => $verdict,
+            'verdictok' => ($offgroups === 0),
+        ];
     }
 
     /**

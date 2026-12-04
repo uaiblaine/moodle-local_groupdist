@@ -19,12 +19,16 @@
 
     Global per-rule report (preview): one collapsible section per rule with
     the value clusters, their destination groups and split/violation notes —
-    the proof that each rule worked. Rendered by the preview AMD module from
-    the web service payload.
+    the proof that each rule worked. A balance rule shows its table instead:
+    groups by values, the ideal under each value, an overall row and a
+    one-line verdict; the table scrolls inside its frame past a dozen groups.
+    Rendered by the preview AMD module from the web service payload.
 
     Context variables required for this template:
-    * rules - array of entries: index, label, mode, apart flag, entries
-      (value, count, groups, flagtext), more, novalue
+    * rules - array of entries: index, label, mode, apart and balance flags,
+      entries (value, count, groups, flagtext), more, novalue, table
+      (columns: value, ideal; rows: name, cells: count, off; overall: count,
+      share; more; verdict; verdictok)
 
     Example context (json):
     {
@@ -34,11 +38,37 @@
                 "label": "City",
                 "mode": "Keep together",
                 "apart": false,
+                "balance": false,
                 "entries": [
                     {"value": "Fortaleza", "count": 12, "groups": "Group 01, Group 02", "flagtext": "split across 2 groups"}
                 ],
                 "more": 3,
-                "novalue": 4
+                "novalue": 4,
+                "table": {"columns": [], "rows": [], "overall": [], "more": 0, "verdict": "", "verdictok": true}
+            },
+            {
+                "index": 2,
+                "label": "Department",
+                "mode": "Balance across groups",
+                "apart": false,
+                "balance": true,
+                "entries": [],
+                "more": 0,
+                "novalue": 1,
+                "table": {
+                    "columns": [
+                        {"value": "Sales", "ideal": "ideal 1.5"},
+                        {"value": "No value", "ideal": ""}
+                    ],
+                    "rows": [
+                        {"name": "Group 01", "cells": [{"count": 2, "off": false}, {"count": 0, "off": false}]},
+                        {"name": "Group 02", "cells": [{"count": 1, "off": false}, {"count": 1, "off": false}]}
+                    ],
+                    "overall": [{"count": 3, "share": "75%"}, {"count": 1, "share": "25%"}],
+                    "more": 0,
+                    "verdict": "Every group within 1 of the ideal",
+                    "verdictok": true
+                }
             }
         ]
     }
@@ -47,13 +77,57 @@
 {{#rules}}
 <details class="card mb-2 local-groupdist-rulereport">
     <summary class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-        <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{^apart}}text-bg-success{{/apart}}">{{index}}</span>
+        <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{^apart}}{{^balance}}text-bg-success{{/balance}}{{/apart}}">{{index}}</span>
         <span class="fw-bold">{{mode}}: {{label}}</span>
         {{#novalue}}
         <span class="small text-muted ms-auto">{{#str}} rulereportnovalue, local_groupdist, {{.}} {{/str}}</span>
         {{/novalue}}
     </summary>
     <div class="card-body pt-0">
+        {{#balance}}
+        {{#table}}
+        {{#verdict}}
+        <p class="small mb-2 local-groupdist-rulestatus">
+            {{#verdictok}}<i class="fa fa-check text-success" aria-hidden="true"></i>{{/verdictok}}
+            {{^verdictok}}<i class="fa fa-exclamation-triangle text-warning" aria-hidden="true"></i>{{/verdictok}}
+            {{.}}
+        </p>
+        {{/verdict}}
+        <div class="local-groupdist-balancetable small">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">{{#str}} group, group {{/str}}</th>
+                        {{#columns}}
+                        <th scope="col" class="text-end">{{value}}{{#ideal}}<span class="d-block fw-normal text-muted">{{.}}</span>{{/ideal}}</th>
+                        {{/columns}}
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#rows}}
+                    <tr>
+                        <th scope="row" class="fw-normal">{{name}}</th>
+                        {{#cells}}
+                        <td class="text-end{{#off}} local-groupdist-balanceoff fw-bold{{/off}}">{{count}}{{#off}}<span class="visually-hidden"> {{#str}} balanceoffcell, local_groupdist {{/str}}</span>{{/off}}</td>
+                        {{/cells}}
+                    </tr>
+                    {{/rows}}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th scope="row">{{#str}} balanceoverall, local_groupdist {{/str}}</th>
+                        {{#overall}}
+                        <td class="text-end fw-bold">{{count}} <span class="fw-normal text-muted">({{share}})</span></td>
+                        {{/overall}}
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {{#more}}
+        <p class="small text-muted mt-1 mb-0">{{#str}} balancemoregroups, local_groupdist, {{.}} {{/str}}</p>
+        {{/more}}
+        {{/table}}
+        {{/balance}}
         {{#entries.0}}
         <ul class="list-unstyled mb-0 small">
             {{#entries}}

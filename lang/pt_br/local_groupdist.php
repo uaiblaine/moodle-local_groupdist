@@ -27,6 +27,21 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Adicionar regra';
 $string['affinitynone'] = 'Não agrupar (padrão)';
 $string['affinitysection'] = 'Afinidade';
+$string['affinitysection_help'] = 'Regras que decidem quem divide um grupo, cada uma lendo um campo de perfil, uma coorte ou um grupo do curso. Cada regra segue uma de três estratégias:
+
+* **Manter juntos**: participantes com o mesmo valor vão para o mesmo grupo, divididos só quando as vagas acabam.
+* **Manter separados**: participantes com o mesmo valor vão para grupos diferentes enquanto houver grupos suficientes; além disso o valor se repete e a pré-visualização avisa.
+* **Equilibrar entre os grupos**: cada valor é distribuído pelos grupos na mesma proporção, de modo que todo grupo recebe mais ou menos o mesmo número de participantes com ele.
+
+Quando usar cada uma:
+
+* Equipes que precisam dividir um local, um turno ou um idioma: **Manter juntos**.
+* Um mentor ou um gestor por grupo: **Manter separados**.
+* Uma mistura de cidades ou departamentos em todo grupo, ou alguns participantes que precisam de apoio de acessibilidade em cada um: **Equilibrar entre os grupos**.
+
+**Exemplo**: 30 participantes de Fortaleza e 8 grupos, quatro deles já com 4 membros. **Manter separados** coloca um em cada grupo e depois manda o restante para os grupos mais vazios, que terminam com 6 cada contra 1 ou 2 nos outros; **Equilibrar entre os grupos** coloca 4 em seis grupos e 3 nos outros dois.
+
+A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo.';
 $string['allocationsection'] = 'Alocação';
 $string['appliedsummary'] = 'Distribuição aplicada: {$a->added} participações em {$a->groups} grupos.';
 $string['applyaborted'] = 'A distribuição em segundo plano parou antes de terminar: inscrições ou grupos mudaram depois da pré-visualização. Participações gravadas: {$a}. Pré-visualize e aplique a distribuição novamente.';
@@ -78,12 +93,21 @@ $string['auditwhen'] = 'Quando';
 $string['auditwhy'] = 'Por que aqui?';
 $string['auditwhyapart'] = 'Regra {$a->index} · Manter separados · {$a->label}: separado(a) de {$a->others}.';
 $string['auditwhyapartsame'] = 'Regra {$a->index} · Manter separados · {$a->label}: divide o grupo com {$a->others}.';
+$string['auditwhybalance'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: valor "{$a->value}" — {$a->count} neste grupo, ideal {$a->ideal}.';
 $string['auditwhymasked'] = 'Regra {$a->index} · {$a->label}: valor oculto para você.';
 $string['auditwhynone'] = 'Nenhuma regra restringiu este participante.';
 $string['auditwhytogether'] = 'Regra {$a->index} · Manter juntos · {$a->label}: valor "{$a->value}" — alocado(a) com mais {$a->count} do mesmo valor.';
 $string['auditwritten'] = 'Gravadas';
 $string['backadjust'] = 'Voltar e ajustar';
 $string['backtogroups'] = 'Voltar aos grupos';
+$string['balanceideal'] = 'ideal {$a}';
+$string['balancemoregroups'] = '… e mais {$a} grupos';
+$string['balancenovalue'] = 'Sem valor';
+$string['balanceoffcell'] = '(a 2 ou mais do ideal)';
+$string['balanceother'] = 'Outros';
+$string['balanceoverall'] = 'Total';
+$string['balanceverdictoff'] = 'Grupos a 2 ou mais do ideal: {$a}';
+$string['balanceverdictwithin'] = 'Todos os grupos a até {$a} do ideal';
 $string['bulkeditfootnote'] = 'Somente os campos personalizados são gravados aqui. Nome, descrição e demais configurações abrem em "Editar".';
 $string['bulkeditgroups'] = 'Editar grupos em lote';
 $string['chosenoptions'] = 'Opções escolhidas';
@@ -132,6 +156,7 @@ $string['memberscolumnunit'] = 'membros';
 $string['membersnotshown'] = '+ {$a} participantes não exibidos na amostra';
 $string['messageprovider:applyresult'] = 'Resultado de uma distribuição de participantes em segundo plano';
 $string['modeapart'] = 'Manter separados';
+$string['modebalance'] = 'Equilibrar entre os grupos';
 $string['modetogether'] = 'Manter juntos';
 $string['noopallplaced'] = 'Todos os participantes que correspondem aos filtros já pertencem a um dos grupos selecionados, portanto não há nada a adicionar.';
 $string['noopheading'] = 'Esta execução não adicionaria ninguém';
@@ -190,6 +215,7 @@ $string['rulereportviolations'] = '{$a} repetições dentro de grupo';
 $string['rulesearchnogroups'] = 'Nenhum grupo encontrado';
 $string['rulesearchnoresults'] = 'Nenhuma coorte encontrada';
 $string['rulesprioritynote'] = 'Todas as regras se aplicam ao mesmo tempo (E). A ordem define a prioridade: quando regras entram em conflito, ou quando um agrupamento precisa ser dividido por falta de vagas, a regra mais acima prevalece e a violação é contada na regra mais abaixo — sempre com aviso na pré-visualização.';
+$string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repetições';
 $string['rulestatusvalues'] = '{$a} valores';
 $string['ruletypecohort'] = 'Coorte';

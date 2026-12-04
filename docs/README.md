@@ -103,7 +103,20 @@ deterministically**: no code is taken from it, nothing leaves the site, and
 the seed + fingerprint contract above is untouched. The same comparison gave
 the preview's **Shuffle again** (after its *Run again*) and the narrower set of
 custom profile field types the builder offers; both shipped on their own
-(#82, ported in #84-#87). The owner approved decisions A-E on 2026-12-04.
+(#82, ported in #84-#87). The owner approved decisions A-E on 2026-12-04;
+A, B, D and E are implemented (2026100507) and C, the grade source, follows
+on its own.
+
+Three points were settled while building it. The ideal is a value's holders
+over the number of destination groups, in the preview and in the log alike,
+and a cell, a card or the verdict is flagged at two or more from it. Keep
+apart drifts only when the groups differ in size (members already there,
+clusters placed first): with equal groups it, too, ends 4, 4, 4, 4, 4, 4, 3, 3,
+because the largest value is placed first; `allocator_test` measures the
+drift case (6, 6, 6, 6, 2, 2, 1, 1 against balance's even spread). And the
+"Why here?" line states the group's count and the ideal without the
+prototype's "placed where the value was least represented", which a
+higher-priority rule or a full group can make untrue.
 
 - **A. A third rule mode, "Balance across groups".** Keep apart means "never
   two holders of a value in one group", which only holds while a value has at

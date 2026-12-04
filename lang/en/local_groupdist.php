@@ -27,6 +27,21 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Add rule';
 $string['affinitynone'] = 'Do not group (default)';
 $string['affinitysection'] = 'Affinity';
+$string['affinitysection_help'] = 'Rules that decide who shares a group, each reading a profile field, a cohort or a course group. Each rule follows one of three strategies:
+
+* **Keep together**: participants with the same value go to the same group, split only when the seats run out.
+* **Keep apart**: participants with the same value go to different groups while there are groups enough; past that the value repeats and the preview warns.
+* **Balance across groups**: each value is spread over the groups in proportion, so every group gets about the same number of its holders.
+
+When to use each one:
+
+* Teams that must share a place, a shift or a language: **Keep together**.
+* One mentor or one manager per group: **Keep apart**.
+* A mix of cities or departments in every group, or a few participants who need accessibility support in each: **Balance across groups**.
+
+**Example**: 30 participants from Fortaleza and 8 groups, four of them already holding 4 members. **Keep apart** gives one to each group and then sends the rest to the emptiest groups, which end with 6 each against 1 or 2 in the others; **Balance across groups** gives 4 to six groups and 3 to the other two.
+
+The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats.';
 $string['allocationsection'] = 'Allocation';
 $string['appliedsummary'] = 'Distribution applied: {$a->added} memberships across {$a->groups} groups.';
 $string['applyaborted'] = 'The background distribution stopped before finishing: enrolments or groups changed after the preview. Memberships written: {$a}. Please preview and apply the distribution again.';
@@ -78,12 +93,21 @@ $string['auditwhen'] = 'When';
 $string['auditwhy'] = 'Why here?';
 $string['auditwhyapart'] = 'Rule {$a->index} · Keep apart · {$a->label}: separated from {$a->others}.';
 $string['auditwhyapartsame'] = 'Rule {$a->index} · Keep apart · {$a->label}: shares the group with {$a->others}.';
+$string['auditwhybalance'] = 'Rule {$a->index} · Balance across groups · {$a->label}: value "{$a->value}" — {$a->count} in this group, ideal {$a->ideal}.';
 $string['auditwhymasked'] = 'Rule {$a->index} · {$a->label}: value hidden from you.';
 $string['auditwhynone'] = 'No rule constrained this participant.';
 $string['auditwhytogether'] = 'Rule {$a->index} · Keep together · {$a->label}: value "{$a->value}" — placed with {$a->count} more of the same value.';
 $string['auditwritten'] = 'Written';
 $string['backadjust'] = 'Back and adjust';
 $string['backtogroups'] = 'Back to groups';
+$string['balanceideal'] = 'ideal {$a}';
+$string['balancemoregroups'] = '… and {$a} more groups';
+$string['balancenovalue'] = 'No value';
+$string['balanceoffcell'] = '(off the ideal by 2 or more)';
+$string['balanceother'] = 'Other';
+$string['balanceoverall'] = 'Overall';
+$string['balanceverdictoff'] = 'Groups off the ideal by 2 or more: {$a}';
+$string['balanceverdictwithin'] = 'Every group within {$a} of the ideal';
 $string['bulkeditfootnote'] = 'Only custom fields are saved here. Name, description and other settings open under "Edit".';
 $string['bulkeditgroups'] = 'Bulk edit groups';
 $string['chosenoptions'] = 'Chosen options';
@@ -132,6 +156,7 @@ $string['memberscolumnunit'] = 'members';
 $string['membersnotshown'] = '+ {$a} members not shown in the sample';
 $string['messageprovider:applyresult'] = 'Outcome of a background participant distribution';
 $string['modeapart'] = 'Keep apart';
+$string['modebalance'] = 'Balance across groups';
 $string['modetogether'] = 'Keep together';
 $string['noopallplaced'] = 'Every participant who matches the filters already belongs to one of the selected groups, so there is nothing to add.';
 $string['noopheading'] = 'This run would not add anyone';
@@ -190,6 +215,7 @@ $string['rulereportviolations'] = '{$a} repeated inside a group';
 $string['rulesearchnogroups'] = 'No matching groups';
 $string['rulesearchnoresults'] = 'No matching cohorts';
 $string['rulesprioritynote'] = 'Every rule applies at the same time (AND). The order sets the priority: when rules conflict, or a cluster must be split for lack of seats, the rule higher up prevails and the violation is counted against the one further down — always with a warning in the preview.';
+$string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repeated';
 $string['rulestatusvalues'] = '{$a} values';
 $string['ruletypecohort'] = 'Cohort';

@@ -19,13 +19,16 @@
 
     Sticky footer content of the preview page: apply form (fingerprint filled
     by the preview AMD module, button enabled once the first page loaded and
-    plans at least one membership), back form and cancel link.
+    plans at least one membership), the "Shuffle again" button under the
+    random order (the preview AMD module draws a new seed and reloads the
+    plan), back form and cancel link.
 
     Context variables required for this template:
     * applyurl - the apply endpoint
     * backurl - the options form URL (posted back with the chosen options)
     * cancelurl - the group management page
     * sesskey - session key
+    * canreshuffle - whether to offer "Shuffle again" (random order only)
     * fields - array of name/value pairs, the canonical options
 
     Example context (json):
@@ -34,6 +37,7 @@
         "backurl": "https://example.com/local/groupdist/distribute.php?id=2",
         "cancelurl": "https://example.com/group/index.php?id=2",
         "sesskey": "abc123",
+        "canreshuffle": true,
         "fields": [
             {"name": "seed", "value": "12345"}
         ]
@@ -50,6 +54,11 @@
             {{#str}} applydistribution, local_groupdist {{/str}}
         </button>
     </form>
+    {{#canreshuffle}}
+    <button type="button" class="btn btn-secondary" data-action="reshuffle" disabled>
+        {{#str}} reshuffle, local_groupdist {{/str}}
+    </button>
+    {{/canreshuffle}}
     <form method="post" action="{{backurl}}" class="d-inline mb-0">
         {{#fields}}
         <input type="hidden" name="{{name}}" value="{{value}}">

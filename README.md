@@ -135,7 +135,9 @@ the group has members.
    ignore users already in the selected groups), allocation order (random or
    alphabetical), affinity rules (keep together / keep apart by a profile
    field, a cohort or a course group, in priority order) and whether to
-   respect the **Seats** field, with optional overbooking. A profile field is
+   respect the **Seats** field, with optional overbooking. Text area and date
+   custom fields are not offered, since their values do not group people; a
+   checkbox field reads *Yes* and *No*. A profile field is
    offered only when you may see it: custom fields by their visibility,
    department and institution when the site lists them in *Show user identity*
    and you hold `moodle/site:viewuseridentity`, city and country unless *Hide
@@ -143,7 +145,8 @@ the group has members.
 3. Press **Preview distribution**: totals, warnings (capacity overflows,
    users without a value in the affinity field, infeasible keep-apart
    constraints) and a sample of members per group, paged five groups at a
-   time up to 25.
+   time up to 25. Under the random order, **Shuffle again** draws another
+   random order with the same options and shows its plan instead.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
    memberships changed since the preview, the apply refuses and asks for a
@@ -235,6 +238,16 @@ maintained in this repository and ship in its downloads and release zips. The
 package in the Moodle plugins directory carries English only, as the directory
 requires; sites that install from there get the translation through
 [AMOS](https://lang.moodle.org/).
+
+Acknowledgements
+----------------
+
+Some ideas come from
+[local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups)
+by Kind of Lost (GPL v3): the preview's **Shuffle again** follows its *Run
+again*, and the choice of which custom profile field types can be a rule
+source follows the types it balances on. No code was taken from it: this
+plugin computes every distribution locally, from its own allocator.
 
 License
 -------

@@ -143,7 +143,7 @@ class options_form extends \moodleform {
         require_once($CFG->dirroot . '/cohort/lib.php');
 
         $fields = [];
-        foreach (profilefields::get_fields($context) as $value => $label) {
+        foreach (profilefields::get_offered_fields($context) as $value => $label) {
             $fields[] = ['value' => $value, 'label' => $label];
         }
         $cohorts = [];

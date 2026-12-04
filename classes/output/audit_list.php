@@ -16,6 +16,7 @@
 
 namespace local_groupdist\output;
 
+use local_groupdist\local\options;
 use local_groupdist\local\runlog;
 
 /**
@@ -82,7 +83,11 @@ class audit_list implements \renderable, \templatable {
             $rules = json_decode($record->rulesjson, true)['rules'] ?? [];
             $chips = [];
             foreach (array_values($rules) as $i => $rule) {
-                $chips[] = ['index' => $i + 1, 'apart' => ($rule['mode'] ?? '') === 'apart'];
+                $chips[] = [
+                    'index' => $i + 1,
+                    'apart' => ($rule['mode'] ?? '') === options::AFFINITY_APART,
+                    'balance' => ($rule['mode'] ?? '') === options::AFFINITY_BALANCE,
+                ];
             }
             // A pseudonymised run has userid 0; an account since removed leaves
             // the join empty. Neither has a profile page to link to.

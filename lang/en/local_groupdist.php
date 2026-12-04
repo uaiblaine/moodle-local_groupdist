@@ -166,6 +166,7 @@ $string['recapcohort'] = 'Cohort: {$a}';
 $string['recapoverbook'] = 'Overbooking: up to +{$a} per group';
 $string['recaprole'] = 'Role: {$a}';
 $string['recaprule'] = '{$a->index} · {$a->mode}: {$a->label}';
+$string['reshuffle'] = 'Shuffle again';
 $string['rulechoosecohort'] = 'Choose the cohort…';
 $string['rulechoosefield'] = 'Choose the field…';
 $string['rulechoosegroup'] = 'Choose the group…';

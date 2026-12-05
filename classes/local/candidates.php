@@ -20,8 +20,8 @@ namespace local_groupdist\local;
  * Candidate selection: who takes part in a distribution.
  *
  * One query fetches ids, name fields and the native affinity columns for
- * every candidate; profile field, cohort and group rules add one bulk lookup
- * each. groups_get_potential_members() is not reusable here: it cannot carry a
+ * every candidate; profile field, cohort, group and grade rules add one bulk
+ * lookup each. groups_get_potential_members() is not reusable here: it cannot carry a
  * custom profile field as an extra column (MDL-70456, mixed parameter types)
  * and always selects the whole user picture field set.
  *
@@ -129,6 +129,7 @@ class candidates {
         $profilerules = [];
         $cohortrules = [];
         $grouprules = [];
+        $graderules = [];
         foreach ($options->affinityrules->get_rules() as $i => $rule) {
             $kind = ruleset::source_kind($rule['source']);
             if ($kind === ruleset::KIND_NATIVE) {
@@ -146,6 +147,8 @@ class candidates {
                 $cohortrules[$i] = ruleset::source_cohortid($rule['source']);
             } else if ($kind === ruleset::KIND_GROUP) {
                 $grouprules[$i] = ruleset::source_groupid($rule['source']);
+            } else if ($kind === ruleset::KIND_GRADE) {
+                $graderules[$i] = ruleset::source_gradeitemid($rule['source']);
             }
         }
         $affinitysql = $affinityselects ? (', ' . implode(', ', $affinityselects)) : '';
@@ -233,6 +236,33 @@ class candidates {
             );
             foreach ($users as $user) {
                 $user->{'affinity' . $i} = isset($members[$user->id]) ? '1' : null;
+            }
+        }
+
+        foreach ($graderules as $i => $itemid) {
+            if (!$users) {
+                break;
+            }
+            /* The stored final grade, NUMERIC(10,5), as a fixed five-decimal
+               string: the drivers return it as "78.5" or "78.50000", and the
+               fingerprint hashes the string, so it must be one spelling on
+               every database. A null final grade (never graded, or awaiting
+               regrading) is no value. The item is read by id within this
+               course, so another course's item yields nothing.
+
+               No seed exclusion, unlike the group lookup above: a run writes
+               memberships, never grades, so nothing here can differ between
+               an interrupted apply and its retry. */
+            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'gr');
+            $grades = $DB->get_records_sql_menu(
+                "SELECT gg.userid, gg.finalgrade
+                   FROM {grade_grades} gg
+                   JOIN {grade_items} gi ON gi.id = gg.itemid AND gi.courseid = :grcourseid
+                  WHERE gg.itemid = :gritemid AND gg.finalgrade IS NOT NULL AND gg.userid {$insql}",
+                $inparams + ['gritemid' => $itemid, 'grcourseid' => $options->courseid]
+            );
+            foreach ($users as $user) {
+                $user->{'affinity' . $i} = isset($grades[$user->id]) ? sprintf('%.5F', (float) $grades[$user->id]) : null;
             }
         }
 

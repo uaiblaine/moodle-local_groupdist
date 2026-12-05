@@ -756,4 +756,233 @@ final class allocator_test extends \basic_testcase {
         $this->assertSame([1, 1, 1, 1], $this->spread_of($result, $city, 'B'));
         $this->assertSame([], $this->warnings_of($result, allocator::WARNING_APART));
     }
+
+    /**
+     * Grades in the canonical form candidates::fetch() gives them.
+     *
+     * @param array $grades Userid => grade (number), or null for no grade.
+     * @return array Userid => five-decimal string, or null.
+     */
+    private function grades(array $grades): array {
+        return array_map(function ($grade): ?string {
+            return $grade === null ? null : sprintf('%.5F', $grade);
+        }, $grades);
+    }
+
+    /**
+     * Each group's sum of the given grades, keyed by group id.
+     *
+     * @param allocation $result The allocation.
+     * @param array $grades Userid => number (null for none).
+     * @return array Group id => sum of its new members' grades.
+     */
+    private function sums_of(allocation $result, array $grades): array {
+        $sums = [];
+        foreach ($result->assignments as $groupid => $userids) {
+            $sums[$groupid] = 0;
+            foreach ($userids as $userid) {
+                $sums[$groupid] += $grades[$userid] ?? 0;
+            }
+        }
+        return $sums;
+    }
+
+    /**
+     * A grade rule equalises group averages: highest grade first, to the group
+     * with the fewest graded members, ties to the lowest running sum.
+     *
+     * The design record's trace: nine grades into three groups end with sums
+     * 217, 220 and 224, whatever order the candidates arrive in.
+     *
+     * @return void
+     */
+    public function test_grade_balances_group_averages(): void {
+        $raw = [1 => 92, 2 => 85, 3 => 81, 4 => 77, 5 => 74, 6 => 70, 7 => 66, 8 => 61, 9 => 55];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null), $this->make_group(3, null)];
+        $result = allocator::allocate([5, 2, 9, 1, 7, 3, 8, 4, 6], [$this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([1, 6, 9], $result->assignments[1]);
+        $this->assertSame([2, 5, 8], $result->assignments[2]);
+        $this->assertSame([3, 4, 7], $result->assignments[3]);
+        $this->assertSame([1 => 217, 2 => 220, 3 => 224], $this->sums_of($result, $raw));
+        // A grade rule records no violation and no categorical count.
+        $this->assertSame([], $result->warnings);
+    }
+
+    /**
+     * Participants without a grade are placed after every graded one, by
+     * group size alone, and count in no group's grade facts.
+     *
+     * Graded first: 90 to group 1, 80 and 70 to group 2 (fewer graded members,
+     * then the lower sum). The two without a grade then fill group 1, the
+     * smaller one, even though they came first in the candidate order.
+     *
+     * @return void
+     */
+    public function test_participants_without_a_grade_are_placed_last(): void {
+        $raw = [1 => 90, 2 => 80, 3 => 70, 4 => null, 5 => null];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $result = allocator::allocate([4, 1, 5, 2, 3], [$this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([1, 4, 5], $result->assignments[1]);
+        $this->assertSame([2, 3], $result->assignments[2]);
+        $this->assertSame(
+            [['type' => allocator::WARNING_NOVALUE, 'rule' => 0, 'count' => 2]],
+            $result->warnings
+        );
+    }
+
+    /**
+     * Capacity stays the only hard constraint under a grade rule.
+     *
+     * @return void
+     */
+    public function test_grade_rule_respects_capacity(): void {
+        $raw = [1 => 90, 2 => 80, 3 => 70];
+        $groups = [$this->make_group(1, 1), $this->make_group(2, null)];
+        $result = allocator::allocate([1, 2, 3], [$this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([1], $result->assignments[1]);
+        $this->assertSame([2, 3], $result->assignments[2]);
+        $this->assertSame([], $result->unassigned);
+    }
+
+    /**
+     * A member kept in its group counts its grade from the start.
+     *
+     * Group 1 already holds a 95. Without that, 90 would open group 1 (a tie
+     * at no graded member); with it, 90 and then 50 go to group 2, which has
+     * fewer graded members and then the lower sum.
+     *
+     * @return void
+     */
+    public function test_grade_rule_counts_a_kept_member(): void {
+        $raw = [100 => 95, 1 => 90, 2 => 50];
+        $groups = [$this->make_group(1, null, 1, [100]), $this->make_group(2, null)];
+        $result = allocator::allocate([100, 1, 2], [$this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]));
+
+        $this->assertSame([], $result->assignments[1]);
+        $this->assertSame([1, 2], $result->assignments[2]);
+    }
+
+    /**
+     * A together cluster is placed whole, and its graded members count.
+     *
+     * The pair 90 and 80 lands in group 1; the 85 then goes to group 2, and so
+     * does the 60 (one graded member against two).
+     *
+     * @return void
+     */
+    public function test_grade_rule_counts_a_cluster_placed_whole(): void {
+        $department = [1 => 'X', 2 => 'X'];
+        $raw = [1 => 90, 2 => 80, 3 => 85, 4 => 60];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $result = allocator::allocate([1, 2, 3, 4], [$department, $this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'department', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+
+        $this->assertSame([1, 2], $result->assignments[1]);
+        $this->assertSame([3, 4], $result->assignments[2]);
+        $this->assertSame([], $this->warnings_of($result, allocator::WARNING_CONTRADICTION));
+    }
+
+    /**
+     * List position decides between a keep-apart rule and a grade rule.
+     *
+     * Two mentors (90 and 85) and a 95. With keep apart first the mentors are
+     * processed first and separated, and the 95 joins the lower sum. With the
+     * grade rule first (the control), the 95 opens group 1, the 90 takes
+     * group 2 and the 85 follows the lower sum into group 2, beside the other
+     * mentor, which the apart warning records.
+     *
+     * @return void
+     */
+    public function test_keep_apart_above_a_grade_rule_holds_first(): void {
+        $mentor = [1 => '1', 2 => '1'];
+        $raw = [1 => 90, 2 => 85, 3 => 95];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $apartfirst = allocator::allocate([3, 1, 2], [$mentor, $this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'cohort_5', 'mode' => options::AFFINITY_APART],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+        $this->assertSame([1], $apartfirst->assignments[1]);
+        $this->assertSame([2, 3], $apartfirst->assignments[2]);
+        $this->assertSame([], $this->warnings_of($apartfirst, allocator::WARNING_APART));
+
+        $gradefirst = allocator::allocate([3, 1, 2], [$this->grades($raw), $mentor], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'cohort_5', 'mode' => options::AFFINITY_APART],
+            ],
+        ]));
+        $this->assertSame([3], $gradefirst->assignments[1]);
+        $this->assertSame([1, 2], $gradefirst->assignments[2]);
+        $this->assertCount(1, $this->warnings_of($gradefirst, allocator::WARNING_APART));
+    }
+
+    /**
+     * Inside a value bucket of a categorical rule, members are placed highest
+     * grade first, ties in candidate order.
+     *
+     * One city, three groups: the bucket is ordered 90, 80, 80, 70 (the two 80s
+     * in candidate order), so the 90 opens group 1, the 80s groups 2 and 3, and
+     * the 70 joins group 2 (the lowest sum, tied with group 3 and first in
+     * group order). Candidate order alone would have opened group 1 with the 70.
+     *
+     * @return void
+     */
+    public function test_grades_order_a_categorical_bucket(): void {
+        $city = [1 => 'A', 2 => 'A', 3 => 'A', 4 => 'A'];
+        $raw = [1 => 70, 2 => 80, 3 => 90, 4 => 80];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null), $this->make_group(3, null)];
+        $result = allocator::allocate([1, 2, 3, 4], [$city, $this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+
+        $this->assertSame([3], $result->assignments[1]);
+        $this->assertSame([2, 1], $result->assignments[2]);
+        $this->assertSame([4], $result->assignments[3]);
+    }
+
+    /**
+     * A grade rule's plan is a function of its inputs and the seed alone.
+     *
+     * @return void
+     */
+    public function test_grade_rule_is_deterministic(): void {
+        $raw = [];
+        foreach (range(1, 40) as $userid) {
+            $raw[$userid] = ($userid % 7 === 0) ? null : (($userid * 37) % 101);
+        }
+        $groups = array_map(function (int $id): array {
+            return $this->make_group($id, 6);
+        }, range(1, 6));
+        $options = $this->make_options([
+            'allocateby' => options::ALLOCATE_RANDOM,
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]);
+        $first = allocator::allocate(array_keys($raw), [$this->grades($raw)], $groups, $options);
+        $second = allocator::allocate(array_keys($raw), [$this->grades($raw)], $groups, $options);
+
+        $this->assertSame($first->assignments, $second->assignments);
+        $this->assertSame($first->unassigned, $second->unassigned);
+        $this->assertSame(36, $first->count_memberships());
+        $this->assertCount(4, $first->unassigned);
+    }
 }

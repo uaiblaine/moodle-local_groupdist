@@ -152,6 +152,53 @@ final class apply_page_test extends \advanced_testcase {
     }
 
     /**
+     * A grade rule posted by a teacher who may not read hidden grades is
+     * refused before anything is recorded or written; the same POST is applied
+     * once the capability is back (control).
+     *
+     * @return void
+     */
+    public function test_a_grade_rule_is_refused_to_a_reader_without_viewhidden(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm']);
+        foreach ([70, 90] as $grade) {
+            $student = $generator->create_and_enrol($course);
+            $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $student->id, 'grade' => $grade]);
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $group->id],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'ignoregrouped' => 1,
+            'onlyactive' => 1,
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE]],
+            'seed' => 91,
+        ]);
+        $this->setUser($teacher);
+        $post = $this->flatten($options) + ['fingerprint' => distribution::build($options, $context)->fingerprint];
+
+        assign_capability('moodle/grade:viewhidden', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->post_apply($post, 'invaliddata');
+        $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
+
+        unassign_capability('moodle/grade:viewhidden', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->post_apply($post);
+        $this->assertSame(1, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(2, $DB->count_records('groups_members', ['groupid' => $group->id]));
+    }
+
+    /**
      * The groups among the given ones that a user belongs to.
      *
      * @param int $userid The user id.
@@ -195,9 +242,10 @@ final class apply_page_test extends \advanced_testcase {
      * POST to apply.php as the current user and let it run to its redirect.
      *
      * @param array $post The request parameters, sesskey excluded.
+     * @param string $expected The error code the page ends with: a redirect, or a refusal.
      * @return void
      */
-    private function post_apply(array $post): void {
+    private function post_apply(array $post, string $expected = 'redirecterrordetected'): void {
         // The page runs in this method's scope and reads these as its globals.
         global $CFG, $DB, $OUTPUT, $PAGE, $SESSION, $SITE, $USER;
 
@@ -208,7 +256,7 @@ final class apply_page_test extends \advanced_testcase {
             $this->fail('apply.php ended without a redirect.');
         } catch (\moodle_exception $e) {
             // Under PHPUnit, redirect() throws instead of sending a Location header.
-            $this->assertSame('redirecterrordetected', $e->errorcode);
+            $this->assertSame($expected, $e->errorcode);
         } finally {
             $_POST = [];
         }

@@ -264,6 +264,83 @@ final class get_audit_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * A grade rule's values reach the audit web services only for a reader who may read grades.
+     *
+     * A teacher holding the audit capability but not moodle/grade:viewhidden
+     * gets the masked value string in both services and no grade digit
+     * anywhere; the control is the same teacher with the capability back, who
+     * gets the formatted grade from the same calls.
+     */
+    public function test_grade_rule_is_masked_for_a_reader_without_viewhidden(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        require_once($CFG->libdir . '/gradelib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm', 'decimals' => 1]);
+        $group = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma A']);
+        $other = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma B']);
+        foreach ([87.3, 41.6] as $grade) {
+            $user = $generator->create_and_enrol($course);
+            $user->lastname = 'Grader';
+            user_update_user($user, false);
+            $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $user->id, 'grade' => $grade]);
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $group->id, (int) $other->id],
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 7,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+
+        $request = [
+            'runid' => $runid,
+            'courseid' => (int) $course->id,
+            'userquery' => '',
+            'groupquery' => '',
+            'page' => 0,
+        ];
+        $readall = function () use ($request): string {
+            $sections = $this->sections($request);
+            $text = json_encode($sections);
+            foreach ($sections['sections'] as $section) {
+                $text .= json_encode($this->members([
+                    'runid' => $request['runid'],
+                    'courseid' => $request['courseid'],
+                    'groupid' => $section['id'],
+                    'userquery' => '',
+                    'limitfrom' => 0,
+                ]));
+            }
+            return $text;
+        };
+
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        $this->setUser($teacher);
+        assign_capability('moodle/grade:viewhidden', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $masked = $readall();
+        foreach ([format_float(87.3, 1), format_float(41.6, 1)] as $grade) {
+            $this->assertStringNotContainsString($grade, $masked, $grade);
+        }
+        $this->assertStringContainsString(get_string('auditmaskedvalue', 'local_groupdist'), $masked);
+
+        // Control: the capability back, the same calls return the grade.
+        unassign_capability('moodle/grade:viewhidden', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $shown = $readall();
+        $this->assertStringContainsString(format_float(87.3, 1), $shown);
+        $this->assertStringContainsString(format_float(41.6, 1), $shown);
+    }
+
+    /**
      * A run of another course is refused even when the caller may read the
      * audit log of the course they name.
      *

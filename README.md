@@ -12,8 +12,8 @@ management page (*Participants → Groups*). Select existing groups, choose who
 takes part (role, cohort, only active enrolments), how they are ordered
 (randomly or alphabetically, like core's auto-create groups), optionally keep
 users together, keep them apart or balance them across the groups by a profile
-field, a cohort or an existing course group (several rules, in priority
-order), respect each
+field, a cohort or an existing course group, or balance the groups' average
+grades by a grade item (several rules, in priority order), respect each
 group's **Seats** capacity with optional overbooking — then inspect a preview
 (totals, warnings, sample members per group) before anything is written.
 
@@ -144,6 +144,12 @@ the group has members.
    department and institution when the site lists them in *Show user identity*
    and you hold `moodle/site:viewuseridentity`, city and country unless *Hide
    user fields* hides them and you lack `moodle/course:viewhiddenuserfields`.
+   A grade item of the course (a value or scale item, a category total or the
+   course total) can be balanced across groups, so the groups' average grades
+   stay close to the overall average; it is offered only to a reader holding
+   both `moodle/grade:viewall` and `moodle/grade:viewhidden` (and, in a course
+   set to separate groups, `moodle/site:accessallgroups`), and takes no other
+   mode. Participants without a grade are placed last.
 3. Press **Preview distribution**: totals, warnings (capacity overflows,
    users without a value in the affinity field, infeasible keep-apart
    constraints) and a sample of members per group, paged five groups at a
@@ -152,7 +158,9 @@ the group has members.
    *Rules report* shows, for each balance rule, how many holders of each value
    every group gets against the ideal (the value's holders over the number of
    groups), flags any group two or more away from it, and each group card names
-   its value furthest from the ideal.
+   its value furthest from the ideal. For a grade item rule it shows each
+   group's graded count, average and range against the overall row, and each
+   group card shows its average against the overall one.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
    memberships changed since the preview, the apply refuses and asks for a
@@ -164,7 +172,9 @@ the group has members.
 it, when, the options, the outcome) and opens each one: the groups as written,
 each participant with their rule values and the reason they were placed there,
 with searches over participants and groups. Values of a rule whose field the
-reader may not see are masked.
+reader may not see are masked; a grade item rule's grades and averages are
+masked for a reader lacking `moodle/grade:viewall` or `moodle/grade:viewhidden`,
+or lacking `moodle/site:accessallgroups` in a separate-groups course.
 
 Settings
 --------
@@ -186,6 +196,14 @@ Capabilities
 - `local/groupdist:viewauditlog` — read the distribution log of a course
   (editing teachers and managers by default); carries `RISK_PERSONAL` because
   the log keeps each participant's rule values.
+- `moodle/grade:viewall` and `moodle/grade:viewhidden` (core) — both are needed
+  to offer, preview, apply or read a grade item rule, since its values are every
+  participant's final grade, hidden ones included. Editing teachers hold both by
+  default; a role without `moodle/grade:viewhidden` sees no grade items.
+- `moodle/site:accessallgroups` (core) — also needed for a grade item rule in a
+  course whose group mode is separate groups, as in core's grader report, which
+  shows a reader without it only their own groups' participants. Editing
+  teachers hold it by default.
 
 Data stored
 -----------
@@ -197,7 +215,7 @@ The plugin keeps personal data in two tables, the audit log:
   the outcome and the time.
 - `local_groupdist_run_user`, one row per participant of a run: the user, their
   value for each rule at apply time (profile field values, cohort and group
-  membership flags), the planned group and whether the membership was written.
+  membership flags, the final grade of a grade item rule), the planned group and whether the membership was written.
 
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group
@@ -232,6 +250,9 @@ Limitations
   account.
 - The preview pages through at most 25 groups; applying always covers every
   selected group.
+- A grade item rule reads the final grades the gradebook has stored. A category
+  or course total awaiting a regrade still holds its last computed value: open
+  the course's gradebook first, which recomputes it, then preview.
 
 Design documentation, including the approved UI mockups, lives under
 [`docs/`](docs/) (excluded from release packages).

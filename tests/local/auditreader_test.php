@@ -734,4 +734,46 @@ final class auditreader_test extends \advanced_testcase {
         \grade_item::fetch(['id' => $item->id])->delete();
         $this->assertFalse((new auditreader($run, $context))->get_rule_info()[0]['masked']);
     }
+
+    /**
+     * The log's no-grade warning reads in the singular for one participant
+     * and in the plural for two.
+     *
+     * @return void
+     */
+    public function test_grade_rule_warning_counts_one_in_the_singular(): void {
+        $this->resetAfterTest();
+        $a = (object) ['count' => 1, 'field' => get_string('gradesourcelabel', 'local_groupdist', 'Midterm')];
+
+        [, $context, $run] = $this->seed_grades([90, 80, null]);
+        $messages = array_column((new auditreader($run, $context))->get_warnings(), 'message');
+        $this->assertSame([get_string('warningnogradeone', 'local_groupdist', $a)], $messages);
+
+        [, $context, $run] = $this->seed_grades([90, 80, null, null]);
+        $a->count = 2;
+        $messages = array_column((new auditreader($run, $context))->get_warnings(), 'message');
+        $this->assertSame([get_string('warningnograde', 'local_groupdist', $a)], $messages);
+    }
+
+    /**
+     * The log's no-value warning of a categorical rule reads in the singular
+     * for one participant and in the plural for two.
+     *
+     * @return void
+     */
+    public function test_value_rule_warning_counts_one_in_the_singular(): void {
+        $this->resetAfterTest();
+        $rules = [['source' => 'city', 'mode' => options::AFFINITY_BALANCE]];
+        foreach ([1, 2] as $missing) {
+            $users = array_merge([['Ana', 'Fortaleza'], ['Bia', 'Recife']], array_fill(0, $missing, ['Caio', '']));
+            [, $context, $run] = $this->seed(['Turma 01', 'Turma 02'], $users, $rules);
+            $reader = new auditreader($run, $context);
+            $a = (object) ['count' => $missing, 'field' => $reader->get_rule_info()[0]['label']];
+            $messages = array_column($reader->get_warnings(), 'message');
+            $warning = ($missing === 1)
+                ? get_string('warningnovalueone', 'local_groupdist', $a)
+                : get_string('warningnovalue', 'local_groupdist', $a);
+            $this->assertSame([$warning], $messages);
+        }
+    }
 }

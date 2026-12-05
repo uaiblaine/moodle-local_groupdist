@@ -27,21 +27,22 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Add rule';
 $string['affinitynone'] = 'Do not group (default)';
 $string['affinitysection'] = 'Affinity';
-$string['affinitysection_help'] = 'Rules that decide who shares a group, each reading a profile field, a cohort or a course group. Each rule follows one of three strategies:
+$string['affinitysection_help'] = 'Rules that decide who shares a group, each reading a profile field, a cohort, a course group or a grade item of the course. Each rule follows one of three strategies:
 
 * **Keep together**: participants with the same value go to the same group, split only when the seats run out.
 * **Keep apart**: participants with the same value go to different groups while there are groups enough; past that the value repeats and the preview warns.
-* **Balance across groups**: each value is spread over the groups in proportion, so every group gets about the same number of its holders.
+* **Balance across groups**: each value is spread over the groups in proportion, so every group gets about the same number of its holders. With a grade item it keeps the groups\' average grades close to the course\'s overall average instead.
 
 When to use each one:
 
 * Teams that must share a place, a shift or a language: **Keep together**.
 * One mentor or one manager per group: **Keep apart**.
 * A mix of cities or departments in every group, or a few participants who need accessibility support in each: **Balance across groups**.
+* Groups of mixed level, by the grade of a test or the course total: **Balance across groups** with that grade item.
 
 **Example**: 30 participants from Fortaleza and 8 groups, four of them already holding 4 members. **Keep apart** gives one to each group and then sends the rest to the emptiest groups, which end with 6 each against 1 or 2 in the others; **Balance across groups** gives 4 to six groups and 3 to the other two.
 
-The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats.';
+The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats. A grade item offers only **Balance across groups**, is listed only to those who may see every grade of the course, hidden ones included, and places participants without a grade last.';
 $string['allocationsection'] = 'Allocation';
 $string['appliedsummary'] = 'Distribution applied: {$a->added} memberships across {$a->groups} groups.';
 $string['applyaborted'] = 'The background distribution stopped before finishing: enrolments or groups changed after the preview. Memberships written: {$a}. Please preview and apply the distribution again.';
@@ -94,18 +95,23 @@ $string['auditwhy'] = 'Why here?';
 $string['auditwhyapart'] = 'Rule {$a->index} · Keep apart · {$a->label}: separated from {$a->others}.';
 $string['auditwhyapartsame'] = 'Rule {$a->index} · Keep apart · {$a->label}: shares the group with {$a->others}.';
 $string['auditwhybalance'] = 'Rule {$a->index} · Balance across groups · {$a->label}: value "{$a->value}" — {$a->count} in this group, ideal {$a->ideal}.';
+$string['auditwhybalancegrade'] = 'Rule {$a->index} · Balance across groups · {$a->label}: grade {$a->value} — group average {$a->average}, overall average {$a->overall}.';
 $string['auditwhymasked'] = 'Rule {$a->index} · {$a->label}: value hidden from you.';
 $string['auditwhynone'] = 'No rule constrained this participant.';
 $string['auditwhytogether'] = 'Rule {$a->index} · Keep together · {$a->label}: value "{$a->value}" — placed with {$a->count} more of the same value.';
 $string['auditwritten'] = 'Written';
 $string['backadjust'] = 'Back and adjust';
 $string['backtogroups'] = 'Back to groups';
+$string['balanceaverage'] = 'Average';
+$string['balancecounted'] = 'With a grade';
 $string['balanceideal'] = 'ideal {$a}';
 $string['balancemoregroups'] = '… and {$a} more groups';
 $string['balancenovalue'] = 'No value';
 $string['balanceoffcell'] = '(off the ideal by 2 or more)';
 $string['balanceother'] = 'Other';
 $string['balanceoverall'] = 'Overall';
+$string['balancerange'] = 'Lowest–highest';
+$string['balanceverdictaverages'] = 'Group averages within {$a} of the overall average';
 $string['balanceverdictoff'] = 'Groups off the ideal by 2 or more: {$a}';
 $string['balanceverdictwithin'] = 'Every group within {$a} of the ideal';
 $string['bulkeditfootnote'] = 'Only custom fields are saved here. Name, description and other settings open under "Edit".';
@@ -133,6 +139,9 @@ $string['fieldcategory'] = 'Distribution';
 $string['fieldlocation'] = 'Location';
 $string['fieldseats'] = 'Seats';
 $string['filternoseats'] = 'Only groups without "{$a}"';
+$string['gradecountedof'] = '{$a->counted} of {$a->total}';
+$string['graderange'] = '{$a->low}–{$a->high}';
+$string['gradesourcelabel'] = 'Grade: {$a}';
 $string['groupdist:distribute'] = 'Distribute participants into course groups';
 $string['groupdist:viewauditlog'] = 'View the distribution audit log';
 $string['groupnewmembers'] = '{$a} new members';
@@ -184,7 +193,7 @@ $string['privacy:metadata:local_groupdist_run:userid'] = 'The user who applied t
 $string['privacy:metadata:local_groupdist_run_user'] = 'Per-participant snapshot of a run: the rule values at apply time, the planned group and the write outcome.';
 $string['privacy:metadata:local_groupdist_run_user:groupid'] = 'The group the participant was planned into.';
 $string['privacy:metadata:local_groupdist_run_user:userid'] = 'The participant (0 after pseudonymisation).';
-$string['privacy:metadata:local_groupdist_run_user:valuesjson'] = 'The participant\'s value for each rule at apply time (profile field values, cohort and group membership flags; blanked on pseudonymisation).';
+$string['privacy:metadata:local_groupdist_run_user:valuesjson'] = 'The participant\'s value for each rule at apply time (profile field values, cohort and group membership flags, and the final grade of a grade item rule; blanked on pseudonymisation).';
 $string['privacy:metadata:local_groupdist_run_user:writestatus'] = 'Whether the membership was written, failed, was unnecessary or found no seat.';
 $string['privacy:metadata:preference:bulkeditcols'] = 'Columns the user collapsed on the bulk edit groups table.';
 $string['recapcohort'] = 'Cohort: {$a}';
@@ -194,6 +203,7 @@ $string['recaprule'] = '{$a->index} · {$a->mode}: {$a->label}';
 $string['reshuffle'] = 'Shuffle again';
 $string['rulechoosecohort'] = 'Choose the cohort…';
 $string['rulechoosefield'] = 'Choose the field…';
+$string['rulechoosegrade'] = 'Choose the grade item…';
 $string['rulechoosegroup'] = 'Choose the group…';
 $string['ruleclearsource'] = 'Clear the source chosen for rule {$a}';
 $string['rulecohortlabel'] = 'Rule {$a} cohort';
@@ -201,6 +211,8 @@ $string['rulecohortsearchlabel'] = 'Rule {$a} cohort search';
 $string['ruleconnector'] = 'and also';
 $string['ruledelete'] = 'Remove rule {$a}';
 $string['rulefieldlabel'] = 'Rule {$a} field';
+$string['rulegradelabel'] = 'Rule {$a} grade item';
+$string['rulegradeonlybalance'] = 'A grade item can only be balanced across groups.';
 $string['rulegroupdestinationblocked'] = '{$a} — a destination of this run (unavailable)';
 $string['rulegrouplabel'] = 'Rule {$a} group';
 $string['rulegroupsearchlabel'] = 'Rule {$a} group search';
@@ -209,17 +221,20 @@ $string['rulemovedown'] = 'Move rule {$a} down';
 $string['rulemoveup'] = 'Move rule {$a} up';
 $string['rulereportheading'] = 'Rules report';
 $string['rulereportmore'] = '… and {$a} more values';
+$string['rulereportnograde'] = '{$a} participants without a grade';
 $string['rulereportnovalue'] = '{$a} participants without a value';
 $string['rulereportsplit'] = 'split across {$a} groups';
 $string['rulereportviolations'] = '{$a} repeated inside a group';
 $string['rulesearchnogroups'] = 'No matching groups';
 $string['rulesearchnoresults'] = 'No matching cohorts';
 $string['rulesprioritynote'] = 'Every rule applies at the same time (AND). The order sets the priority: when rules conflict, or a cluster must be split for lack of seats, the rule higher up prevails and the violation is counted against the one further down — always with a warning in the preview.';
+$string['rulestatusaverage'] = 'average {$a->average} · overall {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repeated';
 $string['rulestatusvalues'] = '{$a} values';
 $string['ruletypecohort'] = 'Cohort';
 $string['ruletypefield'] = 'Profile field';
+$string['ruletypegrade'] = 'Grade item';
 $string['ruletypegroup'] = 'Group';
 $string['ruletypelabel'] = 'Rule {$a} type';
 $string['samplesheading'] = 'Distribution sample — up to 5 participants per group';
@@ -248,6 +263,7 @@ $string['useseats_help'] = 'Each group receives at most the number of participan
 $string['warningapart'] = '"{$a->value}" ({$a->field}) has more participants than available groups; {$a->count} placements repeat the value inside a group.';
 $string['warningcommslow'] = 'The communication subsystem is enabled: every membership triggers a room sync, so applying may take considerably longer.';
 $string['warningcontradiction'] = 'Keep-together and keep-apart rules bound the same participants; the higher-priority rule, on "{$a->field}", prevailed in {$a->count} case(s).';
+$string['warningnograde'] = '{$a->count} participants have no grade in "{$a->field}"; they were placed last and are not counted in the averages.';
 $string['warningnoseats'] = '{$a->count} selected groups declare no "{$a->field}" value and are treated as unlimited.';
 $string['warningnovalue'] = '{$a->count} participants have no value in "{$a->field}" and were allocated without the affinity rule.';
 $string['warningsplit'] = 'Participants with "{$a->value}" did not fit one group and were split across {$a->count} groups.';

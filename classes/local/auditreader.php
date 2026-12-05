@@ -77,7 +77,7 @@ class auditreader {
     /** @var array Decoded ruleset entries, in priority order. */
     protected array $rules;
 
-    /** @var array Per-rule display info: index, label, mode, apart, balance, membership, masked. */
+    /** @var array Per-rule display info: index, label, mode, apart, balance, membership, numeric, masked. */
     protected array $ruleinfo;
 
     /** @var array Snapshot group entries, in snapshot order. */
@@ -108,21 +108,30 @@ class auditreader {
         $this->snapshotgroups = json_decode($run->groupsjson, true) ?? [];
 
         /* Reader-side masking: a rule whose source the VIEWER may not see
-           keeps its label but never shows values or value-derived facts. */
+           keeps its label but never shows values or value-derived facts. A
+           grade rule is masked by the reader's grade capabilities alone, not
+           by whether the item still exists: the grades are the snapshot's, and
+           an item deleted after the run must not hide them from a reader who
+           may read grades, while one who may not never sees them. */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
+            $source = (string) ($rule['source'] ?? '');
             $mode = (string) ($rule['mode'] ?? '');
             if (!in_array($mode, options::AFFINITY_MODES, true)) {
                 $mode = options::AFFINITY_TOGETHER;
             }
+            $numeric = ruleset::is_grade_source($source);
             $this->ruleinfo[$i] = [
                 'index' => $i + 1,
-                'label' => (string) ($rule['label'] ?? $rule['source']),
+                'label' => (string) ($rule['label'] ?? $source),
                 'mode' => $mode,
                 'apart' => $mode === options::AFFINITY_APART,
                 'balance' => $mode === options::AFFINITY_BALANCE,
-                'membership' => ruleset::is_membership_source((string) ($rule['source'] ?? '')),
-                'masked' => !profilefields::is_allowed((string) ($rule['source'] ?? ''), $context),
+                'membership' => ruleset::is_membership_source($source),
+                'numeric' => $numeric,
+                'masked' => $numeric
+                    ? !profilefields::can_read_grades($context)
+                    : !profilefields::is_allowed($source, $context),
             ];
         }
 
@@ -346,10 +355,10 @@ class auditreader {
                     ]);
                     break;
                 case 'novalue':
-                    $message = get_string('warningnovalue', 'local_groupdist', (object) [
-                        'count' => $count,
-                        'field' => $label,
-                    ]);
+                    $nogradekey = ($known && $this->ruleinfo[$ruleindex]['numeric']);
+                    $message = $nogradekey
+                        ? get_string('warningnograde', 'local_groupdist', (object) ['count' => $count, 'field' => $label])
+                        : get_string('warningnovalue', 'local_groupdist', (object) ['count' => $count, 'field' => $label]);
                     break;
                 case 'affinitycontradiction':
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [
@@ -541,14 +550,14 @@ class auditreader {
         if (!$rows) {
             return [];
         }
-        $peers = $this->collect_peers($rows);
+        [$peers, $grades] = $this->collect_peers($rows);
 
         // Pass one plans the lines and collects the peer ids actually named;
         // pass two turns them into text once every name is resolved.
         $plans = [];
         $peerids = [];
         foreach ($rows as $row) {
-            $plan = $this->plan_explanations($row, $peers);
+            $plan = $this->plan_explanations($row, $peers, $grades);
             foreach ($plan as $entry) {
                 foreach ($entry['peers'] ?? [] as $peer) {
                     if ($peer['userid'] > 0) {
@@ -568,15 +577,22 @@ class auditreader {
     }
 
     /**
-     * Peer facts for every (rule, value) the window's rows hold.
+     * Peer facts for every (rule, value) the window's rows hold, and the grade
+     * facts of every grade rule they hold a grade in.
+     *
+     * A grade rule's values differ from member to member, so it gets no peer
+     * buckets: its line needs each group's sum and count of grades and the
+     * run's, which the same pass accumulates over every placed row.
      *
      * @param array $rows The run_user rows of the window.
-     * @return array $peers[ruleindex][value][groupid] = ['count' => int, 'rows' => [rowid => userid]].
+     * @return array [peers, grades]: $peers[ruleindex][value][groupid] = ['count' => int,
+     *   'rows' => [rowid => userid]]; $grades[ruleindex][groupid] = ['sum' => float, 'count' => int].
      */
     protected function collect_peers(array $rows): array {
         global $DB;
 
         $needed = [];
+        $gradeneeded = [];
         $wholerun = false;
         $groupids = [];
         foreach ($rows as $row) {
@@ -585,12 +601,17 @@ class auditreader {
                 if ($value === '' || empty($this->ruleinfo[$i]) || $this->ruleinfo[$i]['masked']) {
                     continue;
                 }
+                if ($this->ruleinfo[$i]['numeric']) {
+                    $gradeneeded[$i] = true;
+                    $wholerun = true;
+                    continue;
+                }
                 $needed[$i][$value] = true;
                 $wholerun = $wholerun || $this->ruleinfo[$i]['apart'] || $this->ruleinfo[$i]['balance'];
             }
         }
-        if (!$needed) {
-            return [];
+        if (!$needed && !$gradeneeded) {
+            return [[], []];
         }
 
         /* Keep-together facts are group-local, so only the window's own groups
@@ -611,6 +632,7 @@ class auditreader {
            by default), so a large run would be materialised in full to produce
            a page. Only the accumulators below survive a chunk. */
         $peers = [];
+        $grades = [];
         $lastid = 0;
         do {
             $chunk = $DB->get_records_sql(
@@ -626,6 +648,12 @@ class auditreader {
                 $lastid = (int) $record->id;
                 $groupid = (int) $record->groupid;
                 foreach ($this->row_values($record) as $i => $value) {
+                    if ($value !== '' && $groupid !== 0 && isset($gradeneeded[$i])) {
+                        // A participant left without a group is in no average.
+                        $grades[$i][$groupid]['sum'] = ($grades[$i][$groupid]['sum'] ?? 0.0) + (float) $value;
+                        $grades[$i][$groupid]['count'] = ($grades[$i][$groupid]['count'] ?? 0) + 1;
+                        continue;
+                    }
                     if ($value === '' || !isset($needed[$i][$value])) {
                         continue;
                     }
@@ -642,7 +670,7 @@ class auditreader {
             }
         } while (count($chunk) === self::SCAN_CHUNK);
 
-        return $peers;
+        return [$peers, $grades];
     }
 
     /**
@@ -650,9 +678,10 @@ class auditreader {
      *
      * @param \stdClass $row The member's run_user row.
      * @param array $peers The collected peer facts.
+     * @param array $grades The collected grade facts (see collect_peers()).
      * @return array Line plans: type, rule index, value, counts and peer refs.
      */
-    protected function plan_explanations(\stdClass $row, array $peers): array {
+    protected function plan_explanations(\stdClass $row, array $peers, array $grades): array {
         $values = $this->row_values($row);
         $groupid = (int) $row->groupid;
         $plan = [];
@@ -667,6 +696,30 @@ class auditreader {
             }
             $value = $values[$i] ?? '';
             if ($value === '') {
+                continue;
+            }
+            if ($info['numeric']) {
+                // A participant left without a group was not placed by any rule.
+                if ($groupid === 0) {
+                    continue;
+                }
+                /* The averages are over every placed row of the run with a
+                   grade, as the preview computes them over the plan
+                   ({@see \local_groupdist\external\get_preview}). */
+                $sum = 0.0;
+                $count = 0;
+                foreach ($grades[$i] ?? [] as $facts) {
+                    $sum += $facts['sum'];
+                    $count += $facts['count'];
+                }
+                $group = $grades[$i][$groupid] ?? ['sum' => 0.0, 'count' => 0];
+                $plan[] = [
+                    'type' => 'grade',
+                    'rule' => $i,
+                    'value' => $value,
+                    'average' => $group['sum'] / max(1, $group['count']),
+                    'overall' => $sum / max(1, $count),
+                ];
                 continue;
             }
             $buckets = $peers[$i][$value] ?? [];
@@ -790,6 +843,16 @@ class auditreader {
                         'ideal' => format_float($entry['ideal'], 1),
                     ]), 'muted' => false, 'warn' => false];
                     break;
+                case 'grade':
+                    $decimals = (int) ($this->rules[$entry['rule']]['grade']['decimals'] ?? 2);
+                    $why[] = ['text' => get_string('auditwhybalancegrade', 'local_groupdist', (object) [
+                        'index' => $info['index'],
+                        'label' => $info['label'],
+                        'value' => $this->display_value($entry['rule'], $entry['value']),
+                        'average' => format_float($entry['average'], $decimals),
+                        'overall' => format_float($entry['overall'], $decimals),
+                    ]), 'muted' => false, 'warn' => false];
+                    break;
                 default:
                     $names = [];
                     foreach ($entry['peers'] as $peer) {
@@ -887,6 +950,10 @@ class auditreader {
            stored value on such a rule renders as the label. */
         if (!empty($this->ruleinfo[$ruleindex]['membership'])) {
             return $this->ruleinfo[$ruleindex]['label'];
+        }
+        // A grade reads its decimals and scale items from the snapshot, like a checkbox its flag.
+        if (!empty($this->ruleinfo[$ruleindex]['numeric'])) {
+            return profilefields::format_grade($value, (array) ($this->rules[$ruleindex]['grade'] ?? []));
         }
         if (!empty($this->rules[$ruleindex]['checkbox'])) {
             return profilefields::checkbox_labels()[$value] ?? plaintext::format($value, $this->context);

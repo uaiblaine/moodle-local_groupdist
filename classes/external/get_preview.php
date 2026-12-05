@@ -26,6 +26,7 @@ use local_groupdist\local\distribution;
 use local_groupdist\local\options;
 use local_groupdist\local\plaintext;
 use local_groupdist\local\profilefields;
+use local_groupdist\local\ruleset;
 
 /**
  * Preview web service: compute the distribution and return one page of groups.
@@ -186,8 +187,17 @@ class get_preview extends external_api {
         $existingsamples = self::fetch_existing_samples($distribution, $window);
 
         $rules = $options->affinityrules->get_rules();
-        $valuemaps = self::build_value_maps($rules, $context);
+        $gradedisplays = [];
+        foreach ($rules as $i => $rule) {
+            if (ruleset::is_grade_source($rule['source'])) {
+                // Allowed above, so the item is readable: the fallback is never taken.
+                $gradedisplays[$i] = profilefields::get_grade_display($rule['source'], $context)
+                    ?? ['decimals' => 2, 'scale' => []];
+            }
+        }
+        $valuemaps = self::build_value_maps($rules, $context, $distribution->users, $gradedisplays);
         $balancestats = self::build_balance_stats($distribution, $rules);
+        $gradestats = self::build_grade_stats($distribution, $gradedisplays);
 
         $groupspayload = [];
         foreach ($window as $group) {
@@ -238,7 +248,15 @@ class get_preview extends external_api {
                         $counts[$value] = ($counts[$value] ?? 0) + 1;
                     }
                 }
-                if ($rule['mode'] === options::AFFINITY_BALANCE) {
+                if (isset($gradestats[$i])) {
+                    // A grade rule states the group's average beside the overall one.
+                    $groupfacts = $gradestats[$i]['groups'][(int) $group['id']];
+                    $ok = true;
+                    $text = ($groupfacts['count'] === 0) ? '' : get_string('rulestatusaverage', 'local_groupdist', (object) [
+                        'average' => format_float($groupfacts['sum'] / $groupfacts['count'], $gradestats[$i]['decimals']),
+                        'overall' => $gradestats[$i]['overallaverage'],
+                    ]);
+                } else if ($rule['mode'] === options::AFFINITY_BALANCE) {
                     // The value furthest from its ideal in this group speaks for the rule.
                     $furthest = self::furthest_from_ideal($balancestats[$i], (int) $group['id']);
                     $ok = ($furthest === null) || ($furthest['deviation'] < self::BALANCE_OFF);
@@ -307,7 +325,7 @@ class get_preview extends external_api {
                payload's other sentinels (seats -1, location ''). */
             'noopreason' => $distribution->noop_reason(),
             'noopmessage' => $distribution->noop_message(),
-            'rulereport' => self::build_rule_report($distribution, $valuemaps, $balancestats, $context),
+            'rulereport' => self::build_rule_report($distribution, $valuemaps, $balancestats, $gradestats, $context),
             'groups' => $groupspayload,
             'locationlabel' => \local_groupdist\local\fields::get_location_label(),
             'total' => $groupstotal,
@@ -345,6 +363,7 @@ class get_preview extends external_api {
                 'mode' => new external_value(PARAM_TEXT, 'Localised short mode name'),
                 'apart' => new external_value(PARAM_BOOL, 'Whether the rule is keep-apart'),
                 'balance' => new external_value(PARAM_BOOL, 'Whether the rule balances across groups'),
+                'numeric' => new external_value(PARAM_BOOL, 'Whether the rule balances a grade (its table is "grade")'),
                 'entries' => new external_multiple_structure(new external_single_structure([
                     'value' => new external_value(PARAM_TEXT, 'Display value'),
                     'count' => new external_value(PARAM_INT, 'Allocated holders of the value'),
@@ -373,6 +392,21 @@ class get_preview extends external_api {
                     'verdict' => new external_value(PARAM_TEXT, 'One-line verdict ("" when nothing to judge)'),
                     'verdictok' => new external_value(PARAM_BOOL, 'Whether every group is within BALANCE_OFF of the ideal'),
                 ], 'Balance table (empty for keep together and keep apart)'),
+                'grade' => new external_single_structure([
+                    'rows' => new external_multiple_structure(new external_single_structure([
+                        'name' => new external_value(PARAM_TEXT, 'Group name'),
+                        'counted' => new external_value(PARAM_INT, 'Members of the group with a grade'),
+                        'average' => new external_value(PARAM_TEXT, 'Their average, localised ("" when none)'),
+                        'range' => new external_value(PARAM_TEXT, 'Lowest and highest grade, localised ("" when none)'),
+                    ])),
+                    'overall' => new external_single_structure([
+                        'counted' => new external_value(PARAM_TEXT, 'Graded participants of all allocated, localised'),
+                        'average' => new external_value(PARAM_TEXT, 'Their average, localised ("" when none)'),
+                        'range' => new external_value(PARAM_TEXT, 'Lowest and highest grade, localised ("" when none)'),
+                    ]),
+                    'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
+                    'verdict' => new external_value(PARAM_TEXT, 'Largest gap of a group average from the overall ("" when none)'),
+                ], 'Grade table (empty unless the rule balances a grade)'),
             ])),
             'groups' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Group id'),
@@ -461,17 +495,33 @@ class get_preview extends external_api {
      *
      * Raw values are shown as-is except where they would be opaque: country
      * codes map to country names, the binary membership flag of a cohort or
-     * group source maps to that source's label, and a checkbox profile field's
-     * '1' and '0' map to Yes and No.
+     * group source maps to that source's label, a checkbox profile field's
+     * '1' and '0' map to Yes and No, and a grade (stored with five decimals)
+     * maps to the item's own display: its decimals, or the scale item.
      *
      * @param array $rules The ruleset entries.
      * @param \core\context\course $context The course context.
+     * @param array $users The candidates (userid => record), whose grades are mapped.
+     * @param array $gradedisplays Rule index => grade display facts, for the grade rules.
      * @return array List (rule index => map of raw value => display text).
      */
-    private static function build_value_maps(array $rules, \core\context\course $context): array {
+    private static function build_value_maps(
+        array $rules,
+        \core\context\course $context,
+        array $users,
+        array $gradedisplays
+    ): array {
         $valuemaps = [];
         foreach ($rules as $i => $rule) {
-            if ($rule['source'] === 'country') {
+            if (isset($gradedisplays[$i])) {
+                $valuemaps[$i] = [];
+                foreach ($users as $user) {
+                    $value = trim((string) ($user->{'affinity' . $i} ?? ''));
+                    if ($value !== '' && !isset($valuemaps[$i][$value])) {
+                        $valuemaps[$i][$value] = profilefields::format_grade($value, $gradedisplays[$i]);
+                    }
+                }
+            } else if ($rule['source'] === 'country') {
                 $valuemaps[$i] = get_string_manager()->get_list_of_countries(true);
             } else if (\local_groupdist\local\ruleset::is_membership_source($rule['source'])) {
                 // Cohort and group sources both store '1' for members, so the
@@ -521,6 +571,7 @@ class get_preview extends external_api {
      * @param distribution $distribution The distribution.
      * @param array $valuemaps Per-rule display maps from build_value_maps().
      * @param array $balancestats Per balance rule facts from build_balance_stats().
+     * @param array $gradestats Per grade rule facts from build_grade_stats().
      * @param \core\context\course $context The course context.
      * @return array Report entries, one per rule.
      */
@@ -528,6 +579,7 @@ class get_preview extends external_api {
         distribution $distribution,
         array $valuemaps,
         array $balancestats,
+        array $gradestats,
         \core\context\course $context
     ): array {
         $rules = $distribution->options->affinityrules->get_rules();
@@ -550,19 +602,38 @@ class get_preview extends external_api {
             }
         }
 
+        $emptytable = [
+            'columns' => [],
+            'rows' => [],
+            'overall' => [],
+            'more' => 0,
+            'verdict' => '',
+            'verdictok' => true,
+        ];
+        $emptygrade = [
+            'rows' => [],
+            'overall' => ['counted' => '', 'average' => '', 'range' => ''],
+            'more' => 0,
+            'verdict' => '',
+        ];
         $report = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] === options::AFFINITY_BALANCE) {
+                $numeric = isset($gradestats[$i]);
                 $report[] = [
                     'index' => $i + 1,
                     'label' => profilefields::get_label($rule['source'], $context),
                     'mode' => options::mode_label($rule['mode']),
                     'apart' => false,
                     'balance' => true,
+                    'numeric' => $numeric,
                     'entries' => [],
                     'more' => 0,
                     'novalue' => $novalue[$i] ?? 0,
-                    'table' => self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
+                    'table' => $numeric
+                        ? $emptytable
+                        : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
+                    'grade' => $numeric ? self::build_grade_table($gradestats[$i], $groupnames) : $emptygrade,
                 ];
                 continue;
             }
@@ -611,17 +682,12 @@ class get_preview extends external_api {
                 'mode' => options::mode_label($rule['mode']),
                 'apart' => $apart,
                 'balance' => false,
+                'numeric' => false,
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $novalue[$i] ?? 0,
-                'table' => [
-                    'columns' => [],
-                    'rows' => [],
-                    'overall' => [],
-                    'more' => 0,
-                    'verdict' => '',
-                    'verdictok' => true,
-                ],
+                'table' => $emptytable,
+                'grade' => $emptygrade,
             ];
         }
         return $report;
@@ -645,7 +711,7 @@ class get_preview extends external_api {
     private static function build_balance_stats(distribution $distribution, array $rules): array {
         $stats = [];
         foreach ($rules as $i => $rule) {
-            if ($rule['mode'] !== options::AFFINITY_BALANCE) {
+            if ($rule['mode'] !== options::AFFINITY_BALANCE || ruleset::is_grade_source($rule['source'])) {
                 continue;
             }
             $counts = [];
@@ -702,6 +768,119 @@ class get_preview extends external_api {
             }
         }
         return $furthest;
+    }
+
+    /**
+     * Per grade rule: each group's graded members, their sum and range.
+     *
+     * Over the members this run allocates and across every destination group,
+     * like {@see self::build_balance_stats()}. Members without a grade are left
+     * out of every figure. The overall average is the one the distribution
+     * log's "Why here?" line names too
+     * ({@see \local_groupdist\local\auditreader::plan_explanations()}).
+     *
+     * @param distribution $distribution The distribution.
+     * @param array $gradedisplays Rule index => grade display facts, for the grade rules.
+     * @return array Rule index => facts: 'groups' (groupid => count, sum, low,
+     *   high), 'count', 'sum', 'low', 'high', 'allocated', 'display', 'decimals',
+     *   'overallaverage' (localised, '' when nobody has a grade).
+     */
+    private static function build_grade_stats(distribution $distribution, array $gradedisplays): array {
+        $stats = [];
+        foreach ($gradedisplays as $i => $display) {
+            $facts = ['groups' => [], 'count' => 0, 'sum' => 0.0, 'low' => null, 'high' => null, 'allocated' => 0];
+            foreach ($distribution->groups as $group) {
+                $groupid = (int) $group['id'];
+                $groupfacts = ['count' => 0, 'sum' => 0.0, 'low' => null, 'high' => null];
+                foreach ($distribution->allocation->assignments[$groupid] ?? [] as $userid) {
+                    $facts['allocated']++;
+                    $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
+                    if ($value === '') {
+                        continue;
+                    }
+                    $grade = (float) $value;
+                    $groupfacts['count']++;
+                    $groupfacts['sum'] += $grade;
+                    $groupfacts['low'] = ($groupfacts['low'] === null) ? $grade : min($groupfacts['low'], $grade);
+                    $groupfacts['high'] = ($groupfacts['high'] === null) ? $grade : max($groupfacts['high'], $grade);
+                }
+                $facts['groups'][$groupid] = $groupfacts;
+                $facts['count'] += $groupfacts['count'];
+                $facts['sum'] += $groupfacts['sum'];
+                if ($groupfacts['count'] > 0) {
+                    $facts['low'] = ($facts['low'] === null) ? $groupfacts['low'] : min($facts['low'], $groupfacts['low']);
+                    $facts['high'] = ($facts['high'] === null) ? $groupfacts['high'] : max($facts['high'], $groupfacts['high']);
+                }
+            }
+            $facts['display'] = $display;
+            $facts['decimals'] = (int) $display['decimals'];
+            $facts['overallaverage'] = ($facts['count'] > 0)
+                ? format_float($facts['sum'] / $facts['count'], $facts['decimals'])
+                : '';
+            $stats[$i] = $facts;
+        }
+        return $stats;
+    }
+
+    /**
+     * The grade table of one rule: per group the graded count, average and
+     * range, an overall row and the largest distance from the overall average.
+     *
+     * Rows stop at GROUP_CAP groups like the balance table; the verdict weighs
+     * every group that has a graded member.
+     *
+     * @param array $stat One rule's facts from build_grade_stats().
+     * @param array $groupnames Display names by group id, in distribution order.
+     * @return array The grade table context (rows, overall, more, verdict).
+     */
+    private static function build_grade_table(array $stat, array $groupnames): array {
+        $decimals = $stat['decimals'];
+        $range = function (?float $low, ?float $high) use ($stat): string {
+            if ($low === null) {
+                return '';
+            }
+            return get_string('graderange', 'local_groupdist', (object) [
+                'low' => profilefields::format_grade((string) $low, $stat['display']),
+                'high' => profilefields::format_grade((string) $high, $stat['display']),
+            ]);
+        };
+        $overall = ($stat['count'] > 0) ? $stat['sum'] / $stat['count'] : null;
+
+        $rows = [];
+        $furthest = null;
+        foreach (array_keys($groupnames) as $groupid) {
+            $facts = $stat['groups'][$groupid];
+            $average = ($facts['count'] > 0) ? $facts['sum'] / $facts['count'] : null;
+            if ($average !== null) {
+                $furthest = max($furthest ?? 0.0, abs($average - $overall));
+            }
+            if (count($rows) >= self::GROUP_CAP) {
+                continue;
+            }
+            $rows[] = [
+                'name' => $groupnames[$groupid],
+                'counted' => $facts['count'],
+                'average' => ($average === null) ? '' : format_float($average, $decimals),
+                'range' => $range($facts['low'], $facts['high']),
+            ];
+        }
+        return [
+            'rows' => $rows,
+            'overall' => [
+                'counted' => get_string('gradecountedof', 'local_groupdist', (object) [
+                    'counted' => $stat['count'],
+                    'total' => $stat['allocated'],
+                ]),
+                'average' => $stat['overallaverage'],
+                'range' => $range($stat['low'], $stat['high']),
+            ],
+            'more' => max(0, count($groupnames) - self::GROUP_CAP),
+            'verdict' => ($furthest === null) ? '' : get_string(
+                'balanceverdictaverages',
+                'local_groupdist',
+                format_float($furthest, $decimals)
+            ),
+        ];
     }
 
     /**
@@ -855,10 +1034,11 @@ class get_preview extends external_api {
                     ]);
                     break;
                 case allocator::WARNING_NOVALUE:
-                    $message = get_string('warningnovalue', 'local_groupdist', (object) [
-                        'count' => $count,
-                        'field' => $rulelabel($warning),
-                    ]);
+                    $source = $rules[$warning['rule'] ?? -1]['source'] ?? '';
+                    $a = (object) ['count' => $count, 'field' => $rulelabel($warning)];
+                    $message = ruleset::is_grade_source($source)
+                        ? get_string('warningnograde', 'local_groupdist', $a)
+                        : get_string('warningnovalue', 'local_groupdist', $a);
                     break;
                 case allocator::WARNING_CONTRADICTION:
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [

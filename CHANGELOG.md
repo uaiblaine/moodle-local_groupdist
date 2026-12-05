@@ -59,6 +59,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The bulk edit table shows the stored option of every select-type group custom field (a
   "Shift" select, for example). Each cell's options lost their selected flag when the row was
   built, so every select cell read blank even when the value was saved.
+- A grade item rule now brings the group averages together when the groups end with different
+  numbers of graded members. The placement balanced grade sums, which equals balancing averages
+  only at equal counts: twelve participants, one without a grade, over three groups ended with
+  averages 67.00, 65.75 and 75.00 against 68.73. After placement, participants who differ only in
+  that grade are exchanged between groups while that brings the averages closer (68.25, 68.75 and
+  69.33 there); an exchange never changes a group's size, another rule's outcome, a keep-together
+  pair or a participant kept in their group, and the preview and the apply take the same
+  exchanges (2026042008).
+- A count of one participant without a grade, or without a value in a rule's field, reads in the
+  singular ("1 participant has no grade…", "1 participant without a value") in the preview's
+  warning and rules report and in the distribution log, instead of "1 participants" (2026042008).
 
 ## v5.2-r3 (2026042002) - 2026-10-29
 

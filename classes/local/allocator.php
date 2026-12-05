@@ -43,7 +43,11 @@ namespace local_groupdist\local;
  * their running sum, so graded participants, highest grade first, go to the
  * group with the fewest graded members, ties to the lowest sum, which brings
  * the group averages together; a participant without a grade is placed by the
- * other rules and group size alone. Capacity stays the only hard constraint.
+ * other rules and group size alone. Equal sums are equal averages only while
+ * the graded counts are equal, so a swap pass then exchanges pairs of placed
+ * participants who differ in nothing but that grade until no exchange brings
+ * the averages closer ({@see improve_grade()}). Capacity stays the only hard
+ * constraint.
  *
  * A candidate who already belongs to a selected group (possible only with the
  * ignore-grouped filter off) is kept there: it is never written anywhere, never
@@ -86,6 +90,9 @@ class allocator {
 
     /** @var int Fixed-point scale of a grade: five decimals, the precision core stores. */
     private const NUMERIC_SCALE = 100000;
+
+    /** @var int Most sweeps over the pairs of groups the swap pass makes per grade rule; see improve_grade(). */
+    private const SWAP_SWEEPS = 10;
 
     /**
      * Run the allocation.
@@ -367,6 +374,36 @@ class allocator {
         }
         foreach (array_merge($ejected, $singles) as $userid) {
             self::place_single($state, $userid, $spread, $lookup, $violations, $result);
+        }
+
+        /* The swap pass of each grade rule, in priority order. A swap exchanges
+           two participants identical on every other rule, so it changes no
+           other rule's counts or sums, and the later passes leave the earlier
+           rules' sums alone. Only the participants placed one by one move: a
+           together cluster, an ejected member and a kept member stay put. */
+        if ($numericidx) {
+            $where = [];
+            foreach ($state as $index => $groupstate) {
+                foreach ($groupstate['assigned'] as $userid) {
+                    if (!$togetheridx || self::together_key($togetheridx, $userid, $val) === null) {
+                        $where[$userid] = $index;
+                    }
+                }
+            }
+            foreach ($numericidx as $i) {
+                $signature = function (int $userid) use ($rules, $spread, $i, $val, $num): string {
+                    $parts = [];
+                    foreach (array_keys($rules) as $j) {
+                        if ($j === $i) {
+                            continue;
+                        }
+                        $numeric = ($spread[$j] ?? '') === self::SPREAD_NUMERIC;
+                        $parts[] = $numeric ? (string) ($num($j, $userid) ?? '') : $val($j, $userid);
+                    }
+                    return implode(self::KEY_SEPARATOR, $parts);
+                };
+                self::improve_grade($state, $i, $where, $num, $signature);
+            }
         }
 
         ksort($violations);
@@ -673,6 +710,302 @@ class allocator {
             return ($b[0] <=> $a[0]) ?: ($a[1] <=> $b[1]);
         });
         return array_merge(array_column($graded, 2), $ungraded);
+    }
+
+    /**
+     * Swap pass of one grade rule: bring the group averages closer after placement.
+     *
+     * The greedy balances graded counts first and grade sums second, which is
+     * balancing averages only while the counts are equal: three groups ending
+     * with 4, 4 and 3 graded members can end 9 points apart although every
+     * sum was the lowest available when it grew. This pass repairs that by
+     * exchanging two participants of two different groups.
+     *
+     * What moves: only the participants in $where (placed one by one by this
+     * run, so never a kept member nor a member of a together cluster), and
+     * only two whose $signature is equal, that is who hold the same value on
+     * every other rule of the ruleset, keep-apart, balance and the other grade
+     * rules alike. An exchange then leaves every other rule's per-group counts
+     * and sums, the apart violations they imply, the group sizes and so the
+     * capacity exactly as they were; only this rule's graded counts and sums
+     * change. Two graded participants may be exchanged, and a graded for an
+     * ungraded one when the group giving the grade has exactly one graded
+     * member more than the other: the two groups trade their graded counts,
+     * so the counts the greedy balanced stay the same multiset.
+     *
+     * Objective: the weighted spread of the group averages around the overall
+     * average of this rule's graded members in the destination groups (kept
+     * members included, as in the greedy), the sum over the groups with a
+     * graded member of n × (average − overall)². The overall average and the
+     * total never change, so an exchange between groups a and b (p and q graded
+     * members, sums A and B) is judged on those two groups alone, in integers:
+     * - two graded members, x leaving a and y leaving b, d = x − y, improve it
+     *   exactly when |d × (p + q) − (q × A − p × B)| < |q × A − p × B|, and
+     *   the best pair minimises the left side;
+     * - a graded x leaving a for an ungraded member of b, with p = q + 1,
+     *   improves it exactly when |A − p × x| < |B − q × x|, and the best x
+     *   is the one nearest (p × A − q × B) / (p + q).
+     * Grades are fixed-point integers (NUMERIC_SCALE) below 10^10 (core's grade
+     * columns hold ten digits), so these products stay within PHP_INT_MAX for
+     * groups up to about 30,000 graded members and no float decides a swap: the
+     * preview and the apply take the same swaps from the same inputs.
+     *
+     * Order and bound: sweeps over the pairs of groups in state order (a < b);
+     * at each pair the best exchange is taken while one improves, ties going to
+     * the first found (signatures in string order, each list by value, then
+     * user id). The search
+     * at a pair walks the smaller side of each signature and binary-searches the
+     * other, so a sweep costs O(G × n × log n) for G groups and n movable
+     * participants. Every exchange strictly lowers the objective, so the pass
+     * ends at a fixed point; it also stops after SWAP_SWEEPS sweeps or n
+     * exchanges, whichever comes first.
+     *
+     * @param array $state Group state, modified in place (assigned, graded, sums).
+     * @param int $rule The grade rule's index.
+     * @param array $where Movable participants: userid => state index, modified in place.
+     * @param callable $num Grade lookup: fn (ruleindex, userid) => fixed-point grade or null.
+     * @param callable $signature Fn (userid) => string of the participant's values on every other rule.
+     * @return void
+     */
+    private static function improve_grade(array &$state, int $rule, array &$where, callable $num, callable $signature): void {
+        $lists = ['graded' => [], 'ungraded' => []];
+        foreach (array_keys($state) as $index) {
+            $lists['graded'][$index] = [];
+            $lists['ungraded'][$index] = [];
+        }
+        $userids = array_keys($where);
+        sort($userids);
+        foreach ($userids as $userid) {
+            $value = $num($rule, $userid);
+            $kind = ($value === null) ? 'ungraded' : 'graded';
+            $lists[$kind][$where[$userid]][$signature($userid)][] = ($value === null) ? $userid : [$value, $userid];
+        }
+        foreach ($lists as $kind => $bygroup) {
+            foreach ($bygroup as $index => $bykey) {
+                ksort($bykey, SORT_STRING);
+                foreach ($bykey as $key => $list) {
+                    usort($list, function ($x, $y): int {
+                        return self::compare_entries($x, $y);
+                    });
+                    $bykey[$key] = $list;
+                }
+                $lists[$kind][$index] = $bykey;
+            }
+        }
+
+        $indexes = array_keys($state);
+        $budget = count($where);
+        for ($sweep = 0; $sweep < self::SWAP_SWEEPS && $budget > 0; $sweep++) {
+            $improved = false;
+            foreach ($indexes as $position => $a) {
+                foreach (array_slice($indexes, $position + 1) as $b) {
+                    while ($budget > 0) {
+                        $swap = self::find_swap($state, $rule, $a, $b, $lists);
+                        if ($swap === null) {
+                            break;
+                        }
+                        self::apply_swap($state, $rule, $swap, $lists, $where, $num, $signature($swap[1]));
+                        $budget--;
+                        $improved = true;
+                    }
+                }
+            }
+            if (!$improved) {
+                break;
+            }
+        }
+    }
+
+    /**
+     * The best improving exchange of one grade rule between two groups, if any.
+     *
+     * Two graded members first; a graded for an ungraded member only when no
+     * such pair improves. The tests and the scores are the integer forms
+     * {@see improve_grade()} derives.
+     *
+     * @param array $state Group state.
+     * @param int $rule The grade rule's index.
+     * @param int $a One group's state index.
+     * @param int $b The other group's state index.
+     * @param array $lists The movable members: 'graded' => index => signature =>
+     *   sorted [value, userid] list, 'ungraded' => index => signature => sorted userids.
+     * @return array|null [from, userid, to, otherid]: userid leaves group from
+     *   for group to and otherid makes the opposite move; null when nothing improves.
+     */
+    private static function find_swap(array $state, int $rule, int $a, int $b, array $lists): ?array {
+        $p = $state[$a]['graded'][$rule] ?? 0;
+        $q = $state[$b]['graded'][$rule] ?? 0;
+        $sa = $state[$a]['sums'][$rule] ?? 0;
+        $sb = $state[$b]['sums'][$rule] ?? 0;
+
+        // Graded for graded: the group with the higher average gives the higher grade.
+        $diff = $q * $sa - $p * $sb;
+        if ($p > 0 && $q > 0 && $diff !== 0) {
+            [$high, $low, $diff] = ($diff > 0) ? [$a, $b, $diff] : [$b, $a, -$diff];
+            $m = $p + $q;
+            $best = null;
+            $bestscore = $diff;
+            foreach ($lists['graded'][$high] as $key => $highs) {
+                $lows = $lists['graded'][$low][$key] ?? [];
+                if (!$lows) {
+                    continue;
+                }
+                // Walk the smaller side; the partner nearest the target is one of two neighbours.
+                $walkhigh = count($highs) <= count($lows);
+                foreach ($walkhigh ? $highs : $lows as [$value, $userid]) {
+                    $target = $walkhigh ? $value * $m - $diff : $value * $m + $diff;
+                    foreach (self::nearest($walkhigh ? $lows : $highs, $target, $m) as [$other, $otherid]) {
+                        [$x, $xid, $y, $yid] = $walkhigh
+                            ? [$value, $userid, $other, $otherid]
+                            : [$other, $otherid, $value, $userid];
+                        $score = abs(($x - $y) * $m - $diff);
+                        if ($score < $bestscore) {
+                            $bestscore = $score;
+                            $best = [$high, $xid, $low, $yid];
+                        }
+                    }
+                }
+            }
+            if ($best !== null) {
+                return $best;
+            }
+        }
+
+        // Graded for ungraded, from the group with exactly one graded member more.
+        if (abs($p - $q) !== 1) {
+            return null;
+        }
+        [$giver, $taker, $pg, $qt, $sg, $st] = ($p > $q) ? [$a, $b, $p, $q, $sa, $sb] : [$b, $a, $q, $p, $sb, $sa];
+        $m = $pg + $qt;
+        $target = $pg * $sg - $qt * $st;
+        $best = null;
+        $bestscore = null;
+        foreach ($lists['graded'][$giver] as $key => $list) {
+            $takers = $lists['ungraded'][$taker][$key] ?? [];
+            if (!$takers) {
+                continue;
+            }
+            foreach (self::nearest($list, $target, $m) as [$x, $xid]) {
+                $score = abs($x * $m - $target);
+                if ($bestscore === null || $score < $bestscore) {
+                    $bestscore = $score;
+                    $best = [$x, $xid, $takers[0]];
+                }
+            }
+        }
+        if ($best !== null && abs($sg - $pg * $best[0]) < abs($st - $qt * $best[0])) {
+            return [$giver, $best[1], $taker, $best[2]];
+        }
+        return null;
+    }
+
+    /**
+     * The entries of a sorted [value, userid] list next to a target, from below and from above.
+     *
+     * @param array $list Entries sorted by value, then user id.
+     * @param int $target The target, scaled: the entries compared are value × $scale.
+     * @param int $scale The scale of the target.
+     * @return array The last entry below the target and the first at or above it, those that exist.
+     */
+    private static function nearest(array $list, int $target, int $scale): array {
+        $low = 0;
+        $high = count($list);
+        while ($low < $high) {
+            $middle = intdiv($low + $high, 2);
+            if ($list[$middle][0] * $scale < $target) {
+                $low = $middle + 1;
+            } else {
+                $high = $middle;
+            }
+        }
+        $found = [];
+        if ($low > 0) {
+            $found[] = $list[$low - 1];
+        }
+        if ($low < count($list)) {
+            $found[] = $list[$low];
+        }
+        return $found;
+    }
+
+    /**
+     * Exchange two participants between two groups, keeping every fact of the pass current.
+     *
+     * Each takes the other's position in the group's assignment, so the
+     * assignment order changes only where the two stood.
+     *
+     * @param array $state Group state, modified in place.
+     * @param int $rule The grade rule's index.
+     * @param array $swap [from, userid, to, otherid], as find_swap() returns it.
+     * @param array $lists The movable members by group and signature, modified in place.
+     * @param array $where Movable participants: userid => state index, modified in place.
+     * @param callable $num Grade lookup: fn (ruleindex, userid) => fixed-point grade or null.
+     * @param string $key The signature the two share.
+     * @return void
+     */
+    private static function apply_swap(
+        array &$state,
+        int $rule,
+        array $swap,
+        array &$lists,
+        array &$where,
+        callable $num,
+        string $key
+    ): void {
+        [$from, $userid, $to, $otherid] = $swap;
+        $frompos = array_search($userid, $state[$from]['assigned'], true);
+        $topos = array_search($otherid, $state[$to]['assigned'], true);
+        $state[$from]['assigned'][$frompos] = $otherid;
+        $state[$to]['assigned'][$topos] = $userid;
+        $where[$userid] = $to;
+        $where[$otherid] = $from;
+
+        foreach ([[$userid, $from, $to], [$otherid, $to, $from]] as [$mover, $source, $dest]) {
+            $value = $num($rule, $mover);
+            $kind = ($value === null) ? 'ungraded' : 'graded';
+            $entry = ($value === null) ? $mover : [$value, $mover];
+            if ($value !== null) {
+                $state[$source]['graded'][$rule]--;
+                $state[$source]['sums'][$rule] -= $value;
+                $state[$dest]['graded'][$rule] = ($state[$dest]['graded'][$rule] ?? 0) + 1;
+                $state[$dest]['sums'][$rule] = ($state[$dest]['sums'][$rule] ?? 0) + $value;
+            }
+
+            $list = $lists[$kind][$source][$key];
+            array_splice($list, (int) array_search($entry, $list, true), 1);
+            if ($list) {
+                $lists[$kind][$source][$key] = $list;
+            } else {
+                unset($lists[$kind][$source][$key]);
+            }
+
+            $list = $lists[$kind][$dest][$key] ?? [];
+            $position = 0;
+            while ($position < count($list) && self::compare_entries($list[$position], $entry) < 0) {
+                $position++;
+            }
+            array_splice($list, $position, 0, [$entry]);
+            if (!isset($lists[$kind][$dest][$key])) {
+                $lists[$kind][$dest][$key] = $list;
+                ksort($lists[$kind][$dest], SORT_STRING);
+            } else {
+                $lists[$kind][$dest][$key] = $list;
+            }
+        }
+    }
+
+    /**
+     * Total order of the swap pass's list entries: by value, then user id.
+     *
+     * @param array|int $a A [value, userid] entry, or a user id.
+     * @param array|int $b An entry of the same shape.
+     * @return int Negative, zero or positive.
+     */
+    private static function compare_entries($a, $b): int {
+        if (is_array($a)) {
+            return ($a[0] <=> $b[0]) ?: ($a[1] <=> $b[1]);
+        }
+        return $a <=> $b;
     }
 
     /**

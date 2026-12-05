@@ -406,4 +406,47 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         // Control: the applier (not approved) keeps their run header.
         $this->assertSame($applierid, (int) $DB->get_field('local_groupdist_run', 'userid', ['id' => $runid]));
     }
+
+    /**
+     * A deletion for a list of users erases the warning values the list's
+     * members were the last to hold.
+     *
+     * Control: before the deletion the run names the value.
+     *
+     * @return void
+     */
+    public function test_deleting_a_userlist_erases_orphaned_warning_values(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Turma A', 'Turma B'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        $holderids = [];
+        for ($i = 0; $i < 3; $i++) {
+            $holderids[] = (int) $generator->create_and_enrol($course, 'student', ['city' => 'Olinda'])->id;
+        }
+        $generator->create_and_enrol($course, 'student', ['city' => 'Recife']);
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => $groupids,
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $values = function () use ($DB, $runid): array {
+            $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+            return array_column($warnings, 'value');
+        };
+        $this->assertContains('Olinda', $values());
+
+        provider::delete_data_for_users(new approved_userlist($context, 'local_groupdist', $holderids));
+        $this->assertNotContains('Olinda', $values());
+        $this->assertContains('', $values());
+    }
 }

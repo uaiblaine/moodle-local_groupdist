@@ -188,7 +188,8 @@ class auditreader {
         $this->searchnames = [0 => [$this->groupnames[0]]];
         foreach ($this->snapshotgroups as $group) {
             $groupid = (int) $group['id'];
-            $raw = (string) $group['name'];
+            // A restored snapshot is data from another site: a name that is not text reads as empty.
+            $raw = is_scalar($group['name'] ?? null) ? (string) $group['name'] : '';
             // Plain: the name lands in a Mustache double stash and in a PARAM_TEXT field.
             $this->groupnames[$groupid] = plaintext::format($raw, $context);
             // Filters may rewrite the name, so the search accepts either form.
@@ -249,10 +250,13 @@ class auditreader {
      * and a MEMBERS group whose member the reader is now. OWN and NONE groups
      * are hidden, as a destination's member list is.
      *
-     * The visibility is the one the snapshot recorded, the group's as the run
-     * wrote into it. A run recorded before the snapshot carried it reads the
-     * live group of this course; a group gone since, or a restored id that
-     * names no group here, has nothing to read and is hidden (fail closed).
+     * The visibility is the more restrictive of two: the one the snapshot
+     * recorded (the group's as the run wrote into it) and the live group's in
+     * this course, so neither a group hidden since the run nor a snapshot that
+     * says less than the group (a restored backup's) shows it. A recorded
+     * value outside core's four reads as NONE. With neither (a run recorded
+     * before the snapshot carried visibility, for a group gone since, or a
+     * restored id that names no group here) the group is hidden (fail closed).
      * Membership is read from {groups_members}, never through
      * groups_get_all_groups(), which fails open on a cold cache
      * ({@see profilefields::get_source_groups()}).
@@ -266,18 +270,21 @@ class auditreader {
         if (!$snapshot || has_capability('moodle/course:viewhiddengroups', $this->context)) {
             return [];
         }
-        $recorded = [];
-        $unrecorded = [];
+        $known = [GROUPS_VISIBILITY_ALL, GROUPS_VISIBILITY_MEMBERS, GROUPS_VISIBILITY_OWN, GROUPS_VISIBILITY_NONE];
+        $effective = [];
+        $liveids = [];
         foreach ($snapshot as $group) {
             $groupid = (int) $group['id'];
-            if (isset($group['visibility']) && is_numeric($group['visibility'])) {
-                $recorded[$groupid] = (int) $group['visibility'];
-            } else if ($groupid > 0) {
-                $unrecorded[] = $groupid;
+            if (array_key_exists('visibility', $group)) {
+                $value = is_numeric($group['visibility']) ? (int) $group['visibility'] : null;
+                $effective[$groupid] = in_array($value, $known, true) ? $value : GROUPS_VISIBILITY_NONE;
+            }
+            if ($groupid > 0) {
+                $liveids[] = $groupid;
             }
         }
-        if ($unrecorded) {
-            [$insql, $params] = $DB->get_in_or_equal($unrecorded, SQL_PARAMS_NAMED, 'gdlive');
+        if ($liveids) {
+            [$insql, $params] = $DB->get_in_or_equal($liveids, SQL_PARAMS_NAMED, 'gdlive');
             $live = $DB->get_records_select_menu(
                 'groups',
                 "courseid = :courseid AND id {$insql}",
@@ -286,7 +293,8 @@ class auditreader {
                 'id, visibility'
             );
             foreach ($live as $groupid => $visibility) {
-                $recorded[(int) $groupid] = (int) $visibility;
+                // The constants grow with what they hide, so the larger value is the more restrictive.
+                $effective[(int) $groupid] = max($effective[(int) $groupid] ?? GROUPS_VISIBILITY_ALL, (int) $visibility);
             }
         }
 
@@ -294,7 +302,7 @@ class auditreader {
         $hidden = [];
         foreach ($snapshot as $group) {
             $groupid = (int) $group['id'];
-            $visibility = $recorded[$groupid] ?? GROUPS_VISIBILITY_NONE;
+            $visibility = $effective[$groupid] ?? GROUPS_VISIBILITY_NONE;
             if ($visibility === GROUPS_VISIBILITY_ALL) {
                 continue;
             }
@@ -322,6 +330,10 @@ class auditreader {
      *
      * Every query over the run's rows carries it, so a hidden group's
      * participants are in no section, window, search, count or peer line.
+     * It also leaves out the participants the run kept where they were
+     * (WRITE_SKIPPED, already in a selected group): their row records no
+     * group, so with a destination hidden from the reader the row would say
+     * that its participant is in one of the run's groups, perhaps the hidden one.
      *
      * @return array [$where, $params], $where empty or prefixed by AND.
      */
@@ -332,16 +344,22 @@ class auditreader {
             return ['', []];
         }
         [$insql, $params] = $DB->get_in_or_equal(array_keys($this->hiddengroupids), SQL_PARAMS_NAMED, 'gdhidden', false);
-        return [" AND ru.groupid {$insql}", $params];
+        return [
+            " AND ru.groupid {$insql} AND ru.writestatus <> :gdskipped",
+            $params + ['gdskipped' => runlog::WRITE_SKIPPED],
+        ];
     }
 
     /**
      * The run's participant and written counts as this reader may see them.
      *
-     * The stored totals count every participant of the run. For a reader from
-     * whom some destination groups are hidden they are recounted over the
-     * visible rows, or the stored total minus the visible sections would give
-     * the hidden groups' size.
+     * The stored total counts the run's planned memberships (rows with a
+     * group; runlog::create() stores count_memberships()), never the rows left
+     * without one. For a reader from whom some destination groups are hidden
+     * both are recounted over the visible rows with that same meaning, or the
+     * stored total minus the visible sections would give the hidden groups'
+     * size, and a total that also counted the rows without a group would tell
+     * this reader's run apart from everyone else's.
      *
      * @return array Keys 'total' and 'written'.
      */
@@ -353,7 +371,7 @@ class auditreader {
         }
         [$hiddenwhere, $params] = $this->hidden_where();
         $row = $DB->get_record_sql(
-            "SELECT COUNT(1) AS total,
+            "SELECT COALESCE(SUM(CASE WHEN ru.groupid <> 0 THEN 1 ELSE 0 END), 0) AS total,
                     COALESCE(SUM(CASE WHEN ru.writestatus = :written THEN 1 ELSE 0 END), 0) AS written
                FROM {local_groupdist_run_user} ru
               WHERE ru.runid = :runid {$hiddenwhere}",
@@ -552,6 +570,8 @@ class auditreader {
             $count = is_numeric($warning['count'] ?? null) ? (int) $warning['count'] : 0;
             $ruleindex = is_numeric($warning['rule'] ?? null) ? (int) $warning['rule'] : null;
             $rawvalue = is_scalar($warning['value'] ?? null) ? (string) $warning['value'] : '';
+            // Erased when its last holder was pseudonymised (runlog::erase_orphan_warning_values()).
+            $erased = !empty($warning['erased']);
             $info = ($ruleindex !== null) ? ($this->ruleinfo[$ruleindex] ?? null) : null;
             $rulebound = in_array($type, self::RULE_WARNING_TYPES, true);
             if ($rulebound && $info === null) {
@@ -582,15 +602,19 @@ class auditreader {
                        while the same value stays hidden in the members list.
                        Unmasked, it is formatted like every stored value. */
                     $message = get_string('warningsplit', 'local_groupdist', (object) [
-                        'value' => $this->has_masked_together_rule()
-                            ? get_string('auditmaskedvalue', 'local_groupdist')
-                            : plaintext::format($rawvalue, $this->context),
+                        'value' => match (true) {
+                            $this->has_masked_together_rule() => get_string('auditmaskedvalue', 'local_groupdist'),
+                            $erased => get_string('auditerasedvalue', 'local_groupdist'),
+                            default => plaintext::format($rawvalue, $this->context),
+                        },
                         'count' => $count,
                     ]);
                     break;
                 case allocator::WARNING_APART:
                     $message = get_string('warningapart', 'local_groupdist', (object) [
-                        'value' => $this->display_value($ruleindex, $rawvalue),
+                        'value' => $erased
+                            ? get_string('auditerasedvalue', 'local_groupdist')
+                            : $this->display_value($ruleindex, $rawvalue),
                         'field' => $info['label'],
                         'count' => $count,
                     ]);
@@ -1191,8 +1215,9 @@ class auditreader {
         if (!is_array($values)) {
             return [];
         }
+        // Restored rows are data from another site: a value that is not text reads as no value.
         return array_map(function ($value): string {
-            return trim((string) $value);
+            return is_scalar($value) ? trim((string) $value) : '';
         }, $values);
     }
 

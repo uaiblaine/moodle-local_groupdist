@@ -24,14 +24,14 @@ namespace local_groupdist\local;
  * conditions, all at the course context:
  *
  * - local/groupdist:viewauditlog;
- * - an active way in as staff: is_viewing() or an active enrolment. A role
+ * - an active way in as staff ({@see access::enters()}): the course visible
+ *   to them, then is_viewing() or an active enrolment. A role
  *   outlives a suspended or expired enrolment, and require_login() lets such a
  *   reader in as a guest where a guest method has no password, so the
  *   capability alone would keep the log open to a teacher who left the course;
  * - in a course whose own group mode is separate groups,
  *   moodle/site:accessallgroups, since a reader without it sees only their own
- *   groups' participants everywhere in core. The course's own group mode, not a
- *   forced one, as {@see profilefields::can_read_grades()} reads it.
+ *   groups' participants everywhere in core ({@see access::group_scope_allows()}).
  *
  * The doors: audit.php (list and detail), audit_ws::resolve_run() (both audit
  * web services), the course Reports link in lib.php and the log button of
@@ -50,8 +50,8 @@ class auditaccess {
      */
     public static function can_read(\core\context\course $context): bool {
         return has_capability('local/groupdist:viewauditlog', $context)
-            && self::enters_as_staff($context)
-            && self::group_scope_allows($context);
+            && access::enters($context)
+            && access::group_scope_allows($context);
     }
 
     /**
@@ -66,35 +66,11 @@ class auditaccess {
      */
     public static function require_read(\core\context\course $context): void {
         require_capability('local/groupdist:viewauditlog', $context);
-        if (!self::enters_as_staff($context)) {
+        if (!access::enters($context)) {
             throw new \required_capability_exception($context, 'local/groupdist:viewauditlog', 'nopermissions', '');
         }
-        if (!self::group_scope_allows($context)) {
+        if (!access::group_scope_allows($context)) {
             throw new \required_capability_exception($context, 'moodle/site:accessallgroups', 'nopermissions', '');
         }
-    }
-
-    /**
-     * Whether the current user is in the course as staff now.
-     *
-     * @param \core\context\course $context The course context.
-     * @return bool True for a viewer (moodle/course:view) or an active enrolment.
-     */
-    protected static function enters_as_staff(\core\context\course $context): bool {
-        return is_viewing($context) || is_enrolled($context, null, '', true);
-    }
-
-    /**
-     * Whether the course's group mode lets the current user read every participant.
-     *
-     * @param \core\context\course $context The course context.
-     * @return bool False only in a separate-groups course without accessallgroups.
-     */
-    protected static function group_scope_allows(\core\context\course $context): bool {
-        global $CFG;
-        require_once($CFG->libdir . '/grouplib.php');
-
-        $groupmode = groups_get_course_groupmode(get_course($context->instanceid));
-        return $groupmode != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context);
     }
 }

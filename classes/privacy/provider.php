@@ -278,9 +278,12 @@ class provider implements
         if (!$context instanceof \core\context\course) {
             return;
         }
+        // The warning values are erased once for the whole list, not once per user.
+        $runids = [];
         foreach ($userlist->get_userids() as $userid) {
-            runlog::pseudonymise_user_in_course((int) $userid, (int) $context->instanceid);
+            $runids = array_merge($runids, runlog::pseudonymise_user_in_course((int) $userid, (int) $context->instanceid, false));
         }
+        runlog::erase_orphan_warning_values($runids);
         \core_group\privacy\provider::delete_groups_for_users($userlist, 'local_groupdist');
     }
 

@@ -476,6 +476,64 @@ final class options_form_test extends \advanced_testcase {
     }
 
     /**
+     * A password profile field is refused as a rule source, although the
+     * teacher may see the field; a plain text field beside it is accepted
+     * (control). Changes that must make it fail: validating rules with
+     * profilefields::is_allowed() again.
+     *
+     * @return void
+     */
+    public function test_a_password_field_is_refused_as_a_rule_source(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->render_with_cohort();
+        $sources = [];
+        foreach (['secret' => 1, 'plain' => 0] as $shortname => $ispassword) {
+            $field = $this->getDataGenerator()->create_custom_profile_field([
+                'shortname' => $shortname,
+                'name' => 'Field ' . $shortname,
+                'datatype' => 'text',
+                'visible' => PROFILE_VISIBLE_ALL,
+                'param3' => $ispassword,
+            ]);
+            $sources[$shortname] = 'profile_' . $field->id;
+        }
+
+        $errors = $this->validate_with([
+            'affinityrulesources' => [$sources['secret']],
+            'affinityrulemodes' => [options::AFFINITY_TOGETHER],
+        ], []);
+        $this->assertSame(get_string('invaliddata', 'error'), $errors['affinityruleserr'] ?? null);
+
+        $errors = $this->validate_with([
+            'affinityrulesources' => [$sources['plain']],
+            'affinityrulemodes' => [options::AFFINITY_TOGETHER],
+        ], []);
+        $this->assertArrayNotHasKey('affinityruleserr', $errors);
+    }
+
+    /**
+     * validation() refuses a role outside the role menu's rule
+     * (\local_groupdist\local\access::get_roles()) and accepts one inside it.
+     *
+     * @return void
+     */
+    public function test_validation_rejects_a_role_outside_the_menu(): void {
+        global $DB;
+        $this->render_with_cohort();
+        $rules = ['affinityrulesources' => [], 'affinityrulemodes' => []];
+        $manager = (int) $DB->get_field('role', 'id', ['shortname' => 'manager'], MUST_EXIST);
+        $student = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        $this->assertArrayNotHasKey($manager, \local_groupdist\local\access::get_roles($this->context));
+
+        $errors = $this->validate_with($rules, ['roleid' => $manager]);
+        $this->assertSame(get_string('invaliddata', 'error'), $errors['roleid'] ?? null);
+
+        $this->assertArrayNotHasKey('roleid', $this->validate_with($rules, ['roleid' => $student]));
+        $this->assertArrayNotHasKey('roleid', $this->validate_with($rules, ['roleid' => 0]));
+    }
+
+    /**
      * A group of another course never passes validation, filter or no filter.
      */
     public function test_validation_rejects_a_group_from_another_course(): void {

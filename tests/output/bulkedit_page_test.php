@@ -376,4 +376,80 @@ final class bulkedit_page_test extends \advanced_testcase {
         $this->assertSame(1, preg_match('/<input type="number"[^>]*>/', $cellmatch[0], $inputmatch));
         return $inputmatch[0];
     }
+
+    /**
+     * A text cell whose field is a password field is drawn as a password
+     * input that browsers do not fill in; a plain text field beside it stays a
+     * text input (control). Both stay inline-editable.
+     *
+     * @return void
+     */
+    public function test_a_password_text_field_is_drawn_as_a_password_input(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->create_group_field('text', 'secret', ['ispassword' => 1, 'maxlength' => 255]);
+        $this->create_group_field('text', 'room', ['ispassword' => 0, 'maxlength' => 255]);
+
+        $columns = array_column(bulkedit_page::get_field_columns(), null, 'shortname');
+        $this->assertTrue($columns['secret']['ispassword']);
+        $this->assertFalse($columns['secret']['isreadonly']);
+        $this->assertFalse($columns['room']['ispassword']);
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $renderer = $PAGE->get_renderer('core');
+        $page = new bulkedit_page($course, [$group]);
+        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+
+        $secret = $this->text_input($html, 'secret');
+        $this->assertStringContainsString('type="password"', $secret);
+        $this->assertStringContainsString('autocomplete="new-password"', $secret);
+        $this->assertStringContainsString('data-fieldtype="text"', $secret);
+
+        $room = $this->text_input($html, 'room');
+        $this->assertStringContainsString('type="text"', $room);
+        $this->assertStringNotContainsString('autocomplete=', $room);
+    }
+
+    /**
+     * The input inside one field's cell of the rendered table.
+     *
+     * @param string $html The rendered page.
+     * @param string $shortname The field shortname.
+     * @return string The input tag.
+     */
+    private function text_input(string $html, string $shortname): string {
+        $cell = '/<td data-colkey="cf_' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
+        $this->assertSame(1, preg_match($cell, $html, $cellmatch), "No cell for {$shortname}.");
+        $this->assertSame(1, preg_match('/<input\s[^>]*>/s', $cellmatch[0], $inputmatch));
+        return $inputmatch[0];
+    }
+
+    /**
+     * Only keys of columns the menu offers survive from the stored
+     * hidden-columns preference; a key the menu does not offer is dropped from
+     * the page, while an offered one is kept (control).
+     *
+     * @return void
+     */
+    public function test_the_hidden_columns_preference_keeps_only_known_keys(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->create_group_field('text', 'room', ['maxlength' => 255]);
+        set_user_preference('local_groupdist_bulkedit_hiddencols', 'members,"],x[data-colkey="id,cf_room,cf_nosuchfield');
+
+        $renderer = (new \moodle_page())->get_renderer('core');
+        $context = (new bulkedit_page($course, [$group]))->export_for_template($renderer);
+
+        $this->assertSame('members,cf_room', $context['hiddencols']);
+        $visible = array_column($context['menucolumns'], 'visible', 'key');
+        $this->assertFalse($visible['members']);
+        $this->assertFalse($visible['cf_room']);
+        $this->assertTrue($visible['id']);
+    }
 }

@@ -253,6 +253,68 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * A password profile field the teacher may see is refused as a rule
+     * source; a plain text field is accepted (control).
+     *
+     * @return void
+     */
+    public function test_preview_refuses_a_password_field_rule(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(2, 3);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $sources = [];
+        foreach (['secret' => 1, 'plain' => 0] as $shortname => $ispassword) {
+            $field = $this->getDataGenerator()->create_custom_profile_field([
+                'shortname' => $shortname,
+                'name' => 'Field ' . $shortname,
+                'datatype' => 'text',
+                'visible' => PROFILE_VISIBLE_ALL,
+                'param3' => $ispassword,
+            ]);
+            $sources[$shortname] = 'profile_' . $field->id;
+        }
+        $this->setUser($teacher);
+
+        $exception = $this->refused($args + ['affinityrules' => [['source' => $sources['secret'], 'mode' => 'together']]]);
+        $this->assert_rejected_parameter('affinityrules', $exception);
+
+        $control = $this->call($args + ['affinityrules' => [['source' => $sources['plain'], 'mode' => 'together']]]);
+        $this->assertCount(1, $control['rulereport']);
+    }
+
+    /**
+     * A role filter outside the roles the caller may see is refused, although
+     * the role is assigned in the course and so among its profile roles; the
+     * student role is accepted (control).
+     *
+     * Changes that must make it fail: accepting any role id, or checking the
+     * profile roles alone (the convenient fact, true here).
+     *
+     * @return void
+     */
+    public function test_preview_refuses_a_role_the_caller_may_not_see(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(2, 3);
+        $context = \core\context\course::instance($course->id);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $unseen = $this->getDataGenerator()->create_role(['shortname' => 'unseen']);
+        $holder = $this->getDataGenerator()->create_and_enrol($course);
+        role_assign($unseen, $holder->id, $context->id);
+        $student = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        $this->setUser($teacher);
+        $this->assertArrayHasKey($unseen, get_profile_roles($context));
+        $this->assertArrayNotHasKey($unseen, get_viewable_roles($context));
+
+        $this->assert_rejected_parameter('roleid', $this->refused($args + ['roleid' => $unseen]));
+
+        $control = $this->call($args + ['roleid' => $student]);
+        $this->assertSame(4, $control['totals']['candidates']);
+    }
+
+    /**
      * Multi-rule payload: per-member badge lists, per-group rule status and
      * the global rules report all survive the return-structure allowlist.
      */
@@ -530,9 +592,12 @@ final class get_preview_test extends \externallib_advanced_testcase {
         $this->assertSame('', $writes['noopreason']);
         $this->assertSame('', $writes['noopmessage']);
 
-        // A role nobody holds empties the candidate list.
-        $role = $this->getDataGenerator()->create_role(['shortname' => 'nobodyhere']);
-        $empty = $this->call($args + ['roleid' => (int) $role, 'ignoregrouped' => 0]);
+        // A role on the menu (core lists a role only while somebody holds it) whose
+        // only holder is not enrolled empties the candidate list.
+        $role = (int) current(get_archetype_roles('teacher'))->id;
+        $context = \core\context\course::instance($course->id);
+        role_assign($role, $this->getDataGenerator()->create_user()->id, $context->id);
+        $empty = $this->call($args + ['roleid' => $role, 'ignoregrouped' => 0]);
         $this->assertSame(0, $empty['totals']['candidates']);
         $this->assertSame('nocandidates', $empty['noopreason']);
         $this->assertSame(

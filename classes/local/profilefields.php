@@ -105,7 +105,8 @@ class profilefields {
 
     /**
      * The profile-field sources the rule builder offers: {@see self::get_fields()}
-     * without the types whose values do not group people.
+     * without the types whose values do not group people, and without password
+     * fields, which a new rule may not use ({@see self::may_rule_on()}).
      *
      * @param \core\context\course $context The course context.
      * @return array Option key => label, as get_fields() returns them.
@@ -113,11 +114,59 @@ class profilefields {
     public static function get_offered_fields(\core\context\course $context): array {
         $offered = self::get_fields($context);
         foreach (profile_get_custom_fields() as $field) {
-            if (in_array($field->datatype, self::UNGROUPABLE_DATATYPES, true)) {
+            if (in_array($field->datatype, self::UNGROUPABLE_DATATYPES, true) || self::is_password_field($field)) {
                 unset($offered['profile_' . (int) $field->id]);
             }
         }
         return $offered;
+    }
+
+    /**
+     * Whether a custom profile field record is a password field: a text field
+     * whose "Is this a password field?" setting (param3) is on.
+     *
+     * @param \stdClass $field The field record, as profile_get_custom_fields() returns it.
+     * @return bool True for a password field.
+     */
+    private static function is_password_field(\stdClass $field): bool {
+        return ($field->datatype ?? '') === 'text' && (int) ($field->param3 ?? 0) === 1;
+    }
+
+    /**
+     * Whether a source is a password custom profile field.
+     *
+     * @param string $source The source encoding.
+     * @return bool True for a password field.
+     */
+    public static function is_password_source(string $source): bool {
+        global $CFG;
+
+        $fieldid = ruleset::source_profile_fieldid($source);
+        if (!$fieldid) {
+            return false;
+        }
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $field = profile_get_custom_fields()[$fieldid] ?? null;
+        return $field !== null && self::is_password_field($field);
+    }
+
+    /**
+     * Whether the acting user may put a source into a NEW rule: what
+     * {@see self::is_allowed()} accepts, less a password field.
+     *
+     * A password field's values are secrets its owner typed, and a rule would
+     * print them on the preview and keep them in the audit log. It is refused
+     * here rather than in is_allowed(), which also decides whether a recorded
+     * run's values are masked: a run recorded with such a field before it was
+     * refused keeps reading as it was written. Every door that starts a run
+     * asks this ({@see access::refused_option()}, options_form::validation()).
+     *
+     * @param string $key The source encoding.
+     * @param \core\context\course $context The course context.
+     * @return bool True when a new rule may use the source.
+     */
+    public static function may_rule_on(string $key, \core\context\course $context): bool {
+        return self::is_allowed($key, $context) && !self::is_password_source($key);
     }
 
     /**

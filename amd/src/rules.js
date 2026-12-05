@@ -17,7 +17,11 @@
  * Affinity rule builder: repeatable rows summed with an explicit AND
  * connector, list position = priority, reorderable by drag or buttons.
  *
- * Each row picks a type first (profile field, cohort or course group).
+ * Each row picks a type first (profile field, cohort, course group or grade
+ * item). A grade item is offered only when the server listed some (the reader
+ * may read every grade), and only the "Balance across groups" mode applies to
+ * it: picking the type selects that mode and the other two stay listed but
+ * disabled. The server refuses a grade source with any other mode.
  * Cohorts are a bounded menu on small platforms and a debounced search
  * (local_groupdist_search_cohorts) beyond the menu limit, so thousands of
  * cohorts are never enumerated into the page. Course groups follow the same
@@ -81,6 +85,7 @@ const state = {
     cohortsearch: false,
     groups: [],
     groupsearch: false,
+    grades: [],
     destinations: [],
     destinationblocked: '',
     courseid: 0,
@@ -181,6 +186,8 @@ const optionsFor = (rule) => {
         source = state.cohorts;
     } else if (rule.kind === 'group') {
         source = state.groups;
+    } else if (rule.kind === 'grade') {
+        source = state.grades;
     }
     return source.map((option) => ({
         value: option.value,
@@ -280,6 +287,10 @@ const wireRow = (row, index) => {
         state.rules[index].kind = event.target.value;
         state.rules[index].source = '';
         state.rules[index].label = '';
+        if (event.target.value === 'grade') {
+            // The only mode a grade takes; the menu disables the other two.
+            state.rules[index].mode = 'balance';
+        }
         render();
     });
     const source = row.querySelector(SELECTORS.SOURCE);
@@ -365,6 +376,8 @@ const render = async() => {
             isfield: rule.kind === 'field',
             iscohort: rule.kind === 'cohort',
             isgroup: rule.kind === 'group',
+            isgrade: rule.kind === 'grade',
+            hasgrades: state.grades.length > 0,
             searchmode: searchModeFor(rule.kind),
             chosenlabel: (searchModeFor(rule.kind) && rule.source !== '') ? rule.label : '',
             query: '',
@@ -395,7 +408,7 @@ const render = async() => {
  * re-render.
  *
  * @param {String} source The source key.
- * @returns {String} One of 'cohort', 'group' or 'field'.
+ * @returns {String} One of 'cohort', 'group', 'grade' or 'field'.
  */
 const kindOf = (source) => {
     if (source.startsWith('cohort_')) {
@@ -403,6 +416,9 @@ const kindOf = (source) => {
     }
     if (source.startsWith('group_')) {
         return 'group';
+    }
+    if (source.startsWith('grade_')) {
+        return 'grade';
     }
     return 'field';
 };
@@ -422,6 +438,7 @@ export const init = async() => {
     state.cohortsearch = state.root.dataset.cohortsearch === '1';
     state.groups = JSON.parse(state.root.dataset.groups);
     state.groupsearch = state.root.dataset.groupsearch === '1';
+    state.grades = JSON.parse(state.root.dataset.grades || '[]');
     state.destinations = JSON.parse(state.root.dataset.destinations).map((id) => 'group_' + id);
     state.courseid = parseInt(state.root.dataset.courseid, 10);
     state.maxrules = parseInt(state.root.dataset.maxrules, 10) || 10;

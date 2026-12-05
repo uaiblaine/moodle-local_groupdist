@@ -518,4 +518,245 @@ final class profilefields_test extends \advanced_testcase {
         $this->assertFalse(profilefields::is_checkbox_source('cohort_' . $checkbox->id));
         $this->assertSame(['1' => get_string('yes'), '0' => get_string('no')], profilefields::checkbox_labels());
     }
+
+    /**
+     * Make a course with one grade item of each kind the grade source must tell apart.
+     *
+     * @return array Keys course, context, value, scale, text, outcome, category
+     *   (the category's own total item), coursetotal (grade_item records).
+     */
+    private function make_grade_items(): array {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $scale = $generator->create_scale(['courseid' => $course->id, 'scale' => 'Low, Middle, High']);
+        $category = $generator->create_grade_category(['courseid' => $course->id, 'fullname' => 'Labs & Projects']);
+        $outcome = $generator->create_grade_outcome([
+            'courseid' => $course->id,
+            'shortname' => 'outcome1',
+            'scaleid' => $scale->id,
+        ]);
+        $items = [
+            'course' => $course,
+            'context' => $context,
+            'value' => $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm & final']),
+            'scale' => $generator->create_grade_item([
+                'courseid' => $course->id,
+                'itemname' => 'Participation',
+                'scaleid' => $scale->id,
+            ]),
+            'text' => $generator->create_grade_item([
+                'courseid' => $course->id,
+                'itemname' => 'Feedback only',
+                'gradetype' => GRADE_TYPE_TEXT,
+            ]),
+            'outcome' => $generator->create_grade_item([
+                'courseid' => $course->id,
+                'itemname' => 'Outcome item',
+                'outcomeid' => $outcome->id,
+            ]),
+        ];
+        $items['category'] = \grade_item::fetch(['itemtype' => 'category', 'iteminstance' => $category->id]);
+        $items['coursetotal'] = \grade_item::fetch_course_item($course->id);
+        return $items;
+    }
+
+    /**
+     * A grade item is a source only for a reader holding both
+     * moodle/grade:viewall and moodle/grade:viewhidden at the course.
+     *
+     * Entered as an editing teacher (who holds both by default), so the
+     * capability is the only thing that changes: each prohibit turns the same
+     * item refused, and lifting it makes it allowed again (the control).
+     *
+     * @return void
+     */
+    public function test_grade_source_needs_viewall_and_viewhidden(): void {
+        $this->resetAfterTest();
+        $items = $this->make_grade_items();
+        $context = $items['context'];
+        $teacher = $this->getDataGenerator()->create_and_enrol($items['course'], 'editingteacher');
+        $roleid = (int) $this->get_role_id('editingteacher');
+        $key = 'grade_' . $items['value']->id;
+
+        $this->setUser($teacher);
+        $this->assertTrue(profilefields::can_read_grades($context));
+        $this->assertTrue(profilefields::is_allowed($key, $context));
+        $this->assertArrayHasKey((int) $items['value']->id, profilefields::get_grade_items($context));
+
+        foreach (['moodle/grade:viewhidden', 'moodle/grade:viewall'] as $capability) {
+            assign_capability($capability, CAP_PROHIBIT, $roleid, $context->id, true);
+            accesslib_clear_all_caches_for_unit_testing();
+            $this->assertFalse(profilefields::can_read_grades($context), $capability);
+            $this->assertFalse(profilefields::is_allowed($key, $context), $capability);
+            $this->assertSame([], profilefields::get_grade_items($context), $capability);
+            $this->assertSame('', profilefields::get_label($key, $context), $capability);
+
+            unassign_capability($capability, $roleid, $context->id);
+            accesslib_clear_all_caches_for_unit_testing();
+            $this->assertTrue(profilefields::is_allowed($key, $context), $capability);
+        }
+
+        // A student holds neither.
+        $student = $this->getDataGenerator()->create_and_enrol($items['course'], 'student');
+        $this->setUser($student);
+        $this->assertFalse(profilefields::is_allowed($key, $context));
+    }
+
+    /**
+     * A grade source follows the grader report's group scope.
+     *
+     * In a course whose group mode is separate groups, a reader without
+     * moodle/site:accessallgroups sees only their groups in the grader report,
+     * so the source that shows every participant's grade is refused to them.
+     * The editing teacher holds viewall and viewhidden throughout; the
+     * controls are another group mode and the capability restored.
+     *
+     * @return void
+     */
+    public function test_grade_source_follows_the_separate_groups_scope(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $items = $this->make_grade_items();
+        $context = $items['context'];
+        $course = $items['course'];
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $roleid = (int) $this->get_role_id('editingteacher');
+        $key = 'grade_' . $items['value']->id;
+        $this->setUser($teacher);
+
+        // The convenient facts hold: both grade capabilities are there.
+        $this->assertTrue(has_capability('moodle/grade:viewall', $context));
+        $this->assertTrue(has_capability('moodle/grade:viewhidden', $context));
+
+        $DB->set_field('course', 'groupmode', SEPARATEGROUPS, ['id' => $course->id]);
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        \course_modinfo::clear_instance_cache();
+        $this->assertFalse(profilefields::can_read_grades($context));
+        $this->assertFalse(profilefields::is_allowed($key, $context));
+        $this->assertSame([], profilefields::get_grade_items($context));
+
+        // Control 1: the same reader in a course with visible groups, then without groups.
+        foreach ([VISIBLEGROUPS, NOGROUPS] as $mode) {
+            $DB->set_field('course', 'groupmode', $mode, ['id' => $course->id]);
+            \course_modinfo::clear_instance_cache();
+            $this->assertTrue(profilefields::can_read_grades($context), (string) $mode);
+            $this->assertTrue(profilefields::is_allowed($key, $context), (string) $mode);
+        }
+
+        // Control 2: separate groups again, with accessallgroups restored.
+        $DB->set_field('course', 'groupmode', SEPARATEGROUPS, ['id' => $course->id]);
+        unassign_capability('moodle/site:accessallgroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        \course_modinfo::clear_instance_cache();
+        $this->assertTrue(profilefields::can_read_grades($context));
+        $this->assertTrue(profilefields::is_allowed($key, $context));
+    }
+
+    /**
+     * Which items a grade source accepts: value and scale items, the course
+     * total and category totals, never a text item, an outcome or another
+     * course's item. Each refused key reads like an unknown one.
+     *
+     * @return void
+     */
+    public function test_grade_source_accepts_only_this_courses_value_and_scale_items(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $items = $this->make_grade_items();
+        $context = $items['context'];
+        $other = $this->getDataGenerator()->create_grade_item([
+            'courseid' => $this->getDataGenerator()->create_course()->id,
+            'itemname' => 'Elsewhere',
+        ]);
+
+        foreach (['value', 'scale', 'category', 'coursetotal'] as $kind) {
+            $this->assertTrue(profilefields::is_allowed('grade_' . $items[$kind]->id, $context), $kind);
+        }
+        foreach (['text', 'outcome'] as $kind) {
+            $this->assertFalse(profilefields::is_allowed('grade_' . $items[$kind]->id, $context), $kind);
+            $this->assertSame('', profilefields::get_label('grade_' . $items[$kind]->id, $context), $kind);
+        }
+        $this->assertFalse(profilefields::is_allowed('grade_' . $other->id, $context));
+        $this->assertSame('', profilefields::get_label('grade_' . $other->id, $context));
+        $this->assertFalse(profilefields::is_allowed('grade_' . ($other->id + 1000), $context));
+
+        // Grade items are their own source kind: never listed among the fields.
+        $this->assertArrayNotHasKey('grade_' . $items['value']->id, profilefields::get_fields($context));
+    }
+
+    /**
+     * The offered list: in gradebook order, labels in the plain spelling, the
+     * totals named the way core names them.
+     *
+     * @return void
+     */
+    public function test_grade_items_are_listed_in_gradebook_order_with_plain_labels(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $items = $this->make_grade_items();
+        $context = $items['context'];
+
+        $offered = profilefields::get_grade_items($context);
+        $expected = [];
+        foreach (['value', 'scale', 'category', 'coursetotal'] as $kind) {
+            $expected[(int) $items[$kind]->id] = (int) $items[$kind]->sortorder;
+        }
+        asort($expected);
+        $this->assertSame(array_keys($expected), array_keys($offered));
+        $this->assertSame('Midterm & final', $offered[(int) $items['value']->id]);
+        $this->assertSame(get_string('coursetotal', 'grades'), $offered[(int) $items['coursetotal']->id]);
+        $this->assertSame(
+            get_string('categorytotalfull', 'grades', (object) ['category' => 'Labs & Projects']),
+            $offered[(int) $items['category']->id]
+        );
+        $this->assertSame(
+            get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'),
+            profilefields::get_label('grade_' . $items['value']->id, $context)
+        );
+    }
+
+    /**
+     * What a run records to display a grade later, and how a grade is shown.
+     *
+     * @return void
+     */
+    public function test_grade_display_records_decimals_and_scale_items(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $items = $this->make_grade_items();
+        $context = $items['context'];
+        $valueitem = \grade_item::fetch(['id' => $items['value']->id]);
+        $valueitem->decimals = 1;
+        $valueitem->update();
+
+        $value = profilefields::get_grade_display('grade_' . $items['value']->id, $context);
+        $this->assertSame(['decimals' => 1, 'scale' => []], $value);
+        $this->assertSame(format_float(78.25, 1), profilefields::format_grade('78.25000', $value));
+
+        $scale = profilefields::get_grade_display('grade_' . $items['scale']->id, $context);
+        $this->assertSame(['Low', 'Middle', 'High'], $scale['scale']);
+        $this->assertSame('Middle', profilefields::format_grade('2.00000', $scale));
+        $this->assertSame('High', profilefields::format_grade('2.60000', $scale));
+        // Outside the scale the number is shown rather than nothing.
+        $this->assertSame(format_float(7, $scale['decimals']), profilefields::format_grade('7.00000', $scale));
+
+        $this->assertNull(profilefields::get_grade_display('city', $context));
+        $this->assertNull(profilefields::get_grade_display('grade_' . $items['text']->id, $context));
+    }
+
+    /**
+     * The role id of an archetype's first role.
+     *
+     * @param string $archetype The archetype.
+     * @return int The role id.
+     */
+    private function get_role_id(string $archetype): int {
+        $roles = get_archetype_roles($archetype);
+        return (int) reset($roles)->id;
+    }
 }

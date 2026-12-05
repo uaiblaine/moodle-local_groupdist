@@ -32,6 +32,10 @@ namespace local_groupdist\local;
  * ({@see distribution::get_destination_groups()}); both leave out OWN groups
  * for a user without viewhiddengroups.
  *
+ * Grade items are read only by a reader who may read every grade of the
+ * course ({@see self::can_read_grades()}), and only the course's own value and
+ * scale items are sources ({@see self::get_grade_items()}).
+ *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -267,7 +271,9 @@ class profilefields {
      * parent-context and visibility rules the picker menu implied. Group
      * sources are checked against get_source_groups(), which is likewise the
      * exact set the picker offered, so the picker can never offer what this
-     * rejects.
+     * rejects. Grade sources are checked against get_grade_items(), the
+     * picker's own list: a missing item, another course's item, a text item,
+     * an outcome and a reader without the grade capabilities all read alike.
      *
      * @param string $key The source encoding.
      * @param \core\context\course $context The course context.
@@ -276,6 +282,9 @@ class profilefields {
     public static function is_allowed(string $key, \core\context\course $context): bool {
         global $CFG;
 
+        if ($itemid = ruleset::source_gradeitemid($key)) {
+            return array_key_exists($itemid, self::get_grade_items($context));
+        }
         if ($cohortid = ruleset::source_cohortid($key)) {
             require_once($CFG->dirroot . '/cohort/lib.php');
             return (bool) cohort_get_cohort($cohortid, $context);
@@ -321,6 +330,10 @@ class profilefields {
     public static function get_label(string $key, \core\context\course $context): string {
         global $CFG, $DB;
 
+        if ($itemid = ruleset::source_gradeitemid($key)) {
+            $name = self::get_grade_items($context)[$itemid] ?? '';
+            return $name === '' ? '' : get_string('gradesourcelabel', 'local_groupdist', $name);
+        }
         if ($cohortid = ruleset::source_cohortid($key)) {
             require_once($CFG->dirroot . '/cohort/lib.php');
             // The authorization helper returns a partial record (id, contextid,
@@ -339,5 +352,166 @@ class profilefields {
             return $name === '' ? '' : get_string('groupsourcelabel', 'local_groupdist', $name);
         }
         return self::get_fields($context)[$key] ?? '';
+    }
+
+    /**
+     * Whether the acting user may read every grade of the course.
+     *
+     * A grade source shows each participant's grade, group averages and ranges
+     * in the preview and the distribution log, hidden items and hidden grades
+     * included, since the allocator reads every final grade. So it needs
+     * moodle/grade:viewall (every participant's grades) AND
+     * moodle/grade:viewhidden (the hidden ones): viewall alone would let its
+     * holder read hidden grades through the averages. It also needs the
+     * grader report's group scope: in a course whose own group mode is
+     * separate groups, a reader without moodle/site:accessallgroups sees only
+     * their groups' participants there, and this source would show every
+     * one. That mirrors grade_report::setup_groups() (grade/report/lib.php,
+     * the groups_get_course_groupmode() read and the SEPARATEGROUPS plus
+     * accessallgroups test) and grade_report_grader::process_data()
+     * (grade/report/grader/lib.php): the course's own group mode, not the
+     * forced one, and the capability at the course context. The one answer
+     * every door asks: the builder offer, form validation, get_preview,
+     * apply.php and the log's masking.
+     *
+     * @param \core\context\course $context The course context.
+     * @return bool True when both capabilities are held and the group scope allows every participant.
+     */
+    public static function can_read_grades(\core\context\course $context): bool {
+        global $CFG;
+        require_once($CFG->libdir . '/grouplib.php');
+
+        if (
+            !has_capability('moodle/grade:viewall', $context)
+            || !has_capability('moodle/grade:viewhidden', $context)
+        ) {
+            return false;
+        }
+        $groupmode = groups_get_course_groupmode(get_course($context->instanceid));
+        return $groupmode != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context);
+    }
+
+    /**
+     * The grade items the acting user may balance by, as itemid => label.
+     *
+     * Value and scale items of this course, the course total and category
+     * totals included, outcomes and text items left out; in gradebook order.
+     * Read straight from {grade_items}, so an item of another course is never
+     * in it. Empty for a reader without {@see self::can_read_grades()}. The
+     * labels are core's own names for the items (grade_item::get_name() with
+     * the full category total wording), in the plain spelling.
+     *
+     * @param \core\context\course $context The course context.
+     * @return array Grade item id => plain label, in sortorder.
+     */
+    public static function get_grade_items(\core\context\course $context): array {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/grade/constants.php');
+
+        if (!self::can_read_grades($context)) {
+            return [];
+        }
+        $records = $DB->get_records_sql(
+            "SELECT gi.id, gi.itemtype, gi.itemname, gc.fullname AS categoryname
+               FROM {grade_items} gi
+          LEFT JOIN {grade_categories} gc ON gi.itemtype = :categorytype AND gc.id = gi.iteminstance
+              WHERE gi.courseid = :courseid
+                    AND gi.gradetype IN (:typevalue, :typescale)
+                    AND gi.outcomeid IS NULL
+           ORDER BY gi.sortorder, gi.id",
+            [
+                'categorytype' => 'category',
+                'courseid' => (int) $context->instanceid,
+                'typevalue' => GRADE_TYPE_VALUE,
+                'typescale' => GRADE_TYPE_SCALE,
+            ]
+        );
+        $items = [];
+        foreach ($records as $record) {
+            $items[(int) $record->id] = self::grade_item_label($record, $context);
+        }
+        return $items;
+    }
+
+    /**
+     * Core's name of one grade item, in the plain spelling.
+     *
+     * Mirrors grade_item::get_name(true): the item's own name when it has one,
+     * "Course total" for the course item, and "<category> total" for a
+     * category item, without loading a grade_item per row.
+     *
+     * @param \stdClass $record The item row (itemtype, itemname, categoryname).
+     * @param \core\context\course $context The course context.
+     * @return string The label.
+     */
+    private static function grade_item_label(\stdClass $record, \core\context\course $context): string {
+        if ((string) $record->itemname !== '') {
+            return self::plain((string) $record->itemname, $context);
+        }
+        if ($record->itemtype === 'course') {
+            return get_string('coursetotal', 'grades');
+        }
+        if ($record->itemtype === 'category') {
+            return get_string('categorytotalfull', 'grades', (object) [
+                'category' => self::plain((string) $record->categoryname, $context),
+            ]);
+        }
+        return get_string('gradenoun');
+    }
+
+    /**
+     * What displaying a grade source's values needs: decimals and scale items.
+     *
+     * Recorded in the run's rule snapshot ({@see runlog::create()}), so a log
+     * read later shows the grades as they were shown at apply time, whatever
+     * happened to the item since.
+     *
+     * @param string $key The source encoding.
+     * @param \core\context\course $context The course context.
+     * @return array|null Keys 'decimals' (int) and 'scale' (list of plain item
+     *   names, [] for a value item); null when the key is no grade source the
+     *   acting user may read.
+     */
+    public static function get_grade_display(string $key, \core\context\course $context): ?array {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        $itemid = ruleset::source_gradeitemid($key);
+        if (!$itemid || !array_key_exists($itemid, self::get_grade_items($context))) {
+            return null;
+        }
+        $item = \grade_item::fetch(['id' => $itemid, 'courseid' => (int) $context->instanceid]);
+        if (!$item) {
+            return null;
+        }
+        $scale = [];
+        if ((int) $item->gradetype === GRADE_TYPE_SCALE && $item->scaleid) {
+            $items = (string) $DB->get_field('scale', 'scale', ['id' => (int) $item->scaleid]);
+            foreach (explode(',', $items) as $name) {
+                $scale[] = self::plain(trim($name), $context);
+            }
+        }
+        return ['decimals' => (int) $item->get_decimals(), 'scale' => $scale];
+    }
+
+    /**
+     * One stored grade as a reader should see it.
+     *
+     * A scale grade shows the scale item at its rounded position (1-based, the
+     * way core stores a scale grade), falling back to the number outside the
+     * scale; any other grade is the number in the item's decimals.
+     *
+     * @param string $value The stored grade (a canonical decimal string).
+     * @param array $display The item's display facts from get_grade_display().
+     * @return string The display text.
+     */
+    public static function format_grade(string $value, array $display): string {
+        $number = (float) $value;
+        $scale = $display['scale'] ?? [];
+        $position = (int) round($number);
+        if ($scale && $position >= 1 && $position <= count($scale)) {
+            return (string) $scale[$position - 1];
+        }
+        return format_float($number, (int) ($display['decimals'] ?? 2));
     }
 }

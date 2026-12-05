@@ -27,21 +27,22 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Adicionar regra';
 $string['affinitynone'] = 'Não agrupar (padrão)';
 $string['affinitysection'] = 'Afinidade';
-$string['affinitysection_help'] = 'Regras que decidem quem divide um grupo, cada uma lendo um campo de perfil, uma coorte ou um grupo do curso. Cada regra segue uma de três estratégias:
+$string['affinitysection_help'] = 'Regras que decidem quem divide um grupo, cada uma lendo um campo de perfil, uma coorte, um grupo do curso ou um item de nota do curso. Cada regra segue uma de três estratégias:
 
 * **Manter juntos**: participantes com o mesmo valor vão para o mesmo grupo, divididos só quando as vagas acabam.
 * **Manter separados**: participantes com o mesmo valor vão para grupos diferentes enquanto houver grupos suficientes; além disso o valor se repete e a pré-visualização avisa.
-* **Equilibrar entre os grupos**: cada valor é distribuído pelos grupos na mesma proporção, de modo que todo grupo recebe mais ou menos o mesmo número de participantes com ele.
+* **Equilibrar entre os grupos**: cada valor é distribuído pelos grupos na mesma proporção, de modo que todo grupo recebe mais ou menos o mesmo número de participantes com ele. Com um item de nota, mantém a média de cada grupo próxima da média geral do curso.
 
 Quando usar cada uma:
 
 * Equipes que precisam dividir um local, um turno ou um idioma: **Manter juntos**.
 * Um mentor ou um gestor por grupo: **Manter separados**.
 * Uma mistura de cidades ou departamentos em todo grupo, ou alguns participantes que precisam de apoio de acessibilidade em cada um: **Equilibrar entre os grupos**.
+* Grupos de níveis misturados, pela nota de uma prova ou pelo total do curso: **Equilibrar entre os grupos** com esse item de nota.
 
 **Exemplo**: 30 participantes de Fortaleza e 8 grupos, quatro deles já com 4 membros. **Manter separados** coloca um em cada grupo e depois manda o restante para os grupos mais vazios, que terminam com 6 cada contra 1 ou 2 nos outros; **Equilibrar entre os grupos** coloca 4 em seis grupos e 3 nos outros dois.
 
-A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo.';
+A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo. Um item de nota oferece só **Equilibrar entre os grupos**, aparece só para quem pode ver todas as notas do curso, inclusive as ocultas, e coloca por último os participantes sem nota.';
 $string['allocationsection'] = 'Alocação';
 $string['appliedsummary'] = 'Distribuição aplicada: {$a->added} participações em {$a->groups} grupos.';
 $string['applyaborted'] = 'A distribuição em segundo plano parou antes de terminar: inscrições ou grupos mudaram depois da pré-visualização. Participações gravadas: {$a}. Pré-visualize e aplique a distribuição novamente.';
@@ -94,18 +95,23 @@ $string['auditwhy'] = 'Por que aqui?';
 $string['auditwhyapart'] = 'Regra {$a->index} · Manter separados · {$a->label}: separado(a) de {$a->others}.';
 $string['auditwhyapartsame'] = 'Regra {$a->index} · Manter separados · {$a->label}: divide o grupo com {$a->others}.';
 $string['auditwhybalance'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: valor "{$a->value}" — {$a->count} neste grupo, ideal {$a->ideal}.';
+$string['auditwhybalancegrade'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: nota {$a->value} — média do grupo {$a->average}, média geral {$a->overall}.';
 $string['auditwhymasked'] = 'Regra {$a->index} · {$a->label}: valor oculto para você.';
 $string['auditwhynone'] = 'Nenhuma regra restringiu este participante.';
 $string['auditwhytogether'] = 'Regra {$a->index} · Manter juntos · {$a->label}: valor "{$a->value}" — alocado(a) com mais {$a->count} do mesmo valor.';
 $string['auditwritten'] = 'Gravadas';
 $string['backadjust'] = 'Voltar e ajustar';
 $string['backtogroups'] = 'Voltar aos grupos';
+$string['balanceaverage'] = 'Média';
+$string['balancecounted'] = 'Com nota';
 $string['balanceideal'] = 'ideal {$a}';
 $string['balancemoregroups'] = '… e mais {$a} grupos';
 $string['balancenovalue'] = 'Sem valor';
 $string['balanceoffcell'] = '(a 2 ou mais do ideal)';
 $string['balanceother'] = 'Outros';
 $string['balanceoverall'] = 'Total';
+$string['balancerange'] = 'Menor–maior';
+$string['balanceverdictaverages'] = 'Médias dos grupos a até {$a} da média geral';
 $string['balanceverdictoff'] = 'Grupos a 2 ou mais do ideal: {$a}';
 $string['balanceverdictwithin'] = 'Todos os grupos a até {$a} do ideal';
 $string['bulkeditfootnote'] = 'Somente os campos personalizados são gravados aqui. Nome, descrição e demais configurações abrem em "Editar".';
@@ -133,6 +139,9 @@ $string['fieldcategory'] = 'Distribuição';
 $string['fieldlocation'] = 'Local';
 $string['fieldseats'] = 'Vagas';
 $string['filternoseats'] = 'Apenas grupos sem "{$a}"';
+$string['gradecountedof'] = '{$a->counted} de {$a->total}';
+$string['graderange'] = '{$a->low}–{$a->high}';
+$string['gradesourcelabel'] = 'Nota: {$a}';
 $string['groupdist:distribute'] = 'Distribuir participantes nos grupos do curso';
 $string['groupdist:viewauditlog'] = 'Ver o log de auditoria de distribuições';
 $string['groupnewmembers'] = '{$a} novos membros';
@@ -184,7 +193,7 @@ $string['privacy:metadata:local_groupdist_run:userid'] = 'O usuário que aplicou
 $string['privacy:metadata:local_groupdist_run_user'] = 'Fotografia por participante de uma execução: os valores das regras no momento da aplicação, o grupo planejado e o desfecho da escrita.';
 $string['privacy:metadata:local_groupdist_run_user:groupid'] = 'O grupo em que o participante foi planejado.';
 $string['privacy:metadata:local_groupdist_run_user:userid'] = 'O participante (0 após pseudonimização).';
-$string['privacy:metadata:local_groupdist_run_user:valuesjson'] = 'O valor do participante em cada regra no momento da aplicação (valores de campos de perfil, pertencimento a coortes e a grupos; apagado na pseudonimização).';
+$string['privacy:metadata:local_groupdist_run_user:valuesjson'] = 'O valor do participante em cada regra no momento da aplicação (valores de campos de perfil, pertencimento a coortes e a grupos e a nota final de uma regra por item de nota; apagado na pseudonimização).';
 $string['privacy:metadata:local_groupdist_run_user:writestatus'] = 'Se a participação foi gravada, falhou, era desnecessária ou não encontrou vaga.';
 $string['privacy:metadata:preference:bulkeditcols'] = 'Colunas que o usuário recolheu na tabela de edição de grupos em lote.';
 $string['recapcohort'] = 'Coorte: {$a}';
@@ -194,6 +203,7 @@ $string['recaprule'] = '{$a->index} · {$a->mode}: {$a->label}';
 $string['reshuffle'] = 'Sortear de novo';
 $string['rulechoosecohort'] = 'Escolha a coorte…';
 $string['rulechoosefield'] = 'Escolha o campo…';
+$string['rulechoosegrade'] = 'Escolha o item de nota…';
 $string['rulechoosegroup'] = 'Escolha o grupo…';
 $string['ruleclearsource'] = 'Limpar a origem escolhida para a regra {$a}';
 $string['rulecohortlabel'] = 'Coorte da regra {$a}';
@@ -201,6 +211,8 @@ $string['rulecohortsearchlabel'] = 'Pesquisa de coorte da regra {$a}';
 $string['ruleconnector'] = 'e também';
 $string['ruledelete'] = 'Remover regra {$a}';
 $string['rulefieldlabel'] = 'Campo da regra {$a}';
+$string['rulegradelabel'] = 'Item de nota da regra {$a}';
+$string['rulegradeonlybalance'] = 'Um item de nota só pode ser equilibrado entre os grupos.';
 $string['rulegroupdestinationblocked'] = '{$a} — é destino desta distribuição (indisponível)';
 $string['rulegrouplabel'] = 'Grupo da regra {$a}';
 $string['rulegroupsearchlabel'] = 'Busca de grupo da regra {$a}';
@@ -209,17 +221,20 @@ $string['rulemovedown'] = 'Descer prioridade da regra {$a}';
 $string['rulemoveup'] = 'Subir prioridade da regra {$a}';
 $string['rulereportheading'] = 'Relatório por regra';
 $string['rulereportmore'] = '… e mais {$a} valores';
+$string['rulereportnograde'] = '{$a} participantes sem nota';
 $string['rulereportnovalue'] = '{$a} participantes sem valor';
 $string['rulereportsplit'] = 'dividido entre {$a} grupos';
 $string['rulereportviolations'] = '{$a} repetições dentro de grupo';
 $string['rulesearchnogroups'] = 'Nenhum grupo encontrado';
 $string['rulesearchnoresults'] = 'Nenhuma coorte encontrada';
 $string['rulesprioritynote'] = 'Todas as regras se aplicam ao mesmo tempo (E). A ordem define a prioridade: quando regras entram em conflito, ou quando um agrupamento precisa ser dividido por falta de vagas, a regra mais acima prevalece e a violação é contada na regra mais abaixo — sempre com aviso na pré-visualização.';
+$string['rulestatusaverage'] = 'média {$a->average} · geral {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repetições';
 $string['rulestatusvalues'] = '{$a} valores';
 $string['ruletypecohort'] = 'Coorte';
 $string['ruletypefield'] = 'Campo de perfil';
+$string['ruletypegrade'] = 'Item de nota';
 $string['ruletypegroup'] = 'Grupo';
 $string['ruletypelabel'] = 'Tipo da regra {$a}';
 $string['samplesheading'] = 'Amostra da distribuição — até 5 participantes por grupo';
@@ -248,6 +263,7 @@ $string['useseats_help'] = 'Cada grupo recebe no máximo o número de participan
 $string['warningapart'] = '"{$a->value}" ({$a->field}) tem mais participantes do que grupos disponíveis; {$a->count} alocações repetem o valor dentro de um grupo.';
 $string['warningcommslow'] = 'O subsistema de comunicação está ativo: cada participação dispara uma sincronização de sala, então a aplicação pode demorar bem mais.';
 $string['warningcontradiction'] = 'Regras de manter juntos e manter separados atingiram os mesmos participantes; a regra mais prioritária, sobre "{$a->field}", prevaleceu em {$a->count} caso(s).';
+$string['warningnograde'] = '{$a->count} participantes não têm nota em "{$a->field}"; foram alocados por último e não entram nas médias.';
 $string['warningnoseats'] = '{$a->count} grupos selecionados não declaram valor em "{$a->field}" e são tratados como sem limite.';
 $string['warningnovalue'] = '{$a->count} participantes não têm valor em "{$a->field}" e foram alocados sem a regra de afinidade.';
 $string['warningsplit'] = 'Participantes com "{$a->value}" não couberam em um único grupo e foram divididos entre {$a->count} grupos.';

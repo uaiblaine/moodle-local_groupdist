@@ -117,7 +117,7 @@ drift case (6, 6, 6, 6, 2, 2, 1, 1 against balance's even spread). And the
 prototype's "placed where the value was least represented", which a
 higher-priority rule or a full group can make untrue.
 
-Five points were settled while building C. The capability is
+Six points were settled while building C. The capability is
 `moodle/grade:viewall` **and** `moodle/grade:viewhidden`, stricter than the
 prototype's `viewall` alone: the rule reads every participant's final grade,
 hidden items and hidden grades included, so a reader without `viewhidden`
@@ -136,7 +136,19 @@ allocator as integers (the grade times 100,000, the column's five decimals),
 so no float comparison decides a placement, and the fingerprint covers the
 same five-decimal string. And under a keep-together rule the participants
 outside any cluster are ordered by the first grade rule too, so the greedy's
-"highest value first" still holds for them.
+"highest value first" still holds for them. Last, the greedy balances sums,
+which is balancing averages only while the graded counts are equal: measured
+on a real site, twelve participants (one without a grade) over three groups
+ended 4, 4 and 3 graded members with averages 67.00, 65.75 and 75.00. A swap
+pass per grade rule now follows the placement: it exchanges two participants
+placed one by one who hold the same value on every other rule (so no other
+rule's counts, no group size and no capacity change; a graded member may go
+for an ungraded one only from the group with one graded member more), and
+takes an exchange only when it strictly lowers the weighted spread of the
+averages, the sum of n × (average − overall)², judged in integers. It ends at
+a fixed point or after ten sweeps over the pairs of groups or as many
+exchanges as movable participants; the measured case ends at 68.25, 68.75 and
+69.33 against 68.73.
 
 - **A. A third rule mode, "Balance across groups".** Keep apart means "never
   two holders of a value in one group", which only holds while a value has at
@@ -158,7 +170,9 @@ outside any cluster are ordered by the first grade rule too, so the greedy's
   course total included; number and scale grades; needs
   `moodle/grade:viewall`), offered with the Balance mode only. Equal group
   averages through a deterministic greedy: highest value first, to the group
-  with the fewest members, ties to the lowest running sum. Participants
+  with the fewest members, ties to the lowest running sum, then a swap pass
+  that exchanges participants differing only in that grade while it brings
+  the averages closer (see the points settled while building). Participants
   without a grade are placed last and left out of the averages. The grade
   becomes an allocator input, so `compute_fingerprint()` must cover it, and it
   is stored in the audit snapshot: the README's *Data stored*, the privacy

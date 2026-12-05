@@ -149,7 +149,13 @@ the group has members.
    stay close to the overall average; it is offered only to a reader holding
    both `moodle/grade:viewall` and `moodle/grade:viewhidden` (and, in a course
    set to separate groups, `moodle/site:accessallgroups`), and takes no other
-   mode. Participants without a grade are placed last.
+   mode. Participants without a grade are placed last. Grades are placed
+   highest first, each to the group with the fewest graded members and then
+   the lowest sum; participants who differ only in that grade are then
+   exchanged between groups while that brings the averages closer, so groups
+   ending with different numbers of graded members still get close averages.
+   An exchange never changes a group's size or another rule's outcome, and
+   never moves a keep-together pair or a participant kept in their group.
 3. Press **Preview distribution**: totals, warnings (capacity overflows,
    users without a value in the affinity field, infeasible keep-apart
    constraints) and a sample of members per group, paged five groups at a

@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use local_groupdist\local\access;
 use local_groupdist\local\allocator;
 use local_groupdist\local\distribution;
 use local_groupdist\local\options;
@@ -157,18 +158,10 @@ class get_preview extends external_api {
         require_capability('local/groupdist:distribute', $context);
 
         $options = options::from_array($params);
-        foreach ($options->affinityrules->get_rules() as $rule) {
-            if (!profilefields::is_allowed($rule['source'], $context)) {
-                throw new \invalid_parameter_exception('affinityrules');
-            }
-        }
-        if ($options->cohortid) {
-            // Visibility check: a raw cohort id must not become a membership
-            // oracle for cohorts the user cannot see.
-            require_once($CFG->dirroot . '/cohort/lib.php');
-            if (!cohort_get_cohort($options->cohortid, $context)) {
-                throw new \invalid_parameter_exception('cohortid');
-            }
+        // The rules, the role and the cohort, by the rule apply.php and the task ask too.
+        $refused = access::refused_option($options, $context);
+        if ($refused !== null) {
+            throw new \invalid_parameter_exception($refused);
         }
         $coursegroups = distribution::get_destination_groups($context);
         $options->groupids = array_values(array_intersect(

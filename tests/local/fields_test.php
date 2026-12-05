@@ -68,6 +68,60 @@ final class fields_test extends \advanced_testcase {
     }
 
     /**
+     * The provisioned names are stored once for the whole site, so they are
+     * written in the site's default language, whatever language the request
+     * that provisions them is in; the request's own language is restored.
+     *
+     * The control makes the site language the session's: the names then come
+     * out in it, so the first half is not simply always English.
+     *
+     * @return void
+     */
+    public function test_fields_are_named_in_the_site_language(): void {
+        global $CFG, $SESSION;
+        $this->resetAfterTest();
+
+        $langfolder = $CFG->dataroot . '/lang/xx';
+        check_dir_exists($langfolder);
+        file_put_contents($langfolder . '/langconfig.php', "<?php\n\$string['thislanguage'] = 'XX';\n");
+        file_put_contents($langfolder . '/local_groupdist.php', "<?php\n"
+            . "\$string['fieldcategory'] = 'Category XX';\n"
+            . "\$string['fieldlocation'] = 'Location XX';\n"
+            . "\$string['fieldseats'] = 'Seats XX';\n");
+        get_string_manager()->reset_caches(true);
+        $SESSION->lang = 'xx';
+        $this->assertSame('xx', current_language());
+        $this->assertSame('Seats XX', get_string('fieldseats', 'local_groupdist'));
+        $this->assertSame('en', $CFG->lang);
+
+        $names = function (): array {
+            fields::reset_field_cache();
+            fields::ensure_fields_exist();
+            fields::reset_field_cache();
+            $categoryid = (int) get_config('local_groupdist', 'cfcategoryid');
+            $category = \core_customfield\category_controller::create($categoryid);
+            return [
+                fields::get_seats_field()->get('name'),
+                fields::get_location_field()->get('name'),
+                $category->get('name'),
+            ];
+        };
+
+        $english = get_string_manager()->get_string('fieldseats', 'local_groupdist', null, 'en');
+        $this->assertSame([
+            $english,
+            get_string_manager()->get_string('fieldlocation', 'local_groupdist', null, 'en'),
+            get_string_manager()->get_string('fieldcategory', 'local_groupdist', null, 'en'),
+        ], $names());
+        $this->assertSame('xx', current_language(), 'The request language was not restored.');
+
+        // Control: with the site language the session's, the same provisioning names them in it.
+        fields::delete_provisioned_fields();
+        $CFG->lang = 'xx';
+        $this->assertSame(['Seats XX', 'Location XX', 'Category XX'], $names());
+    }
+
+    /**
      * A shortname another group field already uses is left alone: provisioning
      * creates no second field under it, which would collide in the group form's
      * element names, and still creates the field whose shortname is free.

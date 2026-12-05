@@ -197,9 +197,15 @@ class fields {
      * distribute.php and bulkedit.php, so an admin deleting the category simply
      * re-provisions on next use.
      *
+     * The names are stored once for the whole site, whoever's request creates
+     * them, so they are written in the site's default language, never in the
+     * language of the teacher who happened to open the page.
+     *
      * @return void
      */
     public static function ensure_fields_exist(): void {
+        global $CFG;
+
         if (during_initial_install()) {
             return;
         }
@@ -217,6 +223,7 @@ class fields {
             // Another request is provisioning right now; nothing to do here.
             return;
         }
+        $previouslang = force_current_language($CFG->lang);
         try {
             // Re-read fresh: the lock winner may have created the fields already.
             self::reset_field_cache();
@@ -238,6 +245,7 @@ class fields {
                 ]);
             }
         } finally {
+            force_current_language($previouslang);
             self::reset_field_cache();
             $lock->release();
         }

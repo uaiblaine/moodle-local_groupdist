@@ -787,10 +787,13 @@ final class allocator_test extends \basic_testcase {
 
     /**
      * A grade rule equalises group averages: highest grade first, to the group
-     * with the fewest graded members, ties to the lowest running sum.
+     * with the fewest graded members, ties to the lowest running sum, then the
+     * swap pass.
      *
-     * The design record's trace: nine grades into three groups end with sums
-     * 217, 220 and 224, whatever order the candidates arrive in.
+     * The design record's trace: nine grades into three groups end the greedy
+     * with sums 217, 220 and 224 (averages 72.3, 73.3 and 74.7). The pass then
+     * exchanges the 77 of the third group for the 74 of the second, ending at
+     * 217, 223 and 221, whatever order the candidates arrive in.
      *
      * @return void
      */
@@ -802,9 +805,9 @@ final class allocator_test extends \basic_testcase {
         ]));
 
         $this->assertSame([1, 6, 9], $result->assignments[1]);
-        $this->assertSame([2, 5, 8], $result->assignments[2]);
-        $this->assertSame([3, 4, 7], $result->assignments[3]);
-        $this->assertSame([1 => 217, 2 => 220, 3 => 224], $this->sums_of($result, $raw));
+        $this->assertSame([2, 4, 8], $result->assignments[2]);
+        $this->assertSame([3, 5, 7], $result->assignments[3]);
+        $this->assertSame([1 => 217, 2 => 223, 3 => 221], $this->sums_of($result, $raw));
         // A grade rule records no violation and no categorical count.
         $this->assertSame([], $result->warnings);
     }
@@ -815,7 +818,9 @@ final class allocator_test extends \basic_testcase {
      *
      * Graded first: 90 to group 1, 80 and 70 to group 2 (fewer graded members,
      * then the lower sum). The two without a grade then fill group 1, the
-     * smaller one, even though they came first in the candidate order.
+     * smaller one, even though they came first in the candidate order. The
+     * swap pass then trades the 90 for the 80: averages 90 and 75 become 80
+     * and 80, and the group sizes stay 3 and 2.
      *
      * @return void
      */
@@ -826,8 +831,8 @@ final class allocator_test extends \basic_testcase {
             'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
         ]));
 
-        $this->assertSame([1, 4, 5], $result->assignments[1]);
-        $this->assertSame([2, 3], $result->assignments[2]);
+        $this->assertSame([2, 4, 5], $result->assignments[1]);
+        $this->assertSame([1, 3], $result->assignments[2]);
         $this->assertSame(
             [['type' => allocator::WARNING_NOVALUE, 'rule' => 0, 'count' => 2]],
             $result->warnings
@@ -836,6 +841,10 @@ final class allocator_test extends \basic_testcase {
 
     /**
      * Capacity stays the only hard constraint under a grade rule.
+     *
+     * The greedy fills the one seat of group 1 with the 90; the swap pass
+     * trades it for the 80 (averages 80 and 80), one for one, so the seat
+     * count holds.
      *
      * @return void
      */
@@ -846,8 +855,8 @@ final class allocator_test extends \basic_testcase {
             'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
         ]));
 
-        $this->assertSame([1], $result->assignments[1]);
-        $this->assertSame([2, 3], $result->assignments[2]);
+        $this->assertSame([2], $result->assignments[1]);
+        $this->assertSame([1, 3], $result->assignments[2]);
         $this->assertSame([], $result->unassigned);
     }
 
@@ -938,7 +947,9 @@ final class allocator_test extends \basic_testcase {
      * One city, three groups: the bucket is ordered 90, 80, 80, 70 (the two 80s
      * in candidate order), so the 90 opens group 1, the 80s groups 2 and 3, and
      * the 70 joins group 2 (the lowest sum, tied with group 3 and first in
-     * group order). Candidate order alone would have opened group 1 with the 70.
+     * group order); the swap pass then trades the 90 for the first 80, which
+     * leaves every average at 80. Candidate order alone would have opened
+     * group 1 with the 70 and ended with the 70 and the 90 in group 1.
      *
      * @return void
      */
@@ -953,8 +964,8 @@ final class allocator_test extends \basic_testcase {
             ],
         ]));
 
-        $this->assertSame([3], $result->assignments[1]);
-        $this->assertSame([2, 1], $result->assignments[2]);
+        $this->assertSame([2], $result->assignments[1]);
+        $this->assertSame([3, 1], $result->assignments[2]);
         $this->assertSame([4], $result->assignments[3]);
     }
 
@@ -982,5 +993,214 @@ final class allocator_test extends \basic_testcase {
         $this->assertSame($first->unassigned, $second->unassigned);
         $this->assertSame(36, $first->count_memberships());
         $this->assertCount(4, $first->unassigned);
+    }
+
+    /**
+     * Each group's average of the given grades (its kept members' grades
+     * included) and the overall average, over the graded members only.
+     *
+     * @param allocation $result The allocation.
+     * @param array $grades Userid => number (null for none).
+     * @param array $kept Group id => grades of members kept in it.
+     * @return array [group id => average or null, overall average].
+     */
+    private function averages_of(allocation $result, array $grades, array $kept = []): array {
+        $averages = [];
+        $total = 0;
+        $count = 0;
+        foreach ($result->assignments as $groupid => $userids) {
+            $values = $kept[$groupid] ?? [];
+            foreach ($userids as $userid) {
+                if (($grades[$userid] ?? null) !== null) {
+                    $values[] = $grades[$userid];
+                }
+            }
+            $averages[$groupid] = $values ? array_sum($values) / count($values) : null;
+            $total += array_sum($values);
+            $count += count($values);
+        }
+        return [$averages, $total / $count];
+    }
+
+    /**
+     * The swap pass repairs averages the greedy leaves apart when the groups
+     * end with different graded counts.
+     *
+     * Measured on a real site: twelve candidates, one without a grade, into
+     * three empty groups. The greedy ends with sums 268, 263 and 225 over 4, 4
+     * and 3 graded members (averages 67.00, 65.75 and 75.00 against an overall
+     * 68.73, 6.27 away at worst): the two lowest grades could reach only two of
+     * the groups. The pass ends with 68.25, 68.75 and 69.33, every group within
+     * 0.61 of the overall average, and the groups below are its result.
+     * Removing the pass fails both the bound and the groups.
+     *
+     * @return void
+     */
+    public function test_swap_pass_brings_the_measured_averages_together(): void {
+        $raw = [1 => 95, 2 => 88, 3 => 82, 4 => 77, 5 => 74, 6 => 70, 7 => 66, 8 => 61, 9 => 55, 10 => 48, 11 => 40, 12 => null];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null), $this->make_group(3, null)];
+        $options = $this->make_options([
+            'affinityrules' => [['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE]],
+        ]);
+        $result = allocator::allocate(array_keys($raw), [$this->grades($raw)], $groups, $options);
+
+        $this->assertSame([2, 3, 9, 10], $result->assignments[1]);
+        $this->assertSame([1, 5, 7, 11], $result->assignments[2]);
+        $this->assertSame([8, 4, 6, 12], $result->assignments[3]);
+        [$averages, $overall] = $this->averages_of($result, $raw);
+        foreach ($averages as $groupid => $average) {
+            $this->assertLessThanOrEqual(1.0, abs($average - $overall), "group $groupid");
+        }
+
+        // The same inputs give the same plan, and so does any candidate order:
+        // the grades are distinct and only one participant has none.
+        $this->assertSame(
+            $result->assignments,
+            allocator::allocate(array_keys($raw), [$this->grades($raw)], $groups, $options)->assignments
+        );
+        foreach ([array_reverse(array_keys($raw)), [7, 12, 3, 10, 1, 8, 5, 11, 2, 9, 4, 6]] as $order) {
+            $this->assertSame(
+                $result->assignments,
+                allocator::allocate($order, [$this->grades($raw)], $groups, $options)->assignments
+            );
+        }
+    }
+
+    /**
+     * The swap pass exchanges only participants who hold the same value on
+     * every other rule, so no other rule's counts change.
+     *
+     * The measured grades again, with a balance rule below the grade rule.
+     * With a department of their own each, nobody may be exchanged and the
+     * greedy's groups stand (averages 67.00, 65.75 and 75.00). With three
+     * cities only two participants of one city may be exchanged: the pass
+     * trades the 82 for the 70 (both from city C), and every group keeps its
+     * city counts.
+     *
+     * @return void
+     */
+    public function test_swap_pass_never_exchanges_participants_who_differ_on_another_rule(): void {
+        $raw = [1 => 95, 2 => 88, 3 => 82, 4 => 77, 5 => 74, 6 => 70, 7 => 66, 8 => 61, 9 => 55, 10 => 48, 11 => 40, 12 => null];
+        $groups = [$this->make_group(1, null), $this->make_group(2, null), $this->make_group(3, null)];
+        $department = [];
+        $city = [];
+        foreach (array_keys($raw) as $userid) {
+            $department[$userid] = 'D' . $userid;
+            $city[$userid] = ['A', 'B', 'C'][($userid - 1) % 3];
+        }
+
+        $result = allocator::allocate(array_keys($raw), [$this->grades($raw), $department], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+        $this->assertSame([1, 6, 9, 10], $result->assignments[1]);
+        $this->assertSame([2, 5, 8, 11], $result->assignments[2]);
+        $this->assertSame([3, 4, 7, 12], $result->assignments[3]);
+
+        $result = allocator::allocate(array_keys($raw), [$this->grades($raw), $city], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+        // The greedy's groups are [1, 6, 9, 10], [2, 5, 8, 11, 12] and [3, 4, 7].
+        $this->assertSame([1, 3, 9, 10], $result->assignments[1]);
+        $this->assertSame([2, 5, 8, 11, 12], $result->assignments[2]);
+        $this->assertSame([6, 4, 7], $result->assignments[3]);
+        $counts = [];
+        foreach ($result->assignments as $groupid => $userids) {
+            $counts[$groupid] = array_count_values(array_map(function (int $userid) use ($city): string {
+                return $city[$userid];
+            }, $userids));
+            ksort($counts[$groupid]);
+        }
+        $this->assertSame([1 => ['A' => 2, 'C' => 2], 2 => ['B' => 4, 'C' => 1], 3 => ['A' => 2, 'C' => 1]], $counts);
+        $this->assertSame([], $this->warnings_of($result, allocator::WARNING_APART));
+    }
+
+    /**
+     * The swap pass never moves a member kept in its group nor a member of a
+     * together cluster.
+     *
+     * Group 1 keeps a 95. The pair 90 and 40 shares a department and lands
+     * whole in group 2, as the greedy places it; the greedy's averages are
+     * 72.33, 60.25 and 74.33 (the kept 95 included). The pass reaches 67.67,
+     * 69.00 and 67.33 by exchanging participants placed one by one only.
+     *
+     * @return void
+     */
+    public function test_swap_pass_moves_neither_kept_nor_clustered_members(): void {
+        $raw = [100 => 95, 1 => 90, 2 => 40, 3 => 85, 4 => 80, 5 => 72, 6 => 66, 7 => 58, 8 => 50, 9 => 45];
+        $department = [1 => 'X', 2 => 'X'];
+        $groups = [$this->make_group(1, null, 1, [100]), $this->make_group(2, null), $this->make_group(3, null)];
+        $result = allocator::allocate(array_keys($raw), [$department, $this->grades($raw)], $groups, $this->make_options([
+            'affinityrules' => [
+                ['source' => 'department', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]));
+
+        // The greedy's groups are [5, 8], [1, 2, 6, 9] and [3, 4, 7].
+        $this->assertSame([7, 8], $result->assignments[1]);
+        $this->assertSame([1, 2, 6, 4], $result->assignments[2]);
+        $this->assertSame([3, 5, 9], $result->assignments[3]);
+        $this->assertNotContains(100, array_merge(...array_values($result->assignments)));
+        [$averages] = $this->averages_of($result, $raw, [1 => [95]]);
+        $this->assertEqualsWithDelta([1 => 203 / 3, 2 => 69.0, 3 => 202 / 3], $averages, 0.001);
+    }
+
+    /**
+     * The swap pass stays fast on a large course and keeps every other fact.
+     *
+     * 3,000 candidates (every twentieth without a grade, the others spread over
+     * 0 to 100 by a fixed formula, five cities) into 40 groups of 80 seats.
+     * Measured at about 0.2 s on the development machines; the bound is
+     * generous so a loaded CI host does not fail it. Every group gets 75
+     * participants and 15 of each city, as the greedy gives them, and every
+     * average ends within 1 of the overall one (2.64 at worst without the pass).
+     *
+     * @return void
+     */
+    public function test_swap_pass_scales_to_thousands_of_participants(): void {
+        $raw = [];
+        $city = [];
+        foreach (range(1, 3000) as $userid) {
+            $raw[$userid] = ($userid % 20 === 0) ? null : (($userid * 7919) % 10001) / 100;
+            $city[$userid] = 'C' . (($userid * 31) % 5);
+        }
+        $groups = array_map(function (int $id): array {
+            return $this->make_group($id, 80);
+        }, range(1, 40));
+        $options = $this->make_options([
+            'affinityrules' => [
+                ['source' => 'city', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]);
+
+        $start = microtime(true);
+        $result = allocator::allocate(array_keys($raw), [$city, $this->grades($raw)], $groups, $options);
+        $this->assertLessThan(3.0, microtime(true) - $start);
+
+        $this->assertSame([], $result->unassigned);
+        $cities = ['C0' => 15, 'C1' => 15, 'C2' => 15, 'C3' => 15, 'C4' => 15];
+        foreach ($result->assignments as $groupid => $userids) {
+            $this->assertCount(75, $userids, "group $groupid");
+            $counts = array_count_values(array_map(function (int $userid) use ($city): string {
+                return $city[$userid];
+            }, $userids));
+            ksort($counts);
+            $this->assertSame($cities, $counts, "group $groupid");
+        }
+        [$averages, $overall] = $this->averages_of($result, $raw);
+        foreach ($averages as $groupid => $average) {
+            $this->assertLessThanOrEqual(1.0, abs($average - $overall), "group $groupid");
+        }
+        $this->assertSame(
+            $result->assignments,
+            allocator::allocate(array_keys($raw), [$city, $this->grades($raw)], $groups, $options)->assignments
+        );
     }
 }

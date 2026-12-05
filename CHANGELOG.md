@@ -109,9 +109,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The group settings modal's title, its "group name already exists" error and its "invalid file
   type" error escape the group name and the uploaded file name, and the bulk edit table keeps only
   column keys it knows from the stored hidden-columns preference (2026100511).
-
-### Security
-
 - In a course in separate groups the distribution log is read only by holders of
   `moodle/site:accessallgroups`, and only by someone who enters the course as staff (a
   teacher whose enrolment is suspended or ended is refused, even where guest access lets them

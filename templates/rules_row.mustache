@@ -19,8 +19,11 @@
 
     One affinity rule row, rendered by the local_groupdist/rules AMD module.
     The type select decides the second control, which is always driven by the
-    same options list: a profile-field select, a cohort select or a course
-    group select. When that kind's picker is in search mode it is instead a
+    same options list: a profile-field select, a cohort select, a course
+    group select or a grade item select. A grade item can only be balanced
+    across groups, so for it the other two modes stay listed but disabled,
+    with the reason beside the menu; the grade type is listed only when the
+    reader may read grades (hasgrades). When that kind's picker is in search mode it is instead a
     search box whose suggestions the AMD module fills from the matching search
     web service, or, once a value is chosen, that value as a chip with a clear
     button. Chip and box are exclusive: a box beside the chip reads as nothing
@@ -36,7 +39,8 @@
       (row accent; keep together is the default accent)
     * notfirst - whether the connector row is shown
     * isfirst / islast - disable the up/down buttons at the edges
-    * isfield / iscohort / isgroup - which source type is selected (exactly one)
+    * isfield / iscohort / isgroup / isgrade - which source type is selected (exactly one)
+    * hasgrades - whether the grade item type is offered
     * searchmode - whether the selected type's picker is a search box
     * chosenlabel - label of the current pick; when set, search mode shows the
       chip and its clear button instead of the search box
@@ -55,6 +59,8 @@
         "isfield": false,
         "iscohort": false,
         "isgroup": true,
+        "isgrade": false,
+        "hasgrades": true,
         "searchmode": false,
         "chosenlabel": "",
         "query": "",
@@ -85,6 +91,9 @@
         <option value="field" {{#isfield}}selected{{/isfield}}>{{#str}} ruletypefield, local_groupdist {{/str}}</option>
         <option value="cohort" {{#iscohort}}selected{{/iscohort}}>{{#str}} ruletypecohort, local_groupdist {{/str}}</option>
         <option value="group" {{#isgroup}}selected{{/isgroup}}>{{#str}} ruletypegroup, local_groupdist {{/str}}</option>
+        {{#hasgrades}}
+        <option value="grade" {{#isgrade}}selected{{/isgrade}}>{{#str}} ruletypegrade, local_groupdist {{/str}}</option>
+        {{/hasgrades}}
     </select>
     {{#isfield}}
     <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
@@ -178,14 +187,30 @@
     </span>
     {{/searchmode}}
     {{/isgroup}}
+    {{#isgrade}}
+    <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
+        {{#str}} rulegradelabel, local_groupdist, {{index}} {{/str}}
+    </label>
+    <select id="local-groupdist-rulesource-{{index}}" class="form-select form-select-sm w-auto flex-grow-1"
+            data-action="source">
+        <option value="">{{#str}} rulechoosegrade, local_groupdist {{/str}}</option>
+        {{#options}}
+        <option value="{{value}}" {{#selected}}selected{{/selected}} {{#disabled}}disabled{{/disabled}}>{{label}}</option>
+        {{/options}}
+    </select>
+    {{/isgrade}}
     <label class="visually-hidden" for="local-groupdist-rulemode-{{index}}">
         {{#str}} rulemodelabel, local_groupdist, {{index}} {{/str}}
     </label>
-    <select id="local-groupdist-rulemode-{{index}}" class="form-select form-select-sm w-auto" data-action="mode">
-        <option value="together" {{#together}}selected{{/together}}>{{#str}} modetogether, local_groupdist {{/str}}</option>
-        <option value="apart" {{#apart}}selected{{/apart}}>{{#str}} modeapart, local_groupdist {{/str}}</option>
+    <select id="local-groupdist-rulemode-{{index}}" class="form-select form-select-sm w-auto" data-action="mode"
+            {{#isgrade}}aria-describedby="local-groupdist-rulemodehint-{{index}}"{{/isgrade}}>
+        <option value="together" {{#together}}selected{{/together}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modetogether, local_groupdist {{/str}}</option>
+        <option value="apart" {{#apart}}selected{{/apart}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modeapart, local_groupdist {{/str}}</option>
         <option value="balance" {{#balance}}selected{{/balance}}>{{#str}} modebalance, local_groupdist {{/str}}</option>
     </select>
+    {{#isgrade}}
+    <span class="small text-muted" id="local-groupdist-rulemodehint-{{index}}">{{#str}} rulegradeonlybalance, local_groupdist {{/str}}</span>
+    {{/isgrade}}
     <span class="d-flex gap-1">
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="moveup" {{#isfirst}}disabled{{/isfirst}}
                 aria-label="{{#str}} rulemoveup, local_groupdist, {{index}} {{/str}}">

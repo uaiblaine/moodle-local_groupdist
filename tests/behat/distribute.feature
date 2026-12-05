@@ -188,6 +188,28 @@ Feature: Distribute participants into selected groups
     And I should see "Every group within 1 of the ideal"
     And I should see "ideal 1.0" in the "[data-region='rulereport']" "css_element"
 
+  Scenario: Balance the groups' average grades by a grade item
+    Given the following "grade items" exist:
+      | itemname | course |
+      | Midterm  | C1     |
+    And the following "grade grades" exist:
+      | gradeitem | user     | grade |
+      | Midterm   | student1 | 90    |
+      | Midterm   | student2 | 80    |
+      | Midterm   | student3 | 70    |
+      | Midterm   | student4 | 60    |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Distribute participants" "button"
+    And I click on "Add rule" "button"
+    And I set the field "Rule 1 type" to "Grade item"
+    And I set the field "Rule 1 grade item" to "Midterm"
+    Then the field "Rule 1 strategy" matches value "Balance across groups"
+    And I press "Preview distribution"
+    And I should see "1 · Balance across groups: Grade: Midterm"
+    And I click on "Balance across groups: Grade: Midterm" "text" in the "[data-region='rulereport']" "css_element"
+    And I should see "Group averages within 0.00 of the overall average"
+
   Scenario: Build a rule sourced from an existing course group and keep it across a round trip
     Given the following "group members" exist:
       | user     | group |

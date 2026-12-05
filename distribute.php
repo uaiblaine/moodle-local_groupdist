@@ -33,7 +33,7 @@ $courseid = required_param('id', PARAM_INT);
 $course = get_course($courseid);
 require_login($course);
 $context = \core\context\course::instance($course->id);
-require_capability('local/groupdist:distribute', $context);
+\local_groupdist\local\access::require_distribute($context);
 /* No page-level require_sesskey() here: the language menu re-requests this URL
    as a plain GET without a sesskey. Nothing on this page writes on the
    caller's behalf beyond the idempotent field provisioning below: form

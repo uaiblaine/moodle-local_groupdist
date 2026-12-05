@@ -28,7 +28,7 @@ $courseid = required_param('id', PARAM_INT);
 $course = get_course($courseid);
 require_login($course);
 $context = \core\context\course::instance($course->id);
-require_capability('local/groupdist:distribute', $context);
+\local_groupdist\local\access::require_distribute($context);
 
 $returnurl = new moodle_url('/group/index.php', ['id' => $course->id]);
 $PAGE->set_url(new moodle_url('/local/groupdist/status.php', ['id' => $course->id]));

@@ -33,7 +33,7 @@ require_once($CFG->dirroot . '/group/lib.php');
 
 $courseid = required_param('id', PARAM_INT);
 $runid = optional_param('run', 0, PARAM_INT);
-$page = optional_param('page', 0, PARAM_INT);
+$page = max(0, optional_param('page', 0, PARAM_INT));
 $memberpage = optional_param('mpage', 0, PARAM_INT);
 $userquery = optional_param('uq', '', PARAM_TEXT);
 $groupquery = optional_param('gq', '', PARAM_TEXT);

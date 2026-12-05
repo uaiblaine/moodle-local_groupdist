@@ -34,7 +34,7 @@ $courseid = required_param('id', PARAM_INT);
 $course = get_course($courseid);
 require_login($course);
 $context = \core\context\course::instance($course->id);
-require_capability('moodle/course:managegroups', $context);
+\local_groupdist\local\access::require_manage_groups($context);
 /* No page-level require_sesskey(): the language menu re-requests this URL as
    a plain GET. All writes happen in the web service / modal, both guarded. */
 

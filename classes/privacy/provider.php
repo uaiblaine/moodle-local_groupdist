@@ -35,6 +35,14 @@ use local_groupdist\local\runlog;
  * compositions stay intact for the remaining participants. The bulk edit
  * column preference is the other personal data the plugin keeps itself.
  *
+ * A run's warnings can name a rule value (the value a keep-apart rule could
+ * not spread, the value of a keep-together cluster that was split). Such a
+ * value is held by at least two participants by construction, so it belongs
+ * to none of them alone. It is declared; it is not exported to the run's
+ * applier, whose data the run row is, since it is the participants' value;
+ * and a deletion request leaves it, because blanking it for one requester
+ * would erase the others' record while their own rows still hold it.
+ *
  * The group memberships a run writes are core rows stamped with component
  * 'local_groupdist', and core_group's own provider handles only the rows with
  * an empty component, so this provider lists and deletes them through the
@@ -63,6 +71,7 @@ class provider implements
             'status' => 'privacy:metadata:local_groupdist_run:status',
             'optionsjson' => 'privacy:metadata:local_groupdist_run:optionsjson',
             'rulesjson' => 'privacy:metadata:local_groupdist_run:rulesjson',
+            'warningsjson' => 'privacy:metadata:local_groupdist_run:warningsjson',
             'timecreated' => 'privacy:metadata:local_groupdist_run:timecreated',
         ], 'privacy:metadata:local_groupdist_run');
 

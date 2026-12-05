@@ -16,6 +16,7 @@
 
 namespace local_groupdist\task;
 
+use local_groupdist\local\access;
 use local_groupdist\local\applier;
 use local_groupdist\local\distribution;
 use local_groupdist\local\options;
@@ -36,6 +37,9 @@ use local_groupdist\local\runlog;
  */
 class apply_distribution extends \core\task\adhoc_task {
     use \core\task\stored_progress_task_trait;
+
+    /** @var int Seconds before core runs the task again when another apply of its course holds the lock. */
+    public const LOCK_RETRY_DELAY = 60;
 
     /**
      * Factory keeping the customdata shape in one place.
@@ -68,37 +72,84 @@ class apply_distribution extends \core\task\adhoc_task {
     /**
      * Recompute the distribution, re-verify the fingerprint, write memberships.
      *
-     * A fingerprint mismatch is permanent (the course changed since the
-     * preview), so it must not throw: a throwing adhoc task is retried and
-     * would fail the same way on every attempt. Instead it aborts the run and
-     * messages the teacher, who previews again.
+     * Nothing the task decides is permanent enough to throw for: a throwing
+     * adhoc task is retried and would fail the same way on every attempt. So
+     * each refusal aborts the run, messages the teacher where there is a course
+     * to point to, and returns:
+     * - the course is gone;
+     * - the teacher may no longer apply these options there
+     *   ({@see access::may_apply()}, the decision apply.php took when it queued
+     *   the task: the capability, every rule's source, the role and the cohort);
+     * - the fingerprint no longer matches (the course changed since the preview).
+     *
+     * Another apply of the course holding the lock is not a refusal: the task
+     * asks core to run it again later ({@see self::LOCK_RETRY_DELAY}), or on 4.5,
+     * which has no soft retry, queues a copy of itself for then.
      *
      * @return void
      */
     public function execute(): void {
+        global $DB;
+
         $this->start_stored_progress();
 
         $data = (array) $this->get_custom_data();
         $options = options::from_array((array) $data['options']);
         $runid = (int) ($data['runid'] ?? 0);
+
+        if (!$DB->record_exists('course', ['id' => $options->courseid])) {
+            runlog::abort($runid);
+            mtrace("local_groupdist: course {$options->courseid} no longer exists; nothing was written.");
+            return;
+        }
         $context = \core\context\course::instance($options->courseid);
 
-        $distribution = distribution::build($options, $context);
-        if ($distribution->fingerprint !== $data['fingerprint']) {
-            // Non-zero only when an earlier attempt of this task wrote some members before dying.
+        // Runs as the teacher who queued it, so this asks about them.
+        if (!access::may_apply($options, $context)) {
             $kept = runlog::abort($runid);
-            mtrace('local_groupdist: fingerprint mismatch — enrolments or groups changed since the preview. '
-                . "Nothing more was written ({$kept} memberships from an earlier attempt were kept); "
-                . 'the distribution must be previewed again.');
-            $body = $kept
-                ? get_string('applymessagestalepartialbody', 'local_groupdist', $kept)
-                : get_string('applymessagestalebody', 'local_groupdist');
-            $this->notify_owner($options->courseid, get_string('applymessagestale', 'local_groupdist'), $body);
+            mtrace('local_groupdist: the user who queued the distribution may no longer apply it '
+                . "in course {$options->courseid}. Nothing more was written ({$kept} memberships from an earlier "
+                . 'attempt were kept).');
+            $this->notify_owner(
+                $options->courseid,
+                get_string('applymessagerefused', 'local_groupdist'),
+                get_string('applymessagerefusedbody', 'local_groupdist')
+            );
             return;
         }
 
-        $summary = applier::apply($distribution, $this->progress_reporter(), $runid);
-        runlog::complete($runid, $summary);
+        $lock = access::get_apply_lock($options->courseid);
+        if (!$lock) {
+            // Not a failure: core runs the task again after the delay (a soft retry, 5.0+),
+            // or, on 4.5, a copy queued for then runs it and this one ends as done.
+            if (method_exists($this, 'set_soft_retry_delay')) {
+                $this->set_soft_retry_delay(self::LOCK_RETRY_DELAY);
+            } else {
+                $this->queue_retry();
+            }
+            mtrace("local_groupdist: another apply of course {$options->courseid} is running; retrying later.");
+            return;
+        }
+        try {
+            $distribution = distribution::build($options, $context);
+            if ($distribution->fingerprint !== $data['fingerprint']) {
+                // Non-zero only when an earlier attempt of this task wrote some members before dying.
+                $kept = runlog::abort($runid);
+                mtrace('local_groupdist: fingerprint mismatch — enrolments or groups changed since the preview. '
+                    . "Nothing more was written ({$kept} memberships from an earlier attempt were kept); "
+                    . 'the distribution must be previewed again.');
+                $body = $kept
+                    ? get_string('applymessagestalepartialbody', 'local_groupdist', $kept)
+                    : get_string('applymessagestalebody', 'local_groupdist');
+                $this->notify_owner($options->courseid, get_string('applymessagestale', 'local_groupdist'), $body);
+                return;
+            }
+
+            $summary = applier::apply($distribution, $this->progress_reporter(), $runid);
+            runlog::complete($runid, $summary);
+        } finally {
+            $lock->release();
+        }
         mtrace("local_groupdist: applied distribution to course {$options->courseid}: "
             . "{$summary['added']} memberships written, {$summary['failed']} rejected.");
         $this->notify_owner(
@@ -141,6 +192,22 @@ class apply_distribution extends \core\task\adhoc_task {
             return $this->get_progress();
         }
         return new \local_groupdist\local\stored_progress($this->progress);
+    }
+
+    /**
+     * Queue a copy of this task to run after {@see self::LOCK_RETRY_DELAY}.
+     *
+     * The stand-in for core's soft retry where core lacks it (4.5): the copy carries
+     * the same custom data and runs as the same user, so it resumes the same run.
+     *
+     * @return void
+     */
+    private function queue_retry(): void {
+        $retry = new self();
+        $retry->set_custom_data($this->get_custom_data());
+        $retry->set_userid($this->get_userid());
+        $retry->set_next_run_time(time() + self::LOCK_RETRY_DELAY);
+        \core\task\manager::queue_adhoc_task($retry);
     }
 
     /**

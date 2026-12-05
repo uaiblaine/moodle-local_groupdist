@@ -117,9 +117,16 @@ final class backup_restore_test extends \advanced_testcase {
      * @param \stdClass $course The source course (names the copy).
      * @param string $suffix Shortname suffix for the new course.
      * @param bool $logs Value for the restore-side logs setting.
+     * @param bool $groups Value for the restore-side groups setting.
      * @return int The new course id.
      */
-    private function restore_course(string $backupid, \stdClass $course, string $suffix, bool $logs = true): int {
+    private function restore_course(
+        string $backupid,
+        \stdClass $course,
+        string $suffix,
+        bool $logs = true,
+        bool $groups = true
+    ): int {
         global $USER;
 
         $newcourseid = \restore_dbops::create_new_course(
@@ -138,6 +145,7 @@ final class backup_restore_test extends \advanced_testcase {
         $rc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
         $rc->get_plan()->get_setting('users')->set_value(true);
         $rc->get_plan()->get_setting('logs')->set_value($logs);
+        $rc->get_plan()->get_setting('groups')->set_value($groups);
         $this->assertTrue($rc->execute_precheck());
         $rc->execute_plan();
         $rc->destroy();
@@ -183,6 +191,7 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertSame((int) $oldrun->memberstotal, (int) $run->memberstotal);
         $this->assertSame((int) $oldrun->memberswritten, (int) $run->memberswritten);
         $this->assertSame((int) $oldrun->timecreated, (int) $run->timecreated);
+        // A native-field rule names no id: nothing to remap, so the text is untouched.
         $this->assertSame($oldrun->rulesjson, $run->rulesjson);
         $this->assertSame($oldrun->optionsjson, $run->optionsjson);
 
@@ -310,5 +319,190 @@ final class backup_restore_test extends \advanced_testcase {
                 $this->assertNotSame('', $row->valuesjson);
             }
         }
+    }
+
+    /**
+     * Seed a course whose run carries one rule of each id-bearing kind.
+     *
+     * Rules: a course group ("Lab", not a destination), a grade item, a custom
+     * profile field, a cohort, and the city as the native control.
+     *
+     * @return array [course record, run id].
+     */
+    private function seed_rule_kinds(): array {
+        global $CFG;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $destination = $generator->create_group(['courseid' => $course->id, 'name' => 'Alpha']);
+        $lab = $generator->create_group(['courseid' => $course->id, 'name' => 'Lab']);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm']);
+        $field = $generator->create_custom_profile_field([
+            'shortname' => 'shift',
+            'name' => 'Shift',
+            'datatype' => 'text',
+            'visible' => PROFILE_VISIBLE_ALL,
+        ]);
+        $cohort = $generator->create_cohort(['name' => 'Bolsistas']);
+        foreach ([80, 60, 40, 20] as $i => $grade) {
+            $user = $generator->create_and_enrol($course, 'student', ['city' => 'Recife']);
+            $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $user->id, 'grade' => $grade]);
+            profile_save_data((object) ['id' => $user->id, 'profile_field_shift' => 'Noite']);
+            if ($i < 2) {
+                $generator->create_group_member(['groupid' => $lab->id, 'userid' => $user->id]);
+                cohort_add_member($cohort->id, $user->id);
+            }
+        }
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $destination->id],
+            'affinityrules' => [
+                ['source' => 'group_' . $lab->id, 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'profile_' . $field->id, 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'cohort_' . $cohort->id, 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+            ],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        runlog::complete($runid, ['added' => 4, 'failed' => 0]);
+        return [$course, (int) $runid];
+    }
+
+    /**
+     * The restored run's rules and an admin reader over them.
+     *
+     * @param int $courseid The restored course id.
+     * @return array [rules, rule info as the admin reads it].
+     */
+    private function restored_rules(int $courseid): array {
+        global $DB;
+        $runs = $DB->get_records('local_groupdist_run', ['courseid' => $courseid]);
+        $this->assertCount(1, $runs);
+        $run = reset($runs);
+        $reader = new \local_groupdist\local\auditreader($run, \core\context\course::instance($courseid));
+        return [json_decode($run->rulesjson, true)['rules'], $reader->get_rule_info()];
+    }
+
+    /**
+     * A same-site restore points a group rule at the restored group, keeps
+     * the site's profile field and cohort rules, and marks the grade item rule
+     * unresolved (masked for every reader, the admin included).
+     *
+     * The control is the source run, where the admin reads every rule.
+     *
+     * @return void
+     */
+    public function test_a_same_site_restore_remaps_rule_sources(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $runid] = $this->seed_rule_kinds();
+        $oldrun = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $oldinfo = (new \local_groupdist\local\auditreader($oldrun, \core\context\course::instance($course->id)))
+            ->get_rule_info();
+        $this->assertSame([false, false, false, false, false], array_column($oldinfo, 'masked'));
+
+        $newcourseid = $this->restore_course($this->backup_course($course), $course, '_ss');
+        [$rules, $info] = $this->restored_rules($newcourseid);
+        $newlab = (int) $DB->get_field('groups', 'id', ['courseid' => $newcourseid, 'name' => 'Lab'], MUST_EXIST);
+        $this->assertSame('group_' . $newlab, $rules[0]['source']);
+        $this->assertArrayNotHasKey('unresolved', $rules[0]);
+        $this->assertTrue($rules[1]['unresolved']);
+        $this->assertStringStartsWith('grade_', $rules[1]['source']);
+        foreach ([2, 3, 4] as $i) {
+            $this->assertArrayNotHasKey('unresolved', $rules[$i], (string) $i);
+        }
+        $this->assertSame([false, true, false, false, false], array_column($info, 'masked'));
+        $this->assertSame(get_string('groupsourcelabel', 'local_groupdist', 'Lab'), $info[0]['label']);
+    }
+
+    /**
+     * A restore from another site marks the profile field and cohort rules
+     * unresolved too: their ids name the other site's objects. The cohort
+     * rule's label, which names that cohort, reads generically; the profile
+     * field keeps its name. The native city rule stays resolved (control).
+     *
+     * @return void
+     */
+    public function test_a_restore_from_another_site_masks_site_objects(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        [$course] = $this->seed_rule_kinds();
+
+        $backupid = $this->backup_course($course);
+        $file = $CFG->backuptempdir . '/' . $backupid . '/moodle_backup.xml';
+        $xml = file_get_contents($file);
+        $count = 0;
+        $xml = preg_replace(
+            '~<original_site_identifier_hash>[^<]*</original_site_identifier_hash>~',
+            '<original_site_identifier_hash>' . md5('another site') . '</original_site_identifier_hash>',
+            $xml,
+            -1,
+            $count
+        );
+        $this->assertSame(1, $count);
+        file_put_contents($file, $xml);
+
+        $newcourseid = $this->restore_course($backupid, $course, '_os');
+        [$rules, $info] = $this->restored_rules($newcourseid);
+        $this->assertTrue($rules[2]['unresolved']);
+        $this->assertTrue($rules[3]['unresolved']);
+        $this->assertArrayNotHasKey('unresolved', $rules[4]);
+        $this->assertSame([false, true, true, true, false], array_column($info, 'masked'));
+        $this->assertSame('Shift', $info[2]['label']);
+        $this->assertSame(get_string('auditmaskedcohortlabel', 'local_groupdist'), $info[3]['label']);
+    }
+
+    /**
+     * Groups the restore did not carry get negative stand-in ids, the same in
+     * the snapshot and in every row, below the page's -1 sentinel, and a group
+     * rule left without its group is unresolved (its source keeps its kind).
+     * The reader shows the section as since deleted, with its members.
+     *
+     * The control is test_a_same_site_restore_remaps_rule_sources(), where the
+     * groups travel and the same rule maps to the restored group.
+     *
+     * @return void
+     */
+    public function test_groups_left_behind_get_stand_in_ids(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $runid] = $this->seed_rule_kinds();
+        $oldrun = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $oldids = array_column(json_decode($oldrun->groupsjson, true), 'id');
+        $oldsource = json_decode($oldrun->rulesjson, true)['rules'][0]['source'];
+
+        $newcourseid = $this->restore_course($this->backup_course($course), $course, '_ng', true, false);
+        $this->assertCount(0, groups_get_all_groups($newcourseid));
+        [$rules, $info] = $this->restored_rules($newcourseid);
+        $this->assertSame($oldsource, $rules[0]['source']);
+        $this->assertTrue($rules[0]['unresolved']);
+        $this->assertTrue($info[0]['masked']);
+
+        $runs = $DB->get_records('local_groupdist_run', ['courseid' => $newcourseid]);
+        $run = reset($runs);
+        $newids = array_column(json_decode($run->groupsjson, true), 'id');
+        $this->assertSame([-2], $newids);
+        $standin = array_combine($oldids, $newids);
+
+        $oldrows = array_values($DB->get_records('local_groupdist_run_user', ['runid' => $runid], 'id'));
+        $rows = array_values($DB->get_records('local_groupdist_run_user', ['runid' => $run->id], 'id'));
+        $this->assertCount(4, $rows);
+        foreach ($rows as $i => $row) {
+            $this->assertSame($standin[(int) $oldrows[$i]->groupid], (int) $row->groupid);
+        }
+
+        $sections = (new \local_groupdist\local\auditreader($run, \core\context\course::instance($newcourseid)))
+            ->get_sections('', '', 0, 8)['sections'];
+        $this->assertSame([-2], array_column($sections, 'id'));
+        $this->assertTrue($sections[0]['deleted']);
+        $this->assertSame(4, $sections[0]['membertotal']);
     }
 }

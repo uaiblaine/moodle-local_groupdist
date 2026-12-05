@@ -472,4 +472,164 @@ final class get_audit_test extends \externallib_advanced_testcase {
             $this->assertSame($expected, $texts);
         }
     }
+
+    /**
+     * Call one audit function and return its error code, or null when it answers.
+     *
+     * @param string $function The function name.
+     * @param array $args The request arguments.
+     * @return string|null The exception's error code.
+     */
+    private function refusal(string $function, array $args): ?string {
+        $_POST['sesskey'] = sesskey();
+        $response = external_api::call_external_function($function, $args);
+        return $response['error'] ? $response['exception']->errorcode : null;
+    }
+
+    /**
+     * Both services refuse a teacher without moodle/site:accessallgroups in a
+     * separate-groups course, like a missing capability; the control is the
+     * same teacher with the capability back.
+     *
+     * @return void
+     */
+    public function test_separate_groups_needs_accessallgroups(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $teacher, $run] = $this->seed(2);
+        $DB->set_field('course', 'groupmode', SEPARATEGROUPS, ['id' => $course->id]);
+        rebuild_course_cache($course->id, true);
+        $context = \core\context\course::instance($course->id);
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $groupid = (int) json_decode($run->groupsjson, true)[0]['id'];
+        $sections = [
+            'runid' => (int) $run->id,
+            'courseid' => (int) $course->id,
+            'userquery' => '',
+            'groupquery' => '',
+            'page' => 0,
+        ];
+        $members = [
+            'runid' => (int) $run->id,
+            'courseid' => (int) $course->id,
+            'groupid' => $groupid,
+            'userquery' => '',
+            'limitfrom' => 0,
+        ];
+
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('local/groupdist:viewauditlog', $context));
+        $this->assertSame('nopermissions', $this->refusal('local_groupdist_get_audit_sections', $sections));
+        $this->assertSame('nopermissions', $this->refusal('local_groupdist_get_audit_members', $members));
+
+        unassign_capability('moodle/site:accessallgroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertNull($this->refusal('local_groupdist_get_audit_sections', $sections));
+        $this->assertNull($this->refusal('local_groupdist_get_audit_members', $members));
+    }
+
+    /**
+     * A run id that does not exist reads like a run of another course, so no
+     * caller can tell run ids apart; the control is the course's own run.
+     *
+     * @return void
+     */
+    public function test_a_missing_run_reads_like_a_foreign_one(): void {
+        $this->resetAfterTest();
+        [, , $otherrun] = $this->seed(2);
+        [$course, $teacher, $ownrun] = $this->seed(2);
+        $args = ['courseid' => (int) $course->id, 'userquery' => '', 'groupquery' => '', 'page' => 0];
+
+        $this->setUser($teacher);
+        $this->assertNull($this->refusal('local_groupdist_get_audit_sections', ['runid' => (int) $ownrun->id] + $args));
+        $foreign = $this->refusal('local_groupdist_get_audit_sections', ['runid' => (int) $otherrun->id] + $args);
+        $missing = $this->refusal('local_groupdist_get_audit_sections', ['runid' => (int) $otherrun->id + 100000] + $args);
+        $this->assertSame('invaliddata', $foreign);
+        $this->assertSame($foreign, $missing);
+    }
+
+    /**
+     * A destination the caller may not see is in neither service: the
+     * sections leave it out, and its id is refused like an id the run never
+     * had. The control is the same caller with viewhiddengroups.
+     *
+     * @return void
+     */
+    public function test_a_hidden_destination_is_in_neither_service(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $open = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma aberta']);
+        $hidden = $generator->create_group([
+            'courseid' => $course->id,
+            'name' => 'Turma oculta',
+            'visibility' => GROUPS_VISIBILITY_NONE,
+        ]);
+        for ($i = 0; $i < 4; $i++) {
+            $generator->create_and_enrol($course);
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setAdminUser();
+        $runid = runlog::create(distribution::build(options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $open->id, (int) $hidden->id],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 7,
+        ]), $context), (int) get_admin()->id, $context);
+        $this->assertSame(2, $DB->count_records('local_groupdist_run_user', ['runid' => $runid, 'groupid' => $hidden->id]));
+
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+        $request = ['runid' => $runid, 'courseid' => (int) $course->id, 'userquery' => '', 'groupquery' => '', 'page' => 0];
+        $result = $this->sections($request);
+        $this->assertSame([(int) $open->id], array_column($result['sections'], 'id'));
+        $this->assertSame(2, $result['matchingmembers']);
+        $this->assertStringNotContainsString('Turma oculta', json_encode($result));
+        $members = [
+            'runid' => $runid,
+            'courseid' => (int) $course->id,
+            'groupid' => (int) $hidden->id,
+            'userquery' => '',
+            'limitfrom' => 0,
+        ];
+        $this->assertSame('invalidparameter', $this->refusal('local_groupdist_get_audit_members', $members));
+
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame(4, $this->sections($request)['matchingmembers']);
+        $this->assertSame(2, $this->members($members)['total']);
+    }
+
+    /**
+     * A recorded rule label carrying markup reaches the PARAM_TEXT lines
+     * plain, so the allowlist does not throw on it.
+     *
+     * @return void
+     */
+    public function test_markup_in_a_rule_label_survives_the_allowlist(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $teacher, $run] = $this->seed(2, 'Recife', [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]);
+        $rules = json_decode($run->rulesjson, true);
+        $rules['rules'][0]['label'] = '<b>Cidade</b> & bairro';
+        $DB->set_field('local_groupdist_run', 'rulesjson', json_encode($rules), ['id' => (int) $run->id]);
+
+        $this->setUser($teacher);
+        $result = $this->sections([
+            'runid' => (int) $run->id,
+            'courseid' => (int) $course->id,
+            'userquery' => '',
+            'groupquery' => '',
+            'page' => 0,
+        ]);
+        $texts = implode(' ', array_column($result['sections'][0]['members'][0]['why'], 'text'));
+        $this->assertStringContainsString('Cidade & bairro', $texts);
+        $this->assertStringNotContainsString('<b>', $texts);
+    }
 }

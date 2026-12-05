@@ -22,6 +22,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+use local_groupdist\local\ruleset;
+
 /**
  * Restores the distribution audit log into the target course.
  *
@@ -29,15 +31,30 @@
  * every participant map through the restored users (participants missing
  * from the backup become pseudonymised rows — userid zeroed, values
  * blanked), and group references — each participant's planned group and the
- * ids keying the groups snapshot — map through the restored groups, keeping
- * the historical id (rendered as a since-deleted group) when a group was not
- * carried over. Restored runs are flagged so the audit UI can mark them.
+ * ids keying the groups snapshot — map through the restored groups. A group
+ * that was not carried over gets a negative stand-in id, the same one in the
+ * snapshot and in every row of the run, so it can never name a live group of
+ * the target course and the audit UI renders it as since deleted.
+ *
+ * Rule sources are ids too. A course group rule is remapped to the restored
+ * group; one whose group did not travel, a grade item rule (the gradebook is
+ * restored after this step) and, from another site, a profile field or cohort
+ * rule are marked 'unresolved', which the audit reader masks for every reader
+ * ({@see \local_groupdist\local\auditreader}). The source key itself keeps
+ * its kind prefix, which the reader's kind tests read.
+ * Restored runs are flagged so the audit UI can mark them.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class restore_local_groupdist_plugin extends restore_local_plugin {
+    /** @var int The first stand-in id of an unmapped group: -1 is the audit page's "no group pinned". */
+    public const FIRST_UNMAPPED_GROUPID = -2;
+
+    /** @var array Old group id => stand-in id, for the run being restored. */
+    protected array $unmappedgroups = [];
+
     /**
      * Declare the audit log paths inside course.xml.
      *
@@ -69,7 +86,10 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
         $data->courseid = (int) $this->task->get_courseid();
         $data->userid = max(0, (int) $this->get_mappingid('user', $data->userid, 0));
         $data->restored = 1;
+        // Runs and their rows arrive in document order: the stand-ins are per run.
+        $this->unmappedgroups = [];
         $data->groupsjson = $this->remap_groupsjson((string) $data->groupsjson);
+        $data->rulesjson = $this->remap_rulesjson((string) $data->rulesjson);
 
         $newid = $DB->insert_record('local_groupdist_run', $data);
         $this->set_mapping($this->get_namefor('run'), $oldid, $newid);
@@ -99,14 +119,10 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
         }
         $data->userid = $userid;
 
+        // 0 is the no-group bucket; any other id maps as the snapshot's does.
         $groupid = (int) $data->groupid;
-        if ($groupid > 0) {
-            /* Keep the historical id when the group was not carried over: the
-               remapped groups snapshot keeps it too, so the audit UI still
-               pairs the member with the snapshot entry and renders the group
-               as since deleted. */
-            $mapped = (int) $this->get_mappingid('group', $groupid, 0);
-            $data->groupid = ($mapped > 0) ? $mapped : $groupid;
+        if ($groupid !== 0) {
+            $data->groupid = $this->map_group($groupid);
         }
 
         $DB->insert_record('local_groupdist_run_user', $data);
@@ -126,12 +142,36 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
     }
 
     /**
+     * The restored id of a group of the backup, or its stand-in.
+     *
+     * A group the restore did not carry over gets a negative id unique within
+     * the run, starting at FIRST_UNMAPPED_GROUPID: keeping the old id could
+     * name a live group of the target course (a restore into the same course,
+     * or another course's id on the same site), and the log would then claim
+     * that group, its visibility and its members.
+     *
+     * @param int $oldid The group id in the backup (non-zero).
+     * @return int The restored group id, or the negative stand-in.
+     */
+    protected function map_group(int $oldid): int {
+        if ($oldid > 0) {
+            $mapped = (int) $this->get_mappingid('group', $oldid, 0);
+            if ($mapped > 0) {
+                return $mapped;
+            }
+        }
+        if (!isset($this->unmappedgroups[$oldid])) {
+            $this->unmappedgroups[$oldid] = self::FIRST_UNMAPPED_GROUPID - count($this->unmappedgroups);
+        }
+        return $this->unmappedgroups[$oldid];
+    }
+
+    /**
      * Remap the ids keying the stored groups snapshot to the restored groups.
      *
-     * Names, seats and counts stay exactly as recorded — only the id keys
-     * move, so the audit UI keeps pairing members with snapshot entries and
-     * detecting which groups still exist. Ids without a mapping stay
-     * historical.
+     * Names, seats, counts and visibility stay exactly as recorded — only the
+     * id keys move, so the audit UI keeps pairing members with snapshot
+     * entries and detecting which groups still exist ({@see self::map_group()}).
      *
      * @param string $groupsjson The stored snapshot JSON.
      * @return string The remapped snapshot JSON.
@@ -142,14 +182,57 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
             return $groupsjson;
         }
         foreach ($groups as $i => $group) {
-            $oldid = (int) ($group['id'] ?? 0);
-            if ($oldid > 0) {
-                $mapped = (int) $this->get_mappingid('group', $oldid, 0);
-                if ($mapped > 0) {
-                    $groups[$i]['id'] = $mapped;
-                }
+            $oldid = is_array($group) ? (int) ($group['id'] ?? 0) : 0;
+            if ($oldid !== 0) {
+                $groups[$i]['id'] = $this->map_group($oldid);
             }
         }
         return json_encode($groups);
+    }
+
+    /**
+     * Point the recorded rules at this site's objects, or mark them unresolved.
+     *
+     * A course group rule follows the group mapping. A grade item rule is
+     * always unresolved: the gradebook is restored after the course plugins,
+     * so its mapping does not exist yet. A profile field or cohort rule is
+     * kept on the same site and unresolved from another, whose ids name other
+     * objects. Native user fields hold no id and stay as they are. The label,
+     * mode and every other key are kept; nothing changes when no rule needs it,
+     * so the stored text stays byte-identical.
+     *
+     * @param string $rulesjson The stored rules envelope JSON.
+     * @return string The remapped JSON.
+     */
+    protected function remap_rulesjson(string $rulesjson): string {
+        $envelope = json_decode($rulesjson, true);
+        if (!is_array($envelope) || !is_array($envelope['rules'] ?? null)) {
+            return $rulesjson;
+        }
+        $samesite = $this->task->is_samesite();
+        $changed = false;
+        foreach ($envelope['rules'] as $i => $rule) {
+            if (!is_array($rule)) {
+                continue;
+            }
+            $source = is_string($rule['source'] ?? null) ? $rule['source'] : '';
+            $groupid = ruleset::source_groupid($source);
+            $mapped = $groupid ? (int) $this->get_mappingid('group', $groupid, 0) : 0;
+            $unresolved = match (ruleset::source_kind($source)) {
+                ruleset::KIND_GROUP => $mapped <= 0,
+                ruleset::KIND_GRADE => true,
+                ruleset::KIND_PROFILE, ruleset::KIND_COHORT => !$samesite,
+                default => false,
+            };
+            if ($mapped > 0) {
+                $envelope['rules'][$i]['source'] = 'group_' . $mapped;
+                $changed = true;
+            }
+            if ($unresolved) {
+                $envelope['rules'][$i]['unresolved'] = true;
+                $changed = true;
+            }
+        }
+        return $changed ? json_encode($envelope) : $rulesjson;
     }
 }

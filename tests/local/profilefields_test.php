@@ -492,6 +492,49 @@ final class profilefields_test extends \advanced_testcase {
     }
 
     /**
+     * A password text field is never offered and never accepted in a new rule,
+     * while is_allowed() still accepts it, so a run recorded with one before
+     * keeps its values unmasked in the log. A plain text field beside it is
+     * offered and accepted (control).
+     *
+     * Changes that must make it fail: dropping the password check from
+     * may_rule_on() or from the offer, or moving it into is_allowed().
+     *
+     * @return void
+     */
+    public function test_a_password_field_is_never_a_new_rule_source(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $context = \core\context\course::instance($generator->create_course()->id);
+
+        $sources = [];
+        foreach (['secret' => 1, 'plain' => 0] as $shortname => $ispassword) {
+            $field = $generator->create_custom_profile_field([
+                'shortname' => $shortname,
+                'name' => 'Field ' . $shortname,
+                'datatype' => 'text',
+                'visible' => PROFILE_VISIBLE_ALL,
+                'param3' => $ispassword,
+            ]);
+            $sources[$shortname] = 'profile_' . $field->id;
+        }
+
+        $offered = profilefields::get_offered_fields($context);
+        $this->assertArrayNotHasKey($sources['secret'], $offered);
+        $this->assertTrue(profilefields::is_password_source($sources['secret']));
+        $this->assertFalse(profilefields::may_rule_on($sources['secret'], $context));
+        $this->assertTrue(profilefields::is_allowed($sources['secret'], $context), 'A recorded password rule turned masked.');
+
+        $this->assertArrayHasKey($sources['plain'], $offered);
+        $this->assertFalse(profilefields::is_password_source($sources['plain']));
+        $this->assertTrue(profilefields::may_rule_on($sources['plain'], $context));
+        $this->assertFalse(profilefields::is_password_source('city'));
+    }
+
+    /**
      * A checkbox profile field is recognised as one, and nothing else is.
      *
      * @return void

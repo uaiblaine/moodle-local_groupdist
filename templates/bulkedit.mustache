@@ -33,7 +33,8 @@
     * menucolumns - array of key/label/visible for the columns menu
     * columns - array of column descriptors (key, label)
     * rows - array of row contexts (groupid, name, pictureurl, initial,
-      idnumber, members, over, isover, cells)
+      idnumber, members, over, isover, cells); a text cell whose field is a
+      password field carries ispassword and is drawn as a password input
 
     Example context (json):
     {
@@ -67,6 +68,7 @@
                         "isseats": true,
                         "isnumber": true,
                         "istext": false,
+                        "ispassword": false,
                         "isselect": false,
                         "ischeckbox": false,
                         "isreadonly": false,
@@ -193,7 +195,9 @@
                                data-fieldtype="number" value="{{value}}" aria-label="{{label}}">
                         {{/isnumber}}
                         {{#istext}}
-                        <input type="text" class="form-control form-control-sm" maxlength="255"
+                        <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
+                               class="form-control form-control-sm" maxlength="255"
+                               {{#ispassword}}autocomplete="new-password"{{/ispassword}}
                                data-fieldtype="text" value="{{value}}" aria-label="{{label}}">
                         {{/istext}}
                         {{#isselect}}

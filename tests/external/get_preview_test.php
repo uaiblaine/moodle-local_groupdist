@@ -982,6 +982,7 @@ final class get_preview_test extends \externallib_advanced_testcase {
         $this->assertTrue($report['numeric']);
         $this->assertSame(get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'), $report['label']);
         $this->assertSame(1, $report['novalue']);
+        $this->assertSame(get_string('rulereportnogradeone', 'local_groupdist'), $report['novaluetext']);
         $this->assertSame([], $report['table']['columns']);
 
         $grade = $report['grade'];
@@ -1009,9 +1010,9 @@ final class get_preview_test extends \externallib_advanced_testcase {
         ]), $result['groups'][0]['rules'][0]['text']);
         $this->assertTrue($result['groups'][0]['rules'][0]['ok']);
 
-        // The no-grade warning names the grade rule's own wording.
+        // The no-grade warning names the grade rule's own wording, in the singular for one.
         $messages = array_column($result['warnings'], 'message', 'type');
-        $this->assertSame(get_string('warningnograde', 'local_groupdist', (object) [
+        $this->assertSame(get_string('warningnogradeone', 'local_groupdist', (object) [
             'count' => 1,
             'field' => get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'),
         ]), $messages['novalue']);
@@ -1019,5 +1020,81 @@ final class get_preview_test extends \externallib_advanced_testcase {
         // A member's badge shows the grade in the item's decimals.
         $badges = array_column(array_merge(...array_column($result['groups'][0]['members'], 'affinities')), 'value');
         $this->assertContains(format_float(90, 1), $badges);
+    }
+
+    /**
+     * The counts of participants without a grade read in the plural from two
+     * on, in the warning, the rules report and its rendered summary; one is
+     * the singular, which the test above pins.
+     *
+     * @return void
+     */
+    public function test_grade_rule_counts_without_a_grade_in_the_plural(): void {
+        global $OUTPUT;
+        $this->resetAfterTest();
+        [, $args, , $teacher] = $this->make_graded_course([90, 80, null, null]);
+        $this->setUser($teacher);
+
+        $result = $this->call($args);
+        $report = $result['rulereport'][0];
+        $this->assertSame(2, $report['novalue']);
+        $plural = get_string('rulereportnograde', 'local_groupdist', 2);
+        $this->assertSame($plural, $report['novaluetext']);
+        $messages = array_column($result['warnings'], 'message', 'type');
+        $this->assertSame(get_string('warningnograde', 'local_groupdist', (object) [
+            'count' => 2,
+            'field' => get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'),
+        ]), $messages['novalue']);
+
+        $html = $OUTPUT->render_from_template('local_groupdist/preview_rulereport', ['rules' => $result['rulereport']]);
+        $this->assertStringContainsString($plural, $html);
+        $this->assertStringNotContainsString(get_string('rulereportnogradeone', 'local_groupdist'), $html);
+
+        // Control: with one participant without a grade the summary reads the singular.
+        [, $args, , $teacher] = $this->make_graded_course([90, 80, null]);
+        $this->setUser($teacher);
+        $html = $OUTPUT->render_from_template('local_groupdist/preview_rulereport', ['rules' => $this->call($args)['rulereport']]);
+        $this->assertStringContainsString(get_string('rulereportnogradeone', 'local_groupdist'), $html);
+    }
+
+    /**
+     * A categorical rule's count of participants without a value reads in the
+     * singular for one and in the plural for two, in the warning, the rules
+     * report and its rendered summary.
+     *
+     * @return void
+     */
+    public function test_value_rule_counts_one_without_a_value_in_the_singular(): void {
+        global $OUTPUT;
+        $this->resetAfterTest();
+        foreach ([1, 2] as $missing) {
+            [$course, , $args] = $this->make_course(2, 0);
+            foreach (array_merge(['Fortaleza', 'Recife'], array_fill(0, $missing, '')) as $city) {
+                $this->getDataGenerator()->create_and_enrol($course, 'student', ['city' => $city]);
+            }
+            $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+            $result = $this->call($args + [
+                'roleid' => (int) current(get_archetype_roles('student'))->id,
+                'affinityrules' => [['source' => 'city', 'mode' => 'balance']],
+            ]);
+
+            $text = ($missing === 1)
+                ? get_string('rulereportnovalueone', 'local_groupdist')
+                : get_string('rulereportnovalue', 'local_groupdist', $missing);
+            $report = $result['rulereport'][0];
+            $this->assertSame($missing, $report['novalue']);
+            $this->assertSame($text, $report['novaluetext']);
+            $messages = array_column($result['warnings'], 'message', 'type');
+            $a = (object) [
+                'count' => $missing,
+                'field' => \local_groupdist\local\profilefields::get_label('city', \core\context\course::instance($course->id)),
+            ];
+            $warning = ($missing === 1)
+                ? get_string('warningnovalueone', 'local_groupdist', $a)
+                : get_string('warningnovalue', 'local_groupdist', $a);
+            $this->assertSame($warning, $messages['novalue']);
+            $html = $OUTPUT->render_from_template('local_groupdist/preview_rulereport', ['rules' => $result['rulereport']]);
+            $this->assertStringContainsString($text, $html);
+        }
     }
 }

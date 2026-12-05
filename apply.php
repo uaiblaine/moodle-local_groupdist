@@ -33,7 +33,7 @@ $fingerprint = required_param('fingerprint', PARAM_ALPHANUM);
 $course = get_course($courseid);
 require_login($course);
 $context = \core\context\course::instance($course->id);
-require_capability('local/groupdist:distribute', $context);
+\local_groupdist\local\access::require_distribute($context);
 require_sesskey();
 
 $returnurl = new moodle_url('/group/index.php', ['id' => $course->id]);

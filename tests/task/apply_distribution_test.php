@@ -517,4 +517,34 @@ final class apply_distribution_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('task_adhoc', ['id' => $taskid]));
         $this->assertSame(0, apply_distribution::get_taskid_for_course((int) $course->id));
     }
+
+    /**
+     * The owner's notification belongs to the course: core logs its
+     * notification_sent event in that course, which the message sink skips,
+     * so the events are read with the message sent for real, to an owner who
+     * turned every processor off (core then logs it at once, without a send).
+     *
+     * @return void
+     */
+    public function test_the_owner_notification_names_the_course(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_user_preference('message_provider_local_groupdist_applyresult_enabled', 'none');
+        [, , , $options, $fingerprint, $runid] = $this->make_plan();
+        $task = apply_distribution::create($options, $fingerprint, $runid);
+        $task->set_userid(get_admin()->id);
+        $task->set_id(\core\task\manager::queue_adhoc_task($task));
+        $task->initialise_progress();
+
+        $sink = $this->redirectEvents();
+        $this->expectOutputRegex('/applied distribution/');
+        $task->execute();
+        $sent = array_values(array_filter(
+            $sink->get_events(),
+            fn(\core\event\base $event): bool => $event instanceof \core\event\notification_sent
+        ));
+        $sink->close();
+        $this->assertCount(1, $sent);
+        $this->assertSame((int) $options->courseid, (int) $sent[0]->other['courseid']);
+    }
 }

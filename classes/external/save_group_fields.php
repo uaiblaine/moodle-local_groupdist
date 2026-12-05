@@ -23,6 +23,7 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use core_customfield\data_controller;
 use core_group\customfield\group_handler;
+use local_groupdist\local\access;
 use local_groupdist\local\distribution;
 use local_groupdist\local\fields;
 use local_groupdist\output\bulkedit_page;
@@ -94,7 +95,7 @@ class save_group_fields extends external_api {
         if (isguestuser()) {
             throw new \moodle_exception('noguest');
         }
-        require_capability('moodle/course:managegroups', $context);
+        access::require_manage_groups($context);
 
         // Editable fields, keyed by shortname (inline-editable types only).
         $columns = [];

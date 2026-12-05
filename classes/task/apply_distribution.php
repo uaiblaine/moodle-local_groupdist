@@ -224,6 +224,7 @@ class apply_distribution extends \core\task\adhoc_task {
     private function notify_owner(int $courseid, string $subject, string $body): void {
         $message = new \core\message\message();
         $message->component = 'local_groupdist';
+        $message->courseid = $courseid;
         $message->name = 'applyresult';
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $this->get_userid();

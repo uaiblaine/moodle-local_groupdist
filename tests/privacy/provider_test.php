@@ -128,6 +128,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             }
         }
         $this->assertContains('valuesjson', $declared['local_groupdist_run_user']);
+        // A warning can name a rule value two or more participants shared.
+        $this->assertContains('warningsjson', $declared['local_groupdist_run']);
         $this->assertSame(['local_groupdist_bulkedit_hiddencols'], $preferences);
     }
 

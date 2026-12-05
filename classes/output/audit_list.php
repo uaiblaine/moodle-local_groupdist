@@ -16,6 +16,7 @@
 
 namespace local_groupdist\output;
 
+use local_groupdist\local\auditreader;
 use local_groupdist\local\options;
 use local_groupdist\local\runlog;
 
@@ -78,9 +79,18 @@ class audit_list implements \renderable, \templatable {
             self::PER_PAGE
         );
 
+        $context = \core\context\course::instance($this->courseid);
+        $seeall = has_capability('moodle/course:viewhiddengroups', $context);
         $rows = [];
         foreach ($records as $record) {
-            $rules = json_decode($record->rulesjson, true)['rules'] ?? [];
+            // A restored backup may carry any JSON: a non-list reads as no rules.
+            $rules = json_decode((string) $record->rulesjson, true)['rules'] ?? [];
+            $rules = is_array($rules) ? $rules : [];
+            /* A reader from whom some destination groups are hidden gets the
+               totals recounted over the rows they may see, as on the run page. */
+            $totals = $seeall
+                ? ['total' => (int) $record->memberstotal, 'written' => (int) $record->memberswritten]
+                : (new auditreader($record, $context))->get_totals();
             $chips = [];
             foreach (array_values($rules) as $i => $rule) {
                 $chips[] = [
@@ -89,13 +99,15 @@ class audit_list implements \renderable, \templatable {
                     'balance' => ($rule['mode'] ?? '') === options::AFFINITY_BALANCE,
                 ];
             }
-            // A pseudonymised run has userid 0; an account since removed leaves
-            // the join empty. Neither has a profile page to link to.
-            $applied = ((int) $record->userid > 0 && $record->userdeleted !== null);
+            /* A pseudonymised run has userid 0, an id with no account leaves the
+               join empty, and a deleted account keeps its row and names with
+               deleted = 1 (delete_user() only flags it). All three read as removed,
+               with no profile page to link to. */
+            $applied = ((int) $record->userid > 0 && $record->userdeleted !== null && empty($record->userdeleted));
             $rows[] = [
                 'when' => userdate((int) $record->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
                 'byname' => $applied ? fullname($record) : get_string('auditremoved', 'local_groupdist'),
-                'byprofileurl' => ($applied && empty($record->userdeleted))
+                'byprofileurl' => $applied
                     ? \core_user::get_profile_url(
                         (object) ['id' => (int) $record->userid],
                         \core\context\course::instance($this->courseid)
@@ -103,8 +115,8 @@ class audit_list implements \renderable, \templatable {
                     : '',
                 'rules' => $chips,
                 'rulecount' => count($chips),
-                'written' => (int) $record->memberswritten,
-                'total' => (int) $record->memberstotal,
+                'written' => $totals['written'],
+                'total' => $totals['total'],
                 'status' => self::status_badge((int) $record->status),
                 'restored' => (bool) $record->restored,
                 'detailurl' => (new \moodle_url('/local/groupdist/audit.php', [

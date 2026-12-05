@@ -601,6 +601,41 @@ final class options_form_test extends \advanced_testcase {
     }
 
     /**
+     * The builder offers the course's grade items, labelled plain, only to a
+     * reader who may read every grade; validation refuses a grade source to
+     * anyone else, and with a mode other than balance.
+     *
+     * The admin renders and validates first (the control), then an editing
+     * teacher whose viewhidden is prohibited repeats both steps.
+     *
+     * @return void
+     */
+    public function test_grade_sources_follow_the_grade_capabilities(): void {
+        $this->render_with_cohort();
+        $courseid = (int) $this->context->instanceid;
+        $item = $this->getDataGenerator()->create_grade_item(['courseid' => $courseid, 'itemname' => 'Midterm & final']);
+        $balance = [
+            'affinityrulesources' => ['grade_' . $item->id],
+            'affinityrulemodes' => [options::AFFINITY_BALANCE],
+        ];
+
+        $html = $this->render_form();
+        $this->assertMatchesRegularExpression('/data-grades="[^"]*grade_' . $item->id . '[^"]*Midterm &amp; final/', $html);
+        $this->assertArrayNotHasKey('affinityruleserr', $this->validate_with($balance, []));
+        $apart = ['affinityrulemodes' => [options::AFFINITY_APART]] + $balance;
+        $this->assertArrayHasKey('affinityruleserr', $this->validate_with($apart, []));
+
+        $teacher = $this->getDataGenerator()->create_and_enrol(get_course($courseid), 'editingteacher');
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/grade:viewhidden', CAP_PROHIBIT, $roleid, $this->context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+
+        $this->assertMatchesRegularExpression('/data-grades="\[\]"/', $this->render_form());
+        $this->assertArrayHasKey('affinityruleserr', $this->validate_with($balance, []));
+    }
+
+    /**
      * Render the options form again over the current fixture course.
      *
      * @return string The rendered HTML.

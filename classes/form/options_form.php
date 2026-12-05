@@ -180,6 +180,15 @@ class options_form extends \moodleform {
             }
         }
 
+        /* Grade items are offered only to a reader who may read every grade
+           (profilefields::can_read_grades()), from the list is_allowed()
+           validates against. The list is the course's gradebook, never long
+           enough to need a search; plain labels, like the lists above. */
+        $grades = [];
+        foreach (profilefields::get_grade_items($context) as $itemid => $label) {
+            $grades[] = ['value' => 'grade_' . $itemid, 'label' => $label];
+        }
+
         $initialrules = [];
         foreach (($this->_customdata['initialrules'] ?? []) as $rule) {
             $initialrules[] = $rule + [
@@ -198,6 +207,7 @@ class options_form extends \moodleform {
             'cohortsearch' => $cohortsearch,
             'groupsjson' => json_encode($groups),
             'groupsearch' => $groupsearch,
+            'gradesjson' => json_encode($grades),
             'destinationsjson' => json_encode(array_values(array_map('intval', (array) $groupids))),
             'courseid' => $courseid,
             'rulesjson' => json_encode($initialrules),

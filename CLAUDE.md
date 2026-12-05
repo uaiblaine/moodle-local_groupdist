@@ -92,6 +92,8 @@ classes/
   local/distribution.php     Builder: groups+fields+counts+allocation+fingerprint
   local/applier.php          Chunked transactional writes via groups_add_member
   local/fields.php           Group custom field provisioning + bulk readers
+  local/access.php           The options rule every door asks, the role menu,
+                             and the course apply lock
   local/profilefields.php    Affinity source enumeration and authorization —
                              fields, cohorts and course groups (visibility-filtered)
   local/plaintext.php        The one helper behind every plain-text sink for
@@ -266,12 +268,21 @@ reviews).
   the enrolment predicate), role assignments include parent contexts, and
   `onlyactive` is forced ON when the acting user lacks
   `moodle/course:viewsuspendedusers` (autogroup.php:100 parity).
+  Every per-user lookup after the base query (profile, cohort, group and grade
+  columns, the future-start marker) goes through `candidates::by_user_chunks()`,
+  1000 ids per IN list: a large course exceeds PostgreSQL's 65535 placeholders
+  in one statement. A new per-user lookup uses it too.
 - **Custom fields**: always read via `fields::` bulk helpers (direct
   `{customfield_data}` by fieldid+instanceid); the handler's
   `get_instances_data(..., returnall: false)` is an N+1 trap (one
   `get_record('groups')` per group). Provisioning is lock-serialised
   (customfield tables have no unique indexes) and re-reads through
-  `\core_customfield\api` (uncached), not the memoising handler. Seats value
+  `\core_customfield\api` (uncached), not the memoising handler.
+  `ensure_fields_exist()` self-heals (an admin who deletes the fields or their
+  category gets them back on the next `distribute.php` or `bulkedit.php`), and
+  it writes the names under `force_current_language($CFG->lang)`, restored in
+  `finally`: the names are site-wide, so the teacher whose request re-creates
+  them must not decide their language. Seats value
   reads use `get_value()`/raw `decvalue` — `export_value()` returns the
   `displaywhenzero` text for 0. `group_handler::create()` is safe on both
   branches, but its `reset_caches()` moved between 5.1 and 5.2 — don't call it.
@@ -344,8 +355,12 @@ reviews).
   anyone, MEMBERS to a member, everything to a `viewhiddengroups` holder, and
   OWN to nobody else, because the preview lists a destination's existing
   members and core shows a member of an OWN group only their own row);
-  `distribute.php`, `apply.php`, `get_preview`, `build()`, `bulkedit.php` and
-  `save_group_fields` all resolve groups through it.
+  `distribute.php`, `apply.php`, `get_preview`, `build()`, `bulkedit.php`,
+  `save_group_fields` and the settings modal (`group_settings_form`) all
+  resolve groups through it. The modal checks the group before the capability
+  and refuses a missing id, a group of a course the caller may not enter and an
+  unlisted group with the same `require_login_exception`, so it is no oracle of
+  which group ids exist.
 - **A group source reads what the run writes, so it carries two extra
   obligations.** The group value column applies the seed-stamped invisibility
   clause like the other three sites, or a resumed adhoc apply reads different
@@ -433,6 +448,26 @@ reviews).
   grades to a reader who may see grades. The averages live in
   `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
   both together.
+- **One rule for "may this user preview or apply these options"**:
+  `local/access.php`. `refused_option()` (rules through `may_rule_on()`, the
+  role against `get_roles()`, the cohort through `cohort_get_cohort()`) is what
+  `get_preview`, `apply.php` and the task ask; `options_form::validation()`
+  asks its parts per element. `get_roles()` is core's autogroup menu (profile
+  roles ∩ viewable roles), also the menu `distribute.php` builds. The adhoc
+  task asks `may_apply()` again when it runs (capability included, as `$USER`,
+  which cron sets to the queuing teacher), after checking the course still
+  exists; every refusal aborts the run and returns without throwing.
+- **One course lock covers an apply's decision and its write**
+  (`access::get_apply_lock()`, `local_groupdist` / `apply_<courseid>`).
+  `apply.php` holds it from `get_taskid_for_course()` and `is_seed_spent()`
+  through the fingerprint check and `runlog::create()` to the inline write or
+  the `queue_adhoc_task()` call, and redirects only after releasing it
+  (`redirect()` exits, and `finally` does not run on exit); not acquired, it
+  sends the teacher to the status page. The task holds it around build,
+  fingerprint and write; not acquired, it calls `set_soft_retry_delay()`,
+  which core does not count as a failure (it does spend one of the attempts).
+  Tests stage contention with `tests/fixtures/refusing_lock_factory.php`
+  through `$CFG->lock_factory`.
 - **"Prevent last small group" is deliberately absent** — core disables it in
   fixed-group-count mode and this allocator balances within one member.
 - **WS return structure is an allowlist**: preview data is rendered client-side
@@ -503,10 +538,12 @@ reviews).
   modal, and the non-negative rule is seats-only; other number fields use their
   own configured minimum. A provider-backed number field is read-only, because
   core's number validation skips fields with a provider and the web service
-  would overwrite a computed value. The table shows a password-type text field
-  as plain text: `moodle/course:managegroups` gates the page, the web service
-  and the modal, and core's own form already puts that stored value in the
-  password input.
+  would overwrite a computed value. A password-type text field stays
+  inline-editable but is drawn as `type="password"` with
+  `autocomplete="new-password"` (owner's decision, 2026-12): the stored value is
+  still in the DOM, as in core's own group form, and `moodle/course:managegroups`
+  plus the destination-group rule gate the page, the web service and the modal;
+  the input type only keeps it off screen and out of the browser's autofill.
 - **The audit report reads the snapshot through windows, and every number in
   it is still a fact about the whole run.** `auditreader` pages group sections
   and participants; the "why here?" lines are built for the displayed window
@@ -598,6 +635,11 @@ reviews).
   `get_offered_fields()` drops text area and date custom fields (their values
   do not group people), but the filter lives in the offer only: moving it into
   `get_fields()` would mask every recorded run that used such a field. A
+  password text field (`param3 = 1`) is dropped from the offer AND refused in a
+  new rule by `profilefields::may_rule_on()` (what the form, `get_preview`,
+  `apply.php` and the task ask, through `access::refused_option()`), while
+  `is_allowed()` keeps accepting it so a recorded run's values stay unmasked.
+  Never fold the password check into `is_allowed()`. A
   checkbox field reads Yes/No from the `checkbox` flag `runlog` records in the
   rule snapshot, never from the field's current type.
 

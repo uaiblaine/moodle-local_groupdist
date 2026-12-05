@@ -673,4 +673,216 @@ final class group_settings_form_test extends \advanced_testcase {
         $this->assertSame(get_string('maximumvalueerror', 'customfield_number', $ceiling - 1), $errors[$seats] ?? null);
         $this->assertSame([$seats], array_keys($errors));
     }
+
+    /**
+     * Open or submit the modal through core's dynamic form web service, the
+     * door the browser uses.
+     *
+     * @param int $groupid The posted group id.
+     * @param array $submitted Submitted values; empty to open the form.
+     * @return array The response of call_external_function().
+     */
+    private function call_modal(int $groupid, array $submitted = []): array {
+        $_POST['sesskey'] = sesskey();
+        $data = ['groupid' => $groupid] + $submitted;
+        if ($submitted) {
+            $data['sesskey'] = sesskey();
+            $data['_qf__local_groupdist_form_group_settings_form'] = 1;
+        }
+        return \core_external\external_api::call_external_function('core_form_dynamic_form', [
+            'form' => group_settings_form::class,
+            'formdata' => http_build_query($data, '', '&'),
+        ]);
+    }
+
+    /**
+     * A course with a listed and a hidden group, and a teacher who manages
+     * groups but may not see hidden ones.
+     *
+     * @return array [course, listed group, hidden group, teacher].
+     */
+    private function setup_hidden_group(): array {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $listed = $generator->create_group(['courseid' => $course->id, 'name' => 'Listed']);
+        $hidden = $generator->create_group([
+            'courseid' => $course->id,
+            'name' => 'Hidden',
+            'visibility' => GROUPS_VISIBILITY_NONE,
+        ]);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $context = \core\context\course::instance($course->id);
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        return [$course, $listed, $hidden, $teacher];
+    }
+
+    /**
+     * The modal edits only a group the bulk edit page lists to the caller
+     * ({@see \local_groupdist\local\distribution::get_destination_groups()}),
+     * like save_group_fields: a hidden group is refused to a teacher without
+     * moodle/course:viewhiddengroups, although they manage groups, which is
+     * all the modal used to ask.
+     *
+     * Controls: the same teacher renames a listed group, and a holder of the
+     * capability renames the hidden one. Changes that must make it fail:
+     * deleting the destination check from check_access_for_dynamic_submission().
+     *
+     * @return void
+     */
+    public function test_a_group_the_caller_may_not_list_is_refused(): void {
+        global $DB;
+        [$course, $listed, $hidden, $teacher] = $this->setup_hidden_group();
+        $context = \core\context\course::instance($course->id);
+        $rename = function (string $name): array {
+            return ['name' => $name, 'description_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => 0]];
+        };
+
+        $this->setUser($teacher);
+        // The convenient fact: the capability the modal asked alone is held.
+        $this->assertTrue(has_capability('moodle/course:managegroups', $context));
+        $this->assertFalse(has_capability('moodle/course:viewhiddengroups', $context));
+
+        $response = $this->call_modal((int) $hidden->id, $rename('Renamed by the teacher'));
+        $this->assertTrue($response['error'], 'The hidden group was edited.');
+        $this->assertSame('requireloginerror', $response['exception']->errorcode);
+        $this->assertSame('Hidden', $DB->get_field('groups', 'name', ['id' => $hidden->id]));
+
+        // Control: the same teacher renames a group the page lists.
+        $response = $this->call_modal((int) $listed->id, $rename('Renamed by the teacher'));
+        $this->assertFalse($response['error'], $response['exception']->message ?? '');
+        $this->assertSame('Renamed by the teacher', $DB->get_field('groups', 'name', ['id' => $listed->id]));
+
+        // Control: a viewhiddengroups holder renames the hidden group.
+        $this->setAdminUser();
+        $response = $this->call_modal((int) $hidden->id, $rename('Renamed by the admin'));
+        $this->assertFalse($response['error'], $response['exception']->message ?? '');
+        $this->assertSame('Renamed by the admin', $DB->get_field('groups', 'name', ['id' => $hidden->id]));
+    }
+
+    /**
+     * A group id that does not exist, a group of a course the caller may not
+     * enter and a hidden group of their own course all get the same answer,
+     * so the modal is no oracle of which ids exist. The listed group opens
+     * (control).
+     *
+     * @return void
+     */
+    public function test_a_missing_group_reads_like_one_out_of_reach(): void {
+        global $DB;
+        [, $listed, $hidden, $teacher] = $this->setup_hidden_group();
+        $othercourse = $this->getDataGenerator()->create_course();
+        $foreign = $this->getDataGenerator()->create_group(['courseid' => $othercourse->id]);
+        $missing = (int) $DB->get_field_sql('SELECT MAX(id) FROM {groups}') + 1000;
+        $this->setUser($teacher);
+
+        // The foreign group is refused by core's require_login(); the other two must read like it.
+        $message = get_string('requireloginerror', 'error');
+        foreach (['foreign' => (int) $foreign->id, 'missing' => $missing, 'hidden' => (int) $hidden->id] as $case => $id) {
+            $response = $this->call_modal($id);
+            $this->assertTrue($response['error'], "The {$case} group opened.");
+            $this->assertSame('requireloginerror', $response['exception']->errorcode, "The {$case} group answered differently.");
+            $this->assertStringStartsWith($message, $response['exception']->message, "The {$case} group answered differently.");
+        }
+
+        // Control: a group the page lists opens.
+        $response = $this->call_modal((int) $listed->id);
+        $this->assertFalse($response['error'], $response['exception']->message ?? '');
+    }
+
+    /**
+     * A negative seat count is refused by the modal as by the inline save, even
+     * where the seats field's own minimum was cleared; zero is accepted (control).
+     *
+     * @return void
+     */
+    public function test_a_negative_seat_count_is_refused(): void {
+        [, $group] = $this->setup_course();
+        \local_groupdist\local\fields::reset_field_cache();
+        \local_groupdist\local\fields::ensure_fields_exist();
+        \local_groupdist\local\fields::reset_field_cache();
+        $this->clear_seats_minimum();
+
+        $seats = 'customfield_' . \local_groupdist\local\fields::SHORTNAME_SEATS;
+        $submit = function (string $seatsvalue) use ($group, $seats): group_settings_form {
+            return $this->make_form((int) $group->id, [
+                'name' => $group->name,
+                'description_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => 0],
+                $seats => $seatsvalue,
+                $seats . '_maximum' => SQL_INT_MAX + 1,
+                'customfield_' . \local_groupdist\local\fields::SHORTNAME_LOCATION => '',
+            ]);
+        };
+
+        $form = $submit('-1');
+        $this->assertFalse($form->is_validated());
+        $errors = $this->mform($form)->_errors;
+        $this->assertSame(get_string('minimumvalueerror', 'customfield_number', 0), $errors[$seats] ?? null);
+        $this->assertSame([$seats], array_keys($errors));
+
+        $form = $submit('0');
+        $this->assertTrue($form->is_validated(), 'Did not validate: ' . json_encode($this->mform($form)->_errors));
+    }
+
+    /**
+     * Clear the seats field's configured minimum, as an admin can on the group
+     * custom fields page, through the handler so its cached fields see it.
+     *
+     * @return void
+     */
+    private function clear_seats_minimum(): void {
+        $handler = \core_group\customfield\group_handler::create();
+        $field = \local_groupdist\local\fields::get_seats_field();
+        $handler->save_field_configuration($field, (object) [
+            'configdata' => ['minimumvalue' => ''] + $field->get('configdata'),
+        ]);
+        \local_groupdist\local\fields::reset_field_cache();
+
+        foreach ($handler->get_fields() as $candidate) {
+            if ($candidate->get('shortname') === \local_groupdist\local\fields::SHORTNAME_SEATS) {
+                $this->assertSame('', (string) $candidate->get_configdata_property('minimumvalue'));
+                return;
+            }
+        }
+        $this->fail('The seats field is missing.');
+    }
+
+    /**
+     * The two errors that repeat what the caller typed or uploaded escape it:
+     * core prints a form element's error through a triple stash.
+     *
+     * The name carries the characters as typed. A file name cannot: core's
+     * file storage cleans it with PARAM_FILE, which strips every character
+     * s() would escape, so the test pins that stripping instead.
+     *
+     * @return void
+     */
+    public function test_errors_escape_the_name_and_the_file_name(): void {
+        global $USER;
+        [$course, $group] = $this->setup_course();
+        $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Ana & Bruno']);
+
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string([
+            'contextid' => \core\context\user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftid,
+            'filepath' => '/',
+            'filename' => 'a&b.png',
+        ], 'not an image at all');
+
+        $form = $this->make_form((int) $group->id, [
+            'name' => 'Ana & Bruno',
+            'description_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => 0],
+            'imagefile' => $draftid,
+        ]);
+        $this->assertFalse($form->is_validated());
+        $errors = $this->mform($form)->_errors;
+        $this->assertStringContainsString('Ana &amp; Bruno', $errors['name']);
+        $this->assertStringNotContainsString('Ana & Bruno', $errors['name']);
+        $this->assertStringContainsString('"ab.png"', $errors['imagefile']);
+    }
 }

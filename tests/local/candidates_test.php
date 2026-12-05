@@ -482,4 +482,66 @@ final class candidates_test extends \advanced_testcase {
         $this->assertSame('55.00000', $fetch((int) $own->id)[(int) $user->id]->affinity0);
         $this->assertNull($fetch((int) $foreign->id)[(int) $user->id]->affinity0);
     }
+
+    /**
+     * Every per-user lookup gives the same answer in chunks as in one IN list:
+     * with chunks of two ids, five candidates cross two boundaries in each of
+     * the profile field, cohort, group and grade lookups and the
+     * future-enrolment marker, and every column still carries a value.
+     *
+     * @return void
+     */
+    public function test_chunked_lookups_give_the_unchunked_answer(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        require_once($CFG->dirroot . '/group/lib.php');
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        require_once($CFG->dirroot . '/local/groupdist/tests/fixtures/small_chunk_candidates.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $field = $generator->create_custom_profile_field(['shortname' => 'team', 'name' => 'Team', 'datatype' => 'text']);
+        $cohort = $generator->create_cohort();
+        $source = $generator->create_group(['courseid' => $course->id]);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm']);
+
+        for ($i = 0; $i < 5; $i++) {
+            $user = $generator->create_and_enrol($course);
+            profile_save_custom_fields($user->id, ['team' => 'T' . ($i % 2)]);
+            if ($i % 2) {
+                cohort_add_member($cohort->id, $user->id);
+                groups_add_member($source->id, $user->id);
+            }
+            $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $user->id, 'grade' => 50 + $i]);
+        }
+        $future = $generator->create_user();
+        $generator->enrol_user($future->id, $course->id, 'student', 'manual', time() + DAYSECS);
+
+        $this->setAdminUser();
+        $options = $this->make_options($course->id, [
+            'onlyactive' => 1,
+            'includefuture' => 1,
+            'affinityrules' => [
+                ['source' => 'profile_' . $field->id, 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'cohort_' . $cohort->id, 'mode' => options::AFFINITY_APART],
+                ['source' => 'group_' . $source->id, 'mode' => options::AFFINITY_APART],
+                ['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]);
+
+        $before = $DB->perf_get_queries();
+        $whole = candidates::fetch($options, $context);
+        $single = $DB->perf_get_queries() - $before;
+        $before = $DB->perf_get_queries();
+        $chunked = small_chunk_candidates::fetch($options, $context);
+        $this->assertGreaterThan($single, $DB->perf_get_queries() - $before, 'The lookups did not run in chunks.');
+
+        $this->assertCount(6, $whole);
+        $this->assertEquals($whole, $chunked);
+        foreach (['affinity0', 'affinity1', 'affinity2', 'affinity3'] as $column) {
+            $this->assertNotEmpty(array_filter(array_column($whole, $column)), "The {$column} column is empty.");
+        }
+        $this->assertSame(1, count(array_filter(array_column($whole, 'futurestart'))));
+    }
 }

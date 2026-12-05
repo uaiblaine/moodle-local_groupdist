@@ -17,9 +17,20 @@
 namespace local_groupdist\local;
 
 /**
- * Who may preview and apply which distribution options in a course: one rule
- * for every door, so the preview web service, the options form, apply.php and
- * the adhoc apply task cannot drift apart.
+ * Who may act in a course through this plugin, and with which options: one
+ * rule per effect, called by every door, so no door carries a copy.
+ *
+ * - Distributing (the button, distribute.php, status.php, the preview and both
+ *   search web services, apply.php and the adhoc task): {@see self::may_distribute()}.
+ * - Editing groups (the button, bulkedit.php, save_group_fields and the
+ *   settings modal): {@see self::may_manage_groups()}.
+ * - Reading the log: {@see auditaccess}, on the same two parts.
+ *
+ * Each asks a capability AND an active way in as staff ({@see self::enters()}):
+ * a role outlives a suspended or ended enrolment, and require_login() and
+ * validate_context() let such a teacher in as a guest where a guest method
+ * has no password. tests/local/every_door_test.php lists the doors from the
+ * tree.
  *
  * Every check reads the acting user ($USER): the page or web service caller,
  * or under cron the teacher who queued the task.
@@ -104,16 +115,97 @@ class access {
      * A course capability names a role, not a reader who may still enter:
      * core keeps the role of a suspended or ended enrolment, and cron does not
      * run require_login(), so the task also asks for an active way in as staff
-     * ({@see self::enters()}).
+     * and the group scope ({@see self::may_distribute()}).
      *
      * @param options $options The options to apply.
      * @param \core\context\course $context The course context.
      * @return bool True when the apply may go ahead.
      */
     public static function may_apply(options $options, \core\context\course $context): bool {
+        return self::may_distribute($context)
+            && self::refused_option($options, $context) === null;
+    }
+
+    /**
+     * Whether the acting user may distribute participants in this course.
+     *
+     * The capability, an active way in as staff, and the group scope: a
+     * distribution previews and places every participant of the course, so in
+     * a course in separate groups it needs moodle/site:accessallgroups, as
+     * reading the log does.
+     *
+     * @param \core\context\course $context The course context.
+     * @return bool True when every condition holds.
+     */
+    public static function may_distribute(\core\context\course $context): bool {
         return has_capability('local/groupdist:distribute', $context)
             && self::enters($context)
-            && self::refused_option($options, $context) === null;
+            && self::group_scope_allows($context);
+    }
+
+    /**
+     * Refuse a user who may not distribute participants in this course.
+     *
+     * Each refusal is a required_capability_exception ('nopermissions'), the
+     * answer a missing capability gives, so the doors tell no reason apart.
+     *
+     * @param \core\context\course $context The course context.
+     * @return void
+     * @throws \required_capability_exception When a condition fails.
+     */
+    public static function require_distribute(\core\context\course $context): void {
+        require_capability('local/groupdist:distribute', $context);
+        if (!self::enters($context)) {
+            throw new \required_capability_exception($context, 'local/groupdist:distribute', 'nopermissions', '');
+        }
+        if (!self::group_scope_allows($context)) {
+            throw new \required_capability_exception($context, 'moodle/site:accessallgroups', 'nopermissions', '');
+        }
+    }
+
+    /**
+     * Whether the acting user may edit the course's groups through this plugin.
+     *
+     * moodle/course:managegroups, as core's group pages ask, and an active way
+     * in as staff. No group scope: core's group pages show every group of the
+     * course to a managegroups holder whatever the group mode.
+     *
+     * @param \core\context\course $context The course context.
+     * @return bool True when both hold.
+     */
+    public static function may_manage_groups(\core\context\course $context): bool {
+        return has_capability('moodle/course:managegroups', $context) && self::enters($context);
+    }
+
+    /**
+     * Refuse a user who may not edit the course's groups through this plugin.
+     *
+     * @param \core\context\course $context The course context.
+     * @return void
+     * @throws \required_capability_exception When a condition fails.
+     */
+    public static function require_manage_groups(\core\context\course $context): void {
+        require_capability('moodle/course:managegroups', $context);
+        if (!self::enters($context)) {
+            throw new \required_capability_exception($context, 'moodle/course:managegroups', 'nopermissions', '');
+        }
+    }
+
+    /**
+     * Whether the course's group mode lets the acting user reach every participant.
+     *
+     * The course's own group mode, not a forced one, as
+     * {@see profilefields::can_read_grades()} reads it.
+     *
+     * @param \core\context\course $context The course context.
+     * @return bool False only in a separate-groups course without accessallgroups.
+     */
+    public static function group_scope_allows(\core\context\course $context): bool {
+        global $CFG;
+        require_once($CFG->libdir . '/grouplib.php');
+
+        $groupmode = groups_get_course_groupmode(get_course($context->instanceid));
+        return $groupmode != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $context);
     }
 
     /**
@@ -122,12 +214,17 @@ class access {
      * The course must be visible to them, and they either view it without
      * enrolment (moodle/course:view) or hold an active enrolment. Never
      * can_access_course(): it grants temporary guest access where a guest
-     * method has no password.
+     * method has no password. The site course is never entered: its groups are
+     * no course's, and get_enrolled_join() reads every user of the site there.
      *
      * @param \core\context\course $context The course context.
      * @return bool True when they may enter.
      */
     public static function enters(\core\context\course $context): bool {
+        // SITEID is the site record's id as the database returned it, a string.
+        if ((int) $context->instanceid === (int) SITEID) {
+            return false;
+        }
         $course = get_course($context->instanceid);
         if (!$course->visible && !has_capability('moodle/course:viewhiddencourses', $context)) {
             return false;

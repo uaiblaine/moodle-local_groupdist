@@ -56,8 +56,9 @@ class hook_callbacks {
             return;
         }
 
-        $candistribute = has_capability('local/groupdist:distribute', $context);
-        $canbulkedit = has_capability('moodle/course:managegroups', $context);
+        // The doors' own rules, so a button never leads to a refusal.
+        $candistribute = \local_groupdist\local\access::may_distribute($context);
+        $canbulkedit = \local_groupdist\local\access::may_manage_groups($context);
         if (!$candistribute && !$canbulkedit) {
             return;
         }

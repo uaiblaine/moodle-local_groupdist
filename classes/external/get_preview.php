@@ -155,7 +155,7 @@ class get_preview extends external_api {
         if (isguestuser()) {
             throw new \moodle_exception('noguest');
         }
-        require_capability('local/groupdist:distribute', $context);
+        access::require_distribute($context);
 
         $options = options::from_array($params);
         // The rules, the role and the cohort, by the rule apply.php and the task ask too.

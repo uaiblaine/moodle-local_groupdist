@@ -502,4 +502,112 @@ final class backup_restore_test extends \advanced_testcase {
         $this->assertTrue($sections[0]['deleted']);
         $this->assertSame(4, $sections[0]['membertotal']);
     }
+
+    /**
+     * A restore plugin over a task whose root settings are the given ones.
+     *
+     * @param array $settings Setting name => value; a name left out does not exist.
+     * @return \restore_local_groupdist_plugin The plugin.
+     */
+    private function plugin_with_settings(array $settings): \restore_local_groupdist_plugin {
+        $task = $this->createMock(\restore_task::class);
+        $task->method('setting_exists')->willReturnCallback(fn(string $name): bool => array_key_exists($name, $settings));
+        $task->method('get_setting_value')->willReturnCallback(fn(string $name) => $settings[$name]);
+        $step = $this->createMock(\restore_structure_step::class);
+        $step->method('get_task')->willReturn($task);
+        return new \restore_local_groupdist_plugin('local', 'groupdist', $step);
+    }
+
+    /**
+     * The audit rows name participants, so a restore brings them only with the
+     * users, whatever the logs setting says. Core makes logs depend on users in
+     * its own plan; the plugin asks both, as its backup side does.
+     *
+     * Control: both settings on.
+     *
+     * @return void
+     */
+    public function test_the_audit_needs_the_users_setting_too(): void {
+        $method = new \ReflectionMethod(\restore_local_groupdist_plugin::class, 'include_audit');
+        $this->assertFalse($method->invoke($this->plugin_with_settings(['logs' => true, 'users' => false])));
+        $this->assertFalse($method->invoke($this->plugin_with_settings(['logs' => true])));
+        $this->assertFalse($method->invoke($this->plugin_with_settings(['logs' => false, 'users' => true])));
+        $this->assertTrue($method->invoke($this->plugin_with_settings(['logs' => true, 'users' => true])));
+    }
+
+    /**
+     * A restored snapshot keeps only core's four visibility values; anything
+     * else, from whatever site made the backup, is stored as NONE.
+     *
+     * Control: a known value and a snapshot entry without the key pass unchanged.
+     *
+     * @return void
+     */
+    public function test_a_restored_snapshot_keeps_only_core_visibilities(): void {
+        $method = new \ReflectionMethod(\restore_local_groupdist_plugin::class, 'remap_groupsjson');
+        $plugin = $this->plugin_with_settings([]);
+        $snapshot = [
+            ['id' => 0, 'name' => 'a', 'visibility' => 9],
+            ['id' => 0, 'name' => 'b', 'visibility' => 'open'],
+            ['id' => 0, 'name' => 'c', 'visibility' => -1],
+            ['id' => 0, 'name' => 'd', 'visibility' => GROUPS_VISIBILITY_MEMBERS],
+            ['id' => 0, 'name' => 'e'],
+        ];
+        $restored = json_decode($method->invoke($plugin, json_encode($snapshot)), true);
+        $this->assertSame(
+            [GROUPS_VISIBILITY_NONE, GROUPS_VISIBILITY_NONE, GROUPS_VISIBILITY_NONE, GROUPS_VISIBILITY_MEMBERS],
+            array_column($restored, 'visibility')
+        );
+        $this->assertArrayNotHasKey('visibility', $restored[4]);
+    }
+
+    /**
+     * A restored run whose participants did not all travel loses the warning
+     * values only they held, as a deletion would: a backup made before
+     * deletions erased them still carries them.
+     *
+     * Control: a run of the same backup whose holders travelled keeps its value.
+     *
+     * @return void
+     */
+    public function test_a_restore_erases_values_no_restored_participant_holds(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Alpha', 'Beta'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $generator->create_and_enrol($course, 'student', ['city' => 'Olinda']);
+        }
+        $this->setAdminUser();
+        $runids = [];
+        foreach ([42, 43] as $seed) {
+            $options = options::from_array([
+                'courseid' => $course->id,
+                'groupids' => $groupids,
+                'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+                'roleid' => (int) current(get_archetype_roles('student'))->id,
+                'seed' => $seed,
+            ]);
+            $runids[$seed] = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        }
+        // The first run's participants pseudonymised the way earlier versions did: warnings untouched.
+        $DB->set_field('local_groupdist_run_user', 'userid', 0, ['runid' => $runids[42]]);
+        $DB->set_field('local_groupdist_run_user', 'valuesjson', '', ['runid' => $runids[42]]);
+
+        $newcourseid = $this->restore_course($this->backup_course($course), $course, '_wv');
+        $values = [];
+        foreach ($DB->get_records('local_groupdist_run', ['courseid' => $newcourseid], 'seed') as $run) {
+            $apart = array_filter(
+                json_decode($run->warningsjson, true),
+                fn(array $warning): bool => $warning['type'] === \local_groupdist\local\allocator::WARNING_APART
+            );
+            $values[(int) $run->seed] = array_column($apart, 'value');
+        }
+        $this->assertSame([42 => [''], 43 => ['Olinda']], $values);
+    }
 }

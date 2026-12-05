@@ -23,6 +23,7 @@
  */
 
 use local_groupdist\local\ruleset;
+use local_groupdist\local\runlog;
 
 /**
  * Restores the distribution audit log into the target course.
@@ -54,6 +55,9 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
 
     /** @var array Old group id => stand-in id, for the run being restored. */
     protected array $unmappedgroups = [];
+
+    /** @var int[] The runs this restore wrote, for {@see self::after_execute_course()}. */
+    protected array $restoredrunids = [];
 
     /**
      * Declare the audit log paths inside course.xml.
@@ -93,6 +97,23 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
 
         $newid = $DB->insert_record('local_groupdist_run', $data);
         $this->set_mapping($this->get_namefor('run'), $oldid, $newid);
+        $this->restoredrunids[] = (int) $newid;
+    }
+
+    /**
+     * Erase the warning values no restored participant holds.
+     *
+     * A participant missing from the backup is restored pseudonymised, so a
+     * value only they held would name nobody left in the run: the same rule
+     * as a deletion ({@see runlog::erase_orphan_warning_values()}). Called by
+     * core once every row of the course structure is in.
+     *
+     * @return void
+     */
+    public function after_execute_course() {
+        if ($this->restoredrunids) {
+            runlog::erase_orphan_warning_values($this->restoredrunids);
+        }
     }
 
     /**
@@ -133,12 +154,16 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
      *
      * Follows the restore-side "logs" root setting, which is on by default when
      * the backup carried logs and off and unchangeable when it did not. The
-     * existence probe guards plans that define no such setting.
+     * existence probe guards plans that define no such setting. The "users"
+     * setting is asked too, as the backup side asks it: core makes "logs"
+     * depend on it, and the rows name participants, so they never come
+     * without them.
      *
      * @return bool True to restore the audit rows.
      */
     protected function include_audit(): bool {
-        return $this->task->setting_exists('logs') && (bool) $this->get_setting_value('logs');
+        return $this->task->setting_exists('logs') && (bool) $this->get_setting_value('logs')
+            && $this->task->setting_exists('users') && (bool) $this->get_setting_value('users');
     }
 
     /**
@@ -169,9 +194,12 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
     /**
      * Remap the ids keying the stored groups snapshot to the restored groups.
      *
-     * Names, seats, counts and visibility stay exactly as recorded — only the
-     * id keys move, so the audit UI keeps pairing members with snapshot
-     * entries and detecting which groups still exist ({@see self::map_group()}).
+     * Names, seats and counts stay as recorded — the id keys move, so the
+     * audit UI keeps pairing members with snapshot entries and detecting which
+     * groups still exist ({@see self::map_group()}). A recorded visibility
+     * outside core's four values is stored as NONE, the most hidden, since the
+     * backup may come from any site; the reader also never shows a restored
+     * group more openly than the live group ({@see auditreader}).
      *
      * @param string $groupsjson The stored snapshot JSON.
      * @return string The remapped snapshot JSON.
@@ -185,6 +213,11 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
             $oldid = is_array($group) ? (int) ($group['id'] ?? 0) : 0;
             if ($oldid !== 0) {
                 $groups[$i]['id'] = $this->map_group($oldid);
+            }
+            if (is_array($group) && array_key_exists('visibility', $group)) {
+                $visibility = is_numeric($group['visibility']) ? (int) $group['visibility'] : null;
+                $known = [GROUPS_VISIBILITY_ALL, GROUPS_VISIBILITY_MEMBERS, GROUPS_VISIBILITY_OWN, GROUPS_VISIBILITY_NONE];
+                $groups[$i]['visibility'] = in_array($visibility, $known, true) ? $visibility : GROUPS_VISIBILITY_NONE;
             }
         }
         return json_encode($groups);

@@ -73,12 +73,20 @@ class runlog {
         $options = $distribution->options;
         $rules = [];
         foreach ($options->affinityrules->get_rules() as $rule) {
-            $rules[] = $rule + [
+            $entry = $rule + [
                 'label' => profilefields::get_label($rule['source'], $context),
                 // The reader shows Yes and No from this flag, so a field whose
                 // type changes later never reinterprets the stored values.
                 'checkbox' => profilefields::is_checkbox_source($rule['source']),
             ];
+            if (ruleset::is_grade_source($rule['source'])) {
+                /* Same reason for a grade: the decimals and scale items as they
+                   were, so a later change to the item, or its deletion, never
+                   reinterprets the stored grades. */
+                $entry['grade'] = profilefields::get_grade_display($rule['source'], $context)
+                    ?? ['decimals' => 2, 'scale' => []];
+            }
+            $rules[] = $entry;
         }
         $groups = [];
         foreach ($distribution->groups as $group) {

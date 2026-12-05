@@ -88,6 +88,22 @@ class runlog {
             }
             $rules[] = $entry;
         }
+        /* Each destination's visibility as it was when the run wrote into it:
+           the log hides a group from a reader the way core hid it then
+           ({@see auditreader}), whatever happens to the group later. Read from
+           the table, in the course, like distribution::get_destination_groups(). */
+        $visibility = [];
+        $groupids = array_column($distribution->groups, 'id');
+        if ($groupids) {
+            [$insql, $inparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, 'gv');
+            $visibility = $DB->get_records_select_menu(
+                'groups',
+                "courseid = :courseid AND id {$insql}",
+                $inparams + ['courseid' => (int) $options->courseid],
+                '',
+                'id, visibility'
+            );
+        }
         $groups = [];
         foreach ($distribution->groups as $group) {
             $groups[] = [
@@ -95,6 +111,8 @@ class runlog {
                 'name' => $group['name'],
                 'seats' => $group['seats'],
                 'current' => $group['current'],
+                // A group gone before the snapshot is written is recorded as the most hidden.
+                'visibility' => (int) ($visibility[$group['id']] ?? GROUPS_VISIBILITY_NONE),
             ];
         }
 

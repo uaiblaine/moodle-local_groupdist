@@ -70,6 +70,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A count of one participant without a grade, or without a value in a rule's field, reads in the
   singular ("1 participant has no grade…", "1 participant without a value") in the preview's
   warning and rules report and in the distribution log, instead of "1 participants" (2025100608).
+- A distribution over a course with tens of thousands of candidates no longer fails on
+  PostgreSQL's limit of 65535 placeholders: the per-participant lookups behind profile field,
+  cohort, group and grade rules and the future-enrolment marker run in chunks of 1000 ids, with
+  the same result (2025100609).
+- A posted overbooking above 99 is held to 99 by the preview web service and the apply, the range
+  the options form accepts; and the group settings modal refuses a negative seat count, as the
+  inline save does, even where the seats field's minimum was cleared (2025100609).
+- The *Seats* and *Location* fields and their category, re-created when an administrator deleted
+  them, are named in the site's default language, never in the language of the teacher whose
+  request re-created them (2025100609).
+
+### Security
+
+- The group settings modal of the bulk edit table edits only the groups the bulk edit page lists
+  to the caller, like every other door to them: a group the caller may not see (a hidden group
+  without `moodle/course:viewhiddengroups`) is refused. A missing group id and a group in a course
+  the caller may not enter now read alike, so the modal no longer tells which ids exist
+  (2025100609).
+- A password-type custom profile field is no longer offered as a rule source, and the options
+  form, the preview web service and the apply refuse it in a new rule; runs recorded with one keep
+  reading as they were written. In the bulk edit table, a password-type group custom text field is
+  drawn as a password input (2025100609).
+- The background apply asks again, when it runs, whether the teacher who queued it may still
+  apply the distribution: the course must exist, the teacher must still hold
+  `local/groupdist:distribute` and an active way into the course (a suspended or ended
+  enrolment keeps the role, so the capability alone does not tell), and every rule's source, the role and the cohort must still be
+  available to them. Otherwise the run is aborted and the teacher is told, without a retry
+  (2025100609).
+- Two applies of one course can no longer decide on the same state: `apply.php` holds a course
+  lock from its pending-task and used-seed checks through the write or the queueing of the
+  background task, and the task holds it around its recompute and write. A second apply that
+  cannot get it within five seconds goes to the status page; a task that cannot get it is run
+  again a minute later, which core does not count as a failure (2025100609).
+- The member filter's role menu offers only the roles core's own auto-create groups page offers
+  (the course's profile roles the user may see), and the preview web service, the options form and
+  the apply refuse any other role (2025100609).
+- The group settings modal's title, its "group name already exists" error and its "invalid file
+  type" error escape the group name and the uploaded file name, and the bulk edit table keeps only
+  column keys it knows from the stored hidden-columns preference (2025100609).
+- In a course in separate groups the distribution log is read only by holders of
+  `moodle/site:accessallgroups`, and only by someone who enters the course as staff (a
+  teacher whose enrolment is suspended or ended is refused, even where guest access lets them
+  in); the run list, the run detail, both web services, the course *Reports* link and the
+  button on the progress page ask the same rule (2025100609).
+- The distribution log leaves out the destination groups the reader may not see (hidden
+  groups, and a members-only group to a non-member), with their participants, in the sections,
+  the searches, the counts, the run totals of the run page and the run list, and the "Why
+  here?" lines. Run-wide warning counts other than seats are not recounted. A run records each group's visibility at
+  apply time; runs recorded before read the group's current visibility (2025100609).
+- A masked group or cohort rule reads "A group hidden from you" or "A cohort hidden from you"
+  instead of the recorded name, and its warnings no longer count participants or name values
+  (2025100609).
+- A rule on a password text profile field is masked for every reader, administrators included:
+  runs recorded before such fields were refused as sources, or before a field became a
+  password, keep the plaintext values (2025100609).
+- A run id of another course and a run id that does not exist get the same answer from the page
+  and the web services (2025100609).
+- A deleted account reads as a removed participant (no name, no profile link) in the run list,
+  the run detail and the "Why here?" peers, and is not found by the participant search
+  (2025100609).
+- A restored run points its group rules at the restored groups; a group left behind gets a
+  negative stand-in id, never the source course's id. Grade item rules are masked after a
+  restore, and profile field and cohort rules too when the backup comes from another site.
+  Stored warnings are read through an allowlist of types with numeric fields cast, and recorded
+  labels and warning values are formatted when read. Runs restored before this version keep
+  their rules as they were (2025100609).
+- The privacy metadata declares the run's warnings, which can name a rule value shared by
+  several participants (2025100609).
 
 ## v5.1-r3 (2025100602) - 2026-10-29
 

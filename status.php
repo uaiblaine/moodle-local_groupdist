@@ -87,7 +87,7 @@ if ($task && $hasindicator) {
     } else {
         echo $OUTPUT->notification(get_string('applyfinished', 'local_groupdist'), \core\output\notification::NOTIFY_SUCCESS);
     }
-    if ($run && has_capability('local/groupdist:viewauditlog', $context)) {
+    if ($run && \local_groupdist\local\auditaccess::can_read($context)) {
         echo $OUTPUT->single_button(
             new moodle_url('/local/groupdist/audit.php', ['id' => $course->id, 'run' => $run->id]),
             get_string('auditlog', 'local_groupdist'),

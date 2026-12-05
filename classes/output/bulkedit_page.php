@@ -111,6 +111,9 @@ class bulkedit_page implements \renderable, \templatable {
                 'isseats' => $isseats,
                 'isnumber' => $isnumber,
                 'istext' => $type === 'text',
+                /* A password-type text field stays inline-editable (core's own group
+                   form puts the stored value in a password input too), drawn as one. */
+                'ispassword' => $type === 'text' && !empty($field->get_configdata_property('ispassword')),
                 'isselect' => $type === 'select',
                 'ischeckbox' => $type === 'checkbox',
                 'isreadonly' => $computed || !in_array($type, self::INLINE_TYPES, true),
@@ -223,8 +226,6 @@ class bulkedit_page implements \renderable, \templatable {
             );
         }
 
-        // Column visibility is a per-user preference (csv of column keys).
-        $hidden = array_filter(explode(',', (string) get_user_preferences('local_groupdist_bulkedit_hiddencols', '')));
         $menucolumns = [];
         $togglable = array_merge(
             [
@@ -238,11 +239,17 @@ class bulkedit_page implements \renderable, \templatable {
                 // Seats stays visible: it is the capacity field the distribution reads.
                 continue;
             }
-            $menucolumns[] = [
-                'key' => $column['key'],
-                'label' => $column['label'],
-                'visible' => !in_array($column['key'], $hidden, true),
-            ];
+            $menucolumns[] = ['key' => $column['key'], 'label' => $column['label']];
+        }
+
+        /* Column visibility is a per-user preference (csv of column keys), which
+           the web service stores as the client sends it: only keys of columns
+           the menu offers are kept, so a stale or forged value hides nothing
+           else and never reaches bulkedit.js's selectors. */
+        $stored = explode(',', (string) get_user_preferences('local_groupdist_bulkedit_hiddencols', ''));
+        $hidden = array_values(array_intersect(array_column($menucolumns, 'key'), $stored));
+        foreach ($menucolumns as $index => $column) {
+            $menucolumns[$index]['visible'] = !in_array($column['key'], $hidden, true);
         }
 
         return [

@@ -55,6 +55,9 @@ class options {
     /** @var string[] Every affinity strategy, the allowlist {@see ruleset::from_array()} checks. */
     public const AFFINITY_MODES = [self::AFFINITY_TOGETHER, self::AFFINITY_APART, self::AFFINITY_BALANCE];
 
+    /** @var int Most extra members a group may take beyond its seats. */
+    public const MAX_OVERBOOK = 99;
+
     /** @var string[] Native user table columns offered as affinity sources. */
     public const NATIVE_AFFINITY_FIELDS = ['city', 'department', 'institution', 'country'];
 
@@ -132,7 +135,8 @@ class options {
         $maxrules = (count($rawrules) > 1) ? self::max_affinity_rules() : ruleset::DEFAULT_MAX_RULES;
         $options->affinityrules = ruleset::from_array($rawrules, $maxrules);
         $options->useseats = !empty($data['useseats']);
-        $options->overbook = max(0, (int) ($data['overbook'] ?? 0));
+        // The range options_form::validation() accepts; the web service and apply.php post it unchecked.
+        $options->overbook = min(self::MAX_OVERBOOK, max(0, (int) ($data['overbook'] ?? 0)));
         $options->seed = (int) ($data['seed'] ?? 0);
 
         $allocations = [

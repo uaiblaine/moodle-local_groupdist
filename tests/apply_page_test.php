@@ -196,6 +196,142 @@ final class apply_page_test extends \advanced_testcase {
     }
 
     /**
+     * A course with one group, two students and a teacher, and the POST of a
+     * plan for it, previewed by the teacher; the plan places students only.
+     *
+     * @param array $overrides Options to set on top of the defaults.
+     * @return array [course, group, teacher, post].
+     */
+    private function make_post(array $overrides = []): array {
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_and_enrol($course, 'student', ['city' => 'Recife']);
+        $generator->create_and_enrol($course, 'student', ['city' => 'Olinda']);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $options = options::from_array($overrides + [
+            'courseid' => $course->id,
+            'groupids' => [(int) $group->id],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'ignoregrouped' => 1,
+            'onlyactive' => 1,
+            'seed' => 515,
+        ]);
+        $this->setUser($teacher);
+        $post = $this->flatten($options) + ['fingerprint' => distribution::build($options, $context)->fingerprint];
+        return [$course, $group, $teacher, $post];
+    }
+
+    /**
+     * An apply that cannot take the course's apply lock (another apply of the
+     * course holds it) decides nothing: no run is recorded and nothing is
+     * written. The same POST is applied once the lock is free (control).
+     *
+     * Changes that must make it fail: apply.php no longer taking the lock.
+     *
+     * @return void
+     */
+    public function test_an_apply_waits_for_the_course_lock(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/local/groupdist/tests/fixtures/refusing_lock_factory.php');
+        $this->resetAfterTest();
+        [$course, $group, , $post] = $this->make_post();
+
+        refusing_lock_factory::$asked = [];
+        $CFG->lock_factory = '\\' . refusing_lock_factory::class;
+        try {
+            $this->post_apply($post);
+        } finally {
+            unset($CFG->lock_factory);
+        }
+        $this->assertContains('apply_' . $course->id, refusing_lock_factory::$asked);
+        $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
+
+        $this->post_apply($post);
+        $this->assertSame(1, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(2, $DB->count_records('groups_members', ['groupid' => $group->id]));
+    }
+
+    /**
+     * A role filter the teacher may not see is refused before anything is
+     * recorded or written, although the role is assigned in the course; the
+     * student role is applied (control).
+     *
+     * @return void
+     */
+    public function test_a_role_the_teacher_may_not_see_is_refused(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $unseen = $generator->create_role(['shortname' => 'unseen']);
+        $student = (int) $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        [$course, $group, , $post] = $this->make_post(['roleid' => $unseen]);
+        $context = \core\context\course::instance($course->id);
+        role_assign($unseen, $generator->create_and_enrol($course)->id, $context->id);
+        $this->assertArrayHasKey($unseen, get_profile_roles($context));
+
+        $this->post_apply($post, 'invaliddata');
+        $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
+
+        $options = options::from_array(['roleid' => $student] + $this->unflatten($post));
+        $this->post_apply($this->flatten($options) + ['fingerprint' => distribution::build($options, $context)->fingerprint]);
+        $this->assertSame(1, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(3, $DB->count_records('groups_members', ['groupid' => $group->id]));
+    }
+
+    /**
+     * A rule on a password profile field is refused before anything is
+     * recorded or written; the same rule on a plain text field is applied
+     * (control).
+     *
+     * @return void
+     */
+    public function test_a_password_field_rule_is_refused(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $this->resetAfterTest();
+        $sources = [];
+        foreach (['secret' => 1, 'plain' => 0] as $shortname => $ispassword) {
+            $field = $this->getDataGenerator()->create_custom_profile_field([
+                'shortname' => $shortname,
+                'name' => 'Field ' . $shortname,
+                'datatype' => 'text',
+                'visible' => PROFILE_VISIBLE_ALL,
+                'param3' => $ispassword,
+            ]);
+            $sources[$shortname] = 'profile_' . $field->id;
+        }
+        $rule = function (string $source): array {
+            return ['affinityrules' => [['source' => $source, 'mode' => options::AFFINITY_TOGETHER]]];
+        };
+        [$course, $group, , $post] = $this->make_post($rule($sources['secret']));
+        $context = \core\context\course::instance($course->id);
+
+        $this->post_apply($post, 'invaliddata');
+        $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
+
+        $options = options::from_array($rule($sources['plain']) + $this->unflatten($post));
+        $this->post_apply($this->flatten($options) + ['fingerprint' => distribution::build($options, $context)->fingerprint]);
+        $this->assertSame(1, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(2, $DB->count_records('groups_members', ['groupid' => $group->id]));
+    }
+
+    /**
+     * The options a flattened POST carries, the ruleset left out.
+     *
+     * @param array $post The flattened POST.
+     * @return array Options keyed by property name.
+     */
+    private function unflatten(array $post): array {
+        unset($post['affinityrulesources'], $post['affinityrulemodes'], $post['fingerprint']);
+        return $post;
+    }
+
+    /**
      * The groups among the given ones that a user belongs to.
      *
      * @param int $userid The user id.

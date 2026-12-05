@@ -27,6 +27,7 @@
 
 import Ajax from 'core/ajax';
 import ModalForm from 'core_form/modalform';
+import Mustache from 'core/mustache';
 import Notification from 'core/notification';
 import Tooltip from 'theme_boost/bootstrap/tooltip';
 import {add as addToast} from 'core/toast';
@@ -158,7 +159,7 @@ const showCellError = (cell, message) => {
     if (state.hiddencols.has(cell.dataset.colkey)) {
         // A refused cell in a collapsed column could not be seen or corrected, so the column opens.
         setColumnVisible(cell.dataset.colkey, true, false);
-        const toggle = document.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + cell.dataset.colkey + '"]');
+        const toggle = document.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + CSS.escape(cell.dataset.colkey) + '"]');
         if (toggle) {
             toggle.checked = true;
         }
@@ -240,7 +241,7 @@ const applyFilter = () => {
  * @param {Boolean} persist Whether to store the preference.
  */
 const setColumnVisible = (key, visible, persist) => {
-    document.querySelectorAll('[data-colkey="' + key + '"]').forEach((el) => {
+    document.querySelectorAll('[data-colkey="' + CSS.escape(key) + '"]').forEach((el) => {
         el.classList.toggle('local-groupdist-colhidden', !visible);
     });
     if (visible) {
@@ -483,7 +484,8 @@ const openSettings = async(button) => {
         formClass: 'local_groupdist\\form\\group_settings_form',
         args: {groupid: parseInt(button.dataset.groupid, 10)},
         modalConfig: {
-            title: await getString('editgroupsettings', 'local_groupdist', button.dataset.groupname),
+            // The modal writes its title as HTML, so the group name is escaped before it goes in.
+            title: await getString('editgroupsettings', 'local_groupdist', Mustache.escape(button.dataset.groupname)),
         },
         returnFocus: button,
     });
@@ -510,7 +512,7 @@ export const init = async() => {
     state.seatsshortname = region.dataset.seatsshortname;
     region.dataset.hiddencols.split(',').filter(Boolean).forEach((key) => {
         setColumnVisible(key, false, false);
-        const checkbox = region.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + key + '"]');
+        const checkbox = region.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + CSS.escape(key) + '"]');
         if (checkbox) {
             checkbox.checked = false;
         }

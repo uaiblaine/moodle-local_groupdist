@@ -37,6 +37,13 @@ namespace local_groupdist\local;
  * names as of apply time, per-participant values and outcomes — never from the
  * live tables and never by replaying the engine.
  *
+ * Two reader-side overlays decide what the snapshot shows to whom. A rule the
+ * reader may not see is masked ({@see self::__construct()}). A destination
+ * group the reader may not see is left out altogether, with its participants:
+ * the reader gets the run as if it had written only into the groups core would
+ * show them, so every section, window, search, count, average and peer line
+ * agrees ({@see self::hidden_group_ids()}).
+ *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -80,8 +87,11 @@ class auditreader {
     /** @var array Per-rule display info: index, label, mode, apart, balance, membership, numeric, masked. */
     protected array $ruleinfo;
 
-    /** @var array Snapshot group entries, in snapshot order. */
+    /** @var array Snapshot group entries the reader may see, in snapshot order. */
     protected array $snapshotgroups;
+
+    /** @var array Ids of the snapshot groups hidden from the reader, keyed by id. */
+    protected array $hiddengroupids;
 
     /** @var array Snapshot group names by id, plus 0 => the no-group label. */
     protected array $groupnames;
@@ -95,6 +105,24 @@ class auditreader {
     /** @var array|null Country name list, loaded on first use. */
     protected ?array $countries = null;
 
+    /** @var array Warning types the reader knows how to word; any other stored type is dropped. */
+    public const WARNING_TYPES = [
+        allocator::WARNING_UNASSIGNED,
+        allocator::WARNING_SPLIT,
+        allocator::WARNING_APART,
+        allocator::WARNING_NOVALUE,
+        allocator::WARNING_CONTRADICTION,
+        distribution::WARNING_NOSEATS,
+        distribution::WARNING_COMMSLOW,
+    ];
+
+    /** @var array The warning types bound to one rule, which name its label. */
+    protected const RULE_WARNING_TYPES = [
+        allocator::WARNING_APART,
+        allocator::WARNING_NOVALUE,
+        allocator::WARNING_CONTRADICTION,
+    ];
+
     /**
      * Constructor.
      *
@@ -104,34 +132,55 @@ class auditreader {
     public function __construct(\stdClass $run, \core\context\course $context) {
         $this->run = $run;
         $this->context = $context;
-        $this->rules = array_values(json_decode($run->rulesjson, true)['rules'] ?? []);
-        $this->snapshotgroups = json_decode($run->groupsjson, true) ?? [];
+        // A non-array entry keeps its position: values are stored by rule position.
+        $this->rules = array_map(function ($rule): array {
+            return is_array($rule) ? $rule : [];
+        }, array_values((array) (json_decode((string) $run->rulesjson, true)['rules'] ?? [])));
+
+        $snapshot = json_decode((string) $run->groupsjson, true);
+        $snapshot = array_values(array_filter(is_array($snapshot) ? $snapshot : [], function ($group): bool {
+            return is_array($group) && isset($group['id']);
+        }));
+        $this->hiddengroupids = $this->hidden_group_ids($snapshot);
+        $this->snapshotgroups = array_values(array_filter($snapshot, function (array $group): bool {
+            return !isset($this->hiddengroupids[(int) $group['id']]);
+        }));
 
         /* Reader-side masking: a rule whose source the VIEWER may not see
            keeps its label but never shows values or value-derived facts. A
            grade rule is masked by the reader's grade capabilities alone, not
            by whether the item still exists: the grades are the snapshot's, and
            an item deleted after the run must not hide them from a reader who
-           may read grades, while one who may not never sees them. */
+           may read grades, while one who may not never sees them. A rule a
+           restore could not point at this site's object (marked 'unresolved'
+           by restore_local_groupdist_plugin) is masked for every reader: its
+           source id names another course's or another site's object. A rule
+           on a password text field is masked for every reader too: such a
+           field is no longer offered as a source, but a run recorded before
+           that, or before the field became a password, holds its plaintext. */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
-            $source = (string) ($rule['source'] ?? '');
+            $source = is_string($rule['source'] ?? null) ? $rule['source'] : '';
             $mode = (string) ($rule['mode'] ?? '');
             if (!in_array($mode, options::AFFINITY_MODES, true)) {
                 $mode = options::AFFINITY_TOGETHER;
             }
             $numeric = ruleset::is_grade_source($source);
+            $membership = ruleset::is_membership_source($source);
+            $masked = !empty($rule['unresolved'])
+                || self::is_password_field($source)
+                || ($numeric
+                    ? !profilefields::can_read_grades($context)
+                    : !profilefields::is_allowed($source, $context));
             $this->ruleinfo[$i] = [
                 'index' => $i + 1,
-                'label' => (string) ($rule['label'] ?? $source),
+                'label' => $this->rule_label($rule, $source, $membership && $masked),
                 'mode' => $mode,
                 'apart' => $mode === options::AFFINITY_APART,
                 'balance' => $mode === options::AFFINITY_BALANCE,
-                'membership' => ruleset::is_membership_source($source),
+                'membership' => $membership,
                 'numeric' => $numeric,
-                'masked' => $numeric
-                    ? !profilefields::can_read_grades($context)
-                    : !profilefields::is_allowed($source, $context),
+                'masked' => $masked,
             ];
         }
 
@@ -145,6 +194,172 @@ class auditreader {
             // Filters may rewrite the name, so the search accepts either form.
             $this->searchnames[$groupid] = [$raw, $this->groupnames[$groupid]];
         }
+    }
+
+    /**
+     * Whether a rule source is a custom profile text field set to hold a password.
+     *
+     * Reads the field as it is now, so a field turned into a password after
+     * the run is masked as well. Kept local to the reader on purpose: the
+     * builder's own refusal of such a source lives in profilefields.
+     *
+     * @param string $source The recorded rule source.
+     * @return bool True for a password text field.
+     */
+    private static function is_password_field(string $source): bool {
+        global $DB;
+        if (!preg_match('/^profile_(\d+)$/', $source, $matches)) {
+            return false;
+        }
+        $field = $DB->get_record('user_info_field', ['id' => (int) $matches[1]], 'id, datatype, param3');
+        return $field && $field->datatype === 'text' && !empty($field->param3);
+    }
+
+    /**
+     * The display label of one recorded rule.
+     *
+     * A masked group or cohort rule gets a generic label: the recorded one is
+     * "Group: <name>" or "Cohort: <name>", and naming a group or cohort the
+     * reader may not see is what the mask is for. Any other masked rule keeps
+     * its label (a private profile field's name is not the secret, its values
+     * are). The recorded label is formatted again here, because it reaches
+     * PARAM_TEXT fields and a restored snapshot carries whatever its file held.
+     *
+     * @param array $rule The recorded rule entry.
+     * @param string $source The rule's source key.
+     * @param bool $hidename Whether the label would name a group or cohort hidden from the reader.
+     * @return string The plain label.
+     */
+    protected function rule_label(array $rule, string $source, bool $hidename): string {
+        if ($hidename) {
+            return ruleset::source_cohortid($source)
+                ? get_string('auditmaskedcohortlabel', 'local_groupdist')
+                : get_string('auditmaskedgrouplabel', 'local_groupdist');
+        }
+        $label = is_scalar($rule['label'] ?? null) ? (string) $rule['label'] : $source;
+        return plaintext::format($label, $this->context);
+    }
+
+    /**
+     * Ids of the snapshot groups the reader may not see.
+     *
+     * Core's rule for a group's existence and members, stated here as
+     * distribution::get_destination_groups() states it: everything to a holder
+     * of moodle/course:viewhiddengroups; otherwise a group with ALL visibility,
+     * and a MEMBERS group whose member the reader is now. OWN and NONE groups
+     * are hidden, as a destination's member list is.
+     *
+     * The visibility is the one the snapshot recorded, the group's as the run
+     * wrote into it. A run recorded before the snapshot carried it reads the
+     * live group of this course; a group gone since, or a restored id that
+     * names no group here, has nothing to read and is hidden (fail closed).
+     * Membership is read from {groups_members}, never through
+     * groups_get_all_groups(), which fails open on a cold cache
+     * ({@see profilefields::get_source_groups()}).
+     *
+     * @param array $snapshot The snapshot group entries.
+     * @return array Hidden group ids, keyed by id.
+     */
+    protected function hidden_group_ids(array $snapshot): array {
+        global $DB, $USER;
+
+        if (!$snapshot || has_capability('moodle/course:viewhiddengroups', $this->context)) {
+            return [];
+        }
+        $recorded = [];
+        $unrecorded = [];
+        foreach ($snapshot as $group) {
+            $groupid = (int) $group['id'];
+            if (isset($group['visibility']) && is_numeric($group['visibility'])) {
+                $recorded[$groupid] = (int) $group['visibility'];
+            } else if ($groupid > 0) {
+                $unrecorded[] = $groupid;
+            }
+        }
+        if ($unrecorded) {
+            [$insql, $params] = $DB->get_in_or_equal($unrecorded, SQL_PARAMS_NAMED, 'gdlive');
+            $live = $DB->get_records_select_menu(
+                'groups',
+                "courseid = :courseid AND id {$insql}",
+                $params + ['courseid' => (int) $this->run->courseid],
+                '',
+                'id, visibility'
+            );
+            foreach ($live as $groupid => $visibility) {
+                $recorded[(int) $groupid] = (int) $visibility;
+            }
+        }
+
+        $memberof = null;
+        $hidden = [];
+        foreach ($snapshot as $group) {
+            $groupid = (int) $group['id'];
+            $visibility = $recorded[$groupid] ?? GROUPS_VISIBILITY_NONE;
+            if ($visibility === GROUPS_VISIBILITY_ALL) {
+                continue;
+            }
+            if ($visibility === GROUPS_VISIBILITY_MEMBERS && $groupid > 0) {
+                if ($memberof === null) {
+                    $memberof = $DB->get_records_sql_menu(
+                        "SELECT gm.groupid, 1 AS ismember
+                           FROM {groups_members} gm
+                           JOIN {groups} g ON g.id = gm.groupid
+                          WHERE g.courseid = :courseid AND gm.userid = :userid",
+                        ['courseid' => (int) $this->run->courseid, 'userid' => (int) $USER->id]
+                    );
+                }
+                if (isset($memberof[$groupid])) {
+                    continue;
+                }
+            }
+            $hidden[$groupid] = true;
+        }
+        return $hidden;
+    }
+
+    /**
+     * The predicate leaving out the rows of groups hidden from the reader.
+     *
+     * Every query over the run's rows carries it, so a hidden group's
+     * participants are in no section, window, search, count or peer line.
+     *
+     * @return array [$where, $params], $where empty or prefixed by AND.
+     */
+    protected function hidden_where(): array {
+        global $DB;
+
+        if (!$this->hiddengroupids) {
+            return ['', []];
+        }
+        [$insql, $params] = $DB->get_in_or_equal(array_keys($this->hiddengroupids), SQL_PARAMS_NAMED, 'gdhidden', false);
+        return [" AND ru.groupid {$insql}", $params];
+    }
+
+    /**
+     * The run's participant and written counts as this reader may see them.
+     *
+     * The stored totals count every participant of the run. For a reader from
+     * whom some destination groups are hidden they are recounted over the
+     * visible rows, or the stored total minus the visible sections would give
+     * the hidden groups' size.
+     *
+     * @return array Keys 'total' and 'written'.
+     */
+    public function get_totals(): array {
+        global $DB;
+
+        if (!$this->hiddengroupids) {
+            return ['total' => (int) $this->run->memberstotal, 'written' => (int) $this->run->memberswritten];
+        }
+        [$hiddenwhere, $params] = $this->hidden_where();
+        $row = $DB->get_record_sql(
+            "SELECT COUNT(1) AS total,
+                    COALESCE(SUM(CASE WHEN ru.writestatus = :written THEN 1 ELSE 0 END), 0) AS written
+               FROM {local_groupdist_run_user} ru
+              WHERE ru.runid = :runid {$hiddenwhere}",
+            $params + ['runid' => (int) $this->run->id, 'written' => runlog::WRITE_WRITTEN]
+        );
+        return ['total' => (int) $row->total, 'written' => (int) $row->written];
     }
 
     /**
@@ -314,73 +529,104 @@ class auditreader {
     /**
      * Localise the snapshot warnings using the snapshot rule labels.
      *
+     * The stored list is read as data: a type outside WARNING_TYPES is dropped
+     * rather than echoed, numbers are cast, and a warning bound to a rule the
+     * snapshot does not hold is dropped. A warning bound to a masked rule reads
+     * without its count: a group or cohort rule's values are a bare '1', so the
+     * participants without a value, beside the run's total, would give the
+     * hidden group's or cohort's size, and the other counts follow from it.
+     *
      * @return array List of ['message' => ...].
      */
     public function get_warnings(): array {
+        $stored = json_decode((string) $this->run->warningsjson, true);
         $formatted = [];
-        foreach ((json_decode($this->run->warningsjson, true) ?? []) as $warning) {
-            $type = $warning['type'] ?? '';
-            $count = (int) ($warning['count'] ?? 0);
-            $ruleindex = $warning['rule'] ?? null;
-            $known = ($ruleindex !== null && isset($this->ruleinfo[$ruleindex]));
-            $label = $known ? $this->ruleinfo[$ruleindex]['label'] : '';
-            $masked = $known ? $this->ruleinfo[$ruleindex]['masked'] : false;
-            $rawvalue = (string) ($warning['value'] ?? '');
-            $value = $masked
-                ? get_string('auditmaskedvalue', 'local_groupdist')
-                : ($known ? $this->display_value($ruleindex, $rawvalue) : $rawvalue);
+        foreach ((is_array($stored) ? $stored : []) as $warning) {
+            if (!is_array($warning)) {
+                continue;
+            }
+            $type = is_string($warning['type'] ?? null) ? $warning['type'] : '';
+            if (!in_array($type, self::WARNING_TYPES, true)) {
+                continue;
+            }
+            $count = is_numeric($warning['count'] ?? null) ? (int) $warning['count'] : 0;
+            $ruleindex = is_numeric($warning['rule'] ?? null) ? (int) $warning['rule'] : null;
+            $rawvalue = is_scalar($warning['value'] ?? null) ? (string) $warning['value'] : '';
+            $info = ($ruleindex !== null) ? ($this->ruleinfo[$ruleindex] ?? null) : null;
+            $rulebound = in_array($type, self::RULE_WARNING_TYPES, true);
+            if ($rulebound && $info === null) {
+                continue;
+            }
+
+            if ($rulebound && $info['masked']) {
+                $message = match ($type) {
+                    allocator::WARNING_APART => get_string('warningapartmasked', 'local_groupdist', $info['label']),
+                    allocator::WARNING_CONTRADICTION => get_string('warningcontradictionmasked', 'local_groupdist', $info['label']),
+                    default => $info['numeric']
+                        ? get_string('warningnogrademasked', 'local_groupdist', $info['label'])
+                        : get_string('warningnovaluemasked', 'local_groupdist', $info['label']),
+                };
+                $formatted[] = ['message' => $message];
+                continue;
+            }
 
             switch ($type) {
-                case 'unassigned':
+                case allocator::WARNING_UNASSIGNED:
                     $message = get_string('warningunassigned', 'local_groupdist', $count);
                     break;
-                case 'affinitysplit':
+                case allocator::WARNING_SPLIT:
                     /* The split value is the composite tuple of every
                        keep-together rule and names no single rule, so it is
                        masked as a whole as soon as any of them is masked —
                        otherwise a value the reader may not see leaks here
-                       while the same value stays hidden in the members list. */
+                       while the same value stays hidden in the members list.
+                       Unmasked, it is formatted like every stored value. */
                     $message = get_string('warningsplit', 'local_groupdist', (object) [
                         'value' => $this->has_masked_together_rule()
                             ? get_string('auditmaskedvalue', 'local_groupdist')
-                            : $rawvalue,
+                            : plaintext::format($rawvalue, $this->context),
                         'count' => $count,
                     ]);
                     break;
-                case 'apartinfeasible':
+                case allocator::WARNING_APART:
                     $message = get_string('warningapart', 'local_groupdist', (object) [
-                        'value' => $value,
-                        'field' => $label,
+                        'value' => $this->display_value($ruleindex, $rawvalue),
+                        'field' => $info['label'],
                         'count' => $count,
                     ]);
                     break;
-                case 'novalue':
-                    $a = (object) ['count' => $count, 'field' => $label];
-                    $grade = $known && $this->ruleinfo[$ruleindex]['numeric'];
+                case allocator::WARNING_NOVALUE:
+                    $a = (object) ['count' => $count, 'field' => $info['label']];
                     $message = match (true) {
-                        $grade && $count === 1 => get_string('warningnogradeone', 'local_groupdist', $a),
-                        $grade => get_string('warningnograde', 'local_groupdist', $a),
+                        $info['numeric'] && $count === 1 => get_string('warningnogradeone', 'local_groupdist', $a),
+                        $info['numeric'] => get_string('warningnograde', 'local_groupdist', $a),
                         $count === 1 => get_string('warningnovalueone', 'local_groupdist', $a),
                         default => get_string('warningnovalue', 'local_groupdist', $a),
                     };
                     break;
-                case 'affinitycontradiction':
+                case allocator::WARNING_CONTRADICTION:
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [
                         'count' => $count,
-                        'field' => $label,
+                        'field' => $info['label'],
                     ]);
                     break;
-                default:
-                    // Builder warnings (no seats, communication) and future types.
+                case distribution::WARNING_NOSEATS:
+                    if ($this->hiddengroupids) {
+                        // Counted again over the groups the reader may see.
+                        $count = count(array_filter($this->snapshotgroups, function (array $group): bool {
+                            return ($group['seats'] ?? null) === null;
+                        }));
+                        if ($count === 0) {
+                            continue 2;
+                        }
+                    }
                     $message = get_string('warningnoseats', 'local_groupdist', (object) [
                         'count' => $count,
                         'field' => fields::get_seats_label(),
                     ]);
-                    if ($type !== 'noseats') {
-                        $message = ($type === 'commslow')
-                            ? get_string('warningcommslow', 'local_groupdist')
-                            : $type;
-                    }
+                    break;
+                default:
+                    $message = get_string('warningcommslow', 'local_groupdist');
             }
             $formatted[] = ['message' => $message];
         }
@@ -478,13 +724,14 @@ class auditreader {
         global $DB;
 
         [$where, $params] = $this->search_where($userquery);
+        [$hiddenwhere, $hiddenparams] = $this->hidden_where();
         $records = $DB->get_records_sql(
             "SELECT ru.groupid, COUNT(1) AS memberscount
                FROM {local_groupdist_run_user} ru
           LEFT JOIN {user} u ON u.id = ru.userid
-              WHERE ru.runid = :runid {$where}
+              WHERE ru.runid = :runid {$where} {$hiddenwhere}
            GROUP BY ru.groupid",
-            $params + ['runid' => (int) $this->run->id]
+            $params + $hiddenparams + ['runid' => (int) $this->run->id]
         );
         $counts = [];
         foreach ($records as $record) {
@@ -497,7 +744,10 @@ class auditreader {
      * The participant name predicate, or an empty one.
      *
      * A LEFT JOIN plus this predicate behaves as an inner join: pseudonymised
-     * rows have no user row, so they never match a name search.
+     * rows have no user row, so they never match a name search. A deleted
+     * account keeps its {user} row and its names (delete_user() only flags
+     * it), so the predicate also asks deleted = 0: the report shows such a
+     * participant as removed, and a search must not find them by name.
      *
      * @param string $userquery Participant name search ('' matches everyone).
      * @return array [$where, $params] with $where already prefixed by AND.
@@ -513,7 +763,7 @@ class auditreader {
         // site displaying "lastname firstname" matches what the reader reads.
         [$fullname, $params] = \core_user\fields::get_sql_fullname('u');
         $params['gdusersearch'] = '%' . $DB->sql_like_escape($userquery) . '%';
-        return [' AND ' . $DB->sql_like($fullname, ':gdusersearch', false, false), $params];
+        return [' AND u.deleted = 0 AND ' . $DB->sql_like($fullname, ':gdusersearch', false, false), $params];
     }
 
     /**
@@ -529,6 +779,7 @@ class auditreader {
         global $DB;
 
         [$where, $params] = $this->search_where($userquery);
+        [$hiddenwhere, $hiddenparams] = $this->hidden_where();
         [$order, $orderparams] = \core_user\fields::get_sql_fullname('u');
         $namefields = \core_user\fields::for_name()->get_sql('u', false, '', '', false)->selects;
 
@@ -536,9 +787,9 @@ class auditreader {
             "SELECT ru.id, ru.userid, ru.valuesjson, ru.groupid, ru.writestatus, u.deleted, {$namefields}
                FROM {local_groupdist_run_user} ru
           LEFT JOIN {user} u ON u.id = ru.userid
-              WHERE ru.runid = :runid AND ru.groupid = :groupid {$where}
+              WHERE ru.runid = :runid AND ru.groupid = :groupid {$where} {$hiddenwhere}
            ORDER BY {$order}, ru.id",
-            $params + $orderparams + ['runid' => (int) $this->run->id, 'groupid' => $groupid],
+            $params + $hiddenparams + $orderparams + ['runid' => (int) $this->run->id, 'groupid' => $groupid],
             max(0, $limitfrom),
             max(0, $limitnum)
         ));
@@ -622,11 +873,12 @@ class auditreader {
            are read; keep-apart lines name peers anywhere and a balance line
            needs a value's holders in every group, which costs one pass over
            the run's rows. */
-        $params = ['runid' => (int) $this->run->id];
-        $where = '';
+        // Rows of a group hidden from the reader are no peer and in no average.
+        [$where, $params] = $this->hidden_where();
+        $params['runid'] = (int) $this->run->id;
         if (!$wholerun) {
             [$insql, $inparams] = $DB->get_in_or_equal(array_keys($groupids), SQL_PARAMS_NAMED, 'gdgrp');
-            $where = " AND ru.groupid {$insql}";
+            $where .= " AND ru.groupid {$insql}";
             $params += $inparams;
         }
 
@@ -733,7 +985,8 @@ class auditreader {
                     continue;
                 }
                 // The ideal is the value's placed holders over the run's groups,
-                // as the preview computes it ({@see \local_groupdist\external\get_preview}).
+                // as the preview computes it ({@see \local_groupdist\external\get_preview}),
+                // both counted over the groups the reader may see.
                 $holders = 0;
                 foreach ($buckets as $bucketgroupid => $bucket) {
                     if ($bucketgroupid !== 0) {
@@ -880,14 +1133,16 @@ class auditreader {
             $why[] = ['text' => get_string('auditwhynone', 'local_groupdist'), 'muted' => true, 'warn' => false];
         }
 
-        // A pseudonymised row carries userid 0; a user id whose account is gone
-        // leaves the LEFT JOIN empty. Both render as a removed participant.
+        /* A pseudonymised row carries userid 0, and a user id with no account
+           leaves the LEFT JOIN empty. A deleted account keeps its row and its
+           names (delete_user() only sets deleted = 1, and the observer that
+           pseudonymises may not have run), so it counts as removed too. All
+           three render as a removed participant, with no profile link. */
         $userid = (int) $row->userid;
-        $removed = ($userid === 0 || $row->deleted === null);
+        $removed = ($userid === 0 || $row->deleted === null || !empty($row->deleted));
         $profileurl = '';
-        if (!$removed && empty($row->deleted)) {
-            // The destination enforces profile visibility, as core's own
-            // report links do; a deleted user has no profile page to reach.
+        if (!$removed) {
+            // The destination enforces profile visibility, as core's own report links do.
             $profileurl = \core_user::get_profile_url((object) ['id' => $userid], $this->context)->out(false);
         }
 
@@ -905,7 +1160,7 @@ class auditreader {
      * Resolve display names for a batch of user ids.
      *
      * @param array $userids The user ids.
-     * @return array Map of user id => display name.
+     * @return array Map of user id => display name, without deleted accounts.
      */
     protected function resolve_names(array $userids): array {
         global $DB;
@@ -916,7 +1171,9 @@ class auditreader {
         $namefields = implode(',', \core_user\fields::for_name()->get_required_fields());
         $names = [];
         foreach (array_chunk($userids, 1000) as $chunk) {
-            foreach ($DB->get_records_list('user', 'id', $chunk, '', 'id,' . $namefields) as $user) {
+            // A deleted account keeps its names: it is left out, so it reads as removed.
+            [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'gdpeer');
+            foreach ($DB->get_records_select('user', "id {$insql} AND deleted = 0", $params, '', 'id,' . $namefields) as $user) {
                 $names[(int) $user->id] = fullname($user);
             }
         }

@@ -18,6 +18,7 @@ namespace local_groupdist\form;
 
 use core_form\dynamic_form;
 use core_group\customfield\group_handler;
+use local_groupdist\local\distribution;
 use local_groupdist\local\fields;
 use local_groupdist\local\plaintext;
 use local_groupdist\output\bulkedit_page;
@@ -52,14 +53,37 @@ class group_settings_form extends dynamic_form {
     /**
      * The group being edited.
      *
+     * A missing id refuses with the error a group in a course the caller may
+     * not enter gets from require_login() ({@see self::refusal()}), so the
+     * modal tells nobody which ids exist.
+     *
      * @return \stdClass The group record.
+     * @throws \require_login_exception When no group has the posted id.
      */
     protected function get_group(): \stdClass {
         if ($this->group === null) {
             $groupid = (int) $this->optional_param('groupid', 0, PARAM_INT);
-            $this->group = groups_get_group($groupid, '*', MUST_EXIST);
+            $group = ($groupid > 0) ? groups_get_group($groupid, '*', IGNORE_MISSING) : false;
+            if (!$group) {
+                throw self::refusal();
+            }
+            $this->group = $group;
         }
         return $this->group;
+    }
+
+    /**
+     * The one answer to a group the caller may not edit here: missing, in a
+     * course they may not enter, or not among the groups the bulk edit page
+     * lists to them. It is the exception require_login() throws for a course
+     * the caller may not enter, which is what external_api::validate_context()
+     * raises before this form decides anything for the second case; only the
+     * debugging information, shown to developers alone, tells them apart.
+     *
+     * @return \require_login_exception The refusal.
+     */
+    private static function refusal(): \require_login_exception {
+        return new \require_login_exception('Group not available');
     }
 
     /**
@@ -230,12 +254,26 @@ class group_settings_form extends dynamic_form {
     }
 
     /**
-     * Access control: same gate as the bulk edit page.
+     * Access control: the bulk edit page's gate, and its list of groups.
+     *
+     * The group must be one distribution::get_destination_groups() returns to
+     * the caller, as on every other door to these groups (bulkedit.php,
+     * save_group_fields, distribute.php, apply.php, get_preview): a group the
+     * caller may not see is refused like a missing one ({@see self::refusal()}).
+     * The group is checked before the capability, so a participant without it
+     * cannot tell a hidden group's id from a missing one either.
      *
      * @return void
+     * @throws \require_login_exception When the group is not one the caller may list.
+     * @throws \required_capability_exception Without moodle/course:managegroups.
      */
     protected function check_access_for_dynamic_submission(): void {
-        require_capability('moodle/course:managegroups', $this->get_context_for_dynamic_submission());
+        $context = $this->get_context_for_dynamic_submission();
+        $listed = distribution::get_destination_groups($context);
+        if (!isset($listed[(int) $this->get_group()->id])) {
+            throw self::refusal();
+        }
+        require_capability('moodle/course:managegroups', $context);
     }
 
     /**
@@ -277,7 +315,8 @@ class group_settings_form extends dynamic_form {
         $name = trim($data['name'] ?? '');
         $existing = groups_get_group_by_name($courseid, $name);
         if ($existing && (int) $existing !== (int) $group->id) {
-            $errors['name'] = get_string('groupnameexists', 'group', $name);
+            // Core prints an element's error through a triple stash, so the posted name is escaped here.
+            $errors['name'] = get_string('groupnameexists', 'group', s($name));
         }
 
         $idnumber = trim($data['idnumber'] ?? '');
@@ -321,8 +360,9 @@ class group_settings_form extends dynamic_form {
     }
 
     /**
-     * Reject a seat count that is not a whole number, the rule the inline save
-     * applies ({@see \local_groupdist\external\save_group_fields::validate_cell()}
+     * Reject a seat count that is negative or not a whole number, the two rules
+     * the inline save applies to seats whatever minimum the field is configured
+     * with ({@see \local_groupdist\external\save_group_fields::validate_cell()}
      * says why). The float element parses the value first and reports one that
      * does not parse itself, so a non-number here is not this rule's to report.
      *
@@ -332,10 +372,16 @@ class group_settings_form extends dynamic_form {
     protected function validate_seats(array $data): array {
         $element = 'customfield_' . fields::SHORTNAME_SEATS;
         $seats = $data[$element] ?? '';
-        if (!is_numeric($seats) || floor((float) $seats) == (float) $seats) {
+        if (!is_numeric($seats)) {
             return [];
         }
-        return [$element => get_string('errorseatswhole', 'local_groupdist')];
+        if ((float) $seats < 0) {
+            return [$element => get_string('minimumvalueerror', 'customfield_number', 0)];
+        }
+        if (floor((float) $seats) != (float) $seats) {
+            return [$element => get_string('errorseatswhole', 'local_groupdist')];
+        }
+        return [];
     }
 
     /**
@@ -395,7 +441,8 @@ class group_settings_form extends dynamic_form {
         }
         $info = $file->get_imageinfo();
         if (!$info || !in_array($info['mimetype'] ?? '', self::PICTURE_MIMETYPES, true)) {
-            return ['imagefile' => get_string('invalidfiletype', 'error', $file->get_filename())];
+            // Escaped for the same triple stash: the uploader chose the file name.
+            return ['imagefile' => get_string('invalidfiletype', 'error', s($file->get_filename()))];
         }
 
         return [];

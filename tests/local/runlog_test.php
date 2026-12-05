@@ -17,6 +17,7 @@
 namespace local_groupdist\local;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Audit run log tests: the snapshot, the outcomes and the lifecycle.
@@ -355,5 +356,188 @@ final class runlog_test extends \advanced_testcase {
         $other = $DB->get_record('local_groupdist_run_user', ['id' => $rows[1]->id], '*', MUST_EXIST);
         $this->assertGreaterThan(0, (int) $other->userid);
         $this->assertNotSame('', $other->valuesjson);
+    }
+
+    /**
+     * The two ways a participant's rows are pseudonymised.
+     *
+     * @return array Data sets of [path].
+     */
+    public static function last_holder_path_provider(): array {
+        return ['account deletion' => ['user'], 'course-level privacy deletion' => ['course']];
+    }
+
+    /**
+     * A warning's value goes when its last active holder is pseudonymised:
+     * a value only the deleted participant held would otherwise name them.
+     *
+     * Control: while one holder remains the value stays, and the reader shows it.
+     *
+     * @param string $path How the last holder goes: 'user' (account deletion)
+     *   or 'course' (the privacy provider's course-level deletion).
+     * @return void
+     */
+    #[DataProvider('last_holder_path_provider')]
+    public function test_a_warning_value_is_erased_with_its_last_holder(string $path): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Turma A', 'Turma B'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        $holders = [];
+        for ($i = 0; $i < 3; $i++) {
+            $holders[] = $generator->create_and_enrol($course, 'student', ['city' => 'Olinda']);
+        }
+        $generator->create_and_enrol($course, 'student', ['city' => 'Recife']);
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => $groupids,
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $values = function () use ($DB, $runid): array {
+            $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+            $apart = array_filter($warnings, fn(array $warning): bool => $warning['type'] === allocator::WARNING_APART);
+            return array_column($apart, 'value');
+        };
+        $messages = function () use ($DB, $runid, $context): string {
+            $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+            return implode("\n", array_column((new auditreader($run, $context))->get_warnings(), 'message'));
+        };
+        $this->assertSame(['Olinda'], $values(), 'Three holders over two groups is the premise');
+
+        // Control: two of three holders gone, the value is still held.
+        delete_user($holders[0]);
+        delete_user($holders[1]);
+        $this->assertSame(['Olinda'], $values());
+        $this->assertStringContainsString('Olinda', $messages());
+
+        if ($path === 'user') {
+            delete_user($holders[2]);
+        } else {
+            runlog::pseudonymise_user_in_course((int) $holders[2]->id, (int) $course->id);
+        }
+        $this->assertSame([''], $values());
+        $text = $messages();
+        $this->assertStringNotContainsString('Olinda', $text);
+        $this->assertStringContainsString(get_string('auditerasedvalue', 'local_groupdist'), $text);
+    }
+
+    /**
+     * The upgrade erases the values of runs pseudonymised before erasure
+     * existed, and only where no holder is left.
+     *
+     * Control: a run of the same course whose value still has a holder keeps it.
+     *
+     * @return void
+     */
+    public function test_the_upgrade_erases_values_left_by_earlier_deletions(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Turma A', 'Turma B'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $generator->create_and_enrol($course, 'student', ['city' => 'Olinda']);
+        }
+        $this->setAdminUser();
+        $runids = [];
+        foreach ([42, 43] as $seed) {
+            $options = options::from_array([
+                'courseid' => $course->id,
+                'groupids' => $groupids,
+                'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+                'roleid' => (int) current(get_archetype_roles('student'))->id,
+                'seed' => $seed,
+            ]);
+            $runids[] = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        }
+        $value = function (int $runid) use ($DB): array {
+            $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+            return array_column(array_filter($warnings, fn(array $w): bool => $w['type'] === allocator::WARNING_APART), 'value');
+        };
+        // The pseudonymisation of earlier versions: rows blanked, warnings untouched.
+        $DB->set_field('local_groupdist_run_user', 'userid', 0, ['runid' => $runids[0]]);
+        $DB->set_field('local_groupdist_run_user', 'valuesjson', '', ['runid' => $runids[0]]);
+        $this->assertSame(['Olinda'], $value($runids[0]));
+
+        runlog::erase_orphan_warning_values_everywhere();
+        $this->assertSame([''], $value($runids[0]));
+        $this->assertSame(['Olinda'], $value($runids[1]));
+    }
+
+    /**
+     * A split warning's value is the keep-together values joined, and goes when
+     * no remaining participant holds that combination, even where each part
+     * is still held apart (a participant of the same city in another country).
+     *
+     * Control: while one holder of the combination remains, the value stays.
+     *
+     * @return void
+     */
+    public function test_a_split_value_is_erased_with_its_last_holder(): void {
+        global $DB;
+        $this->resetAfterTest();
+        // The core handler saves only fields the current user can edit.
+        $this->setAdminUser();
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Turma A', 'Turma B'] as $name) {
+            $groupid = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+            \core_group\customfield\group_handler::create()->instance_form_save((object) [
+                'id' => $groupid,
+                'customfield_' . fields::SHORTNAME_SEATS => 2,
+            ]);
+            $groupids[] = $groupid;
+        }
+        $holders = [];
+        for ($i = 0; $i < 3; $i++) {
+            $holders[] = $generator->create_and_enrol($course, 'student', ['city' => 'Olinda', 'country' => 'BR']);
+        }
+        // Each part held apart by somebody who stays.
+        $generator->create_and_enrol($course, 'student', ['city' => 'Olinda', 'country' => 'PT']);
+        $generator->create_and_enrol($course, 'student', ['city' => 'Recife', 'country' => 'BR']);
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => $groupids,
+            'affinityrules' => [
+                ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'country', 'mode' => options::AFFINITY_TOGETHER],
+            ],
+            'useseats' => 1,
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $split = function () use ($DB, $runid): array {
+            $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+            return array_column(array_filter($warnings, fn(array $w): bool => $w['type'] === allocator::WARNING_SPLIT), 'value');
+        };
+        $this->assertSame(['Olinda / BR'], $split(), 'Three holders of one combination over two seats is the premise');
+
+        // Control: one holder of the combination left.
+        delete_user($holders[0]);
+        delete_user($holders[1]);
+        $this->assertSame(['Olinda / BR'], $split());
+
+        // The last one: 'Olinda' and 'BR' are each still held apart, the combination is not.
+        delete_user($holders[2]);
+        $this->assertSame([''], $split());
     }
 }

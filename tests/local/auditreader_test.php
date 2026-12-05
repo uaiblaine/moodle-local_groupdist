@@ -1281,4 +1281,190 @@ final class auditreader_test extends \advanced_testcase {
         $this->assertSame(get_string('auditremoved', 'local_groupdist'), $removed[0]['name']);
         $this->assertSame('', $removed[0]['profileurl']);
     }
+
+    /**
+     * A group's visibility is the more restrictive of the snapshot's and the
+     * live group's: a group hidden since the run is hidden, and a group opened
+     * since keeps the snapshot's restriction.
+     *
+     * Control: the same reader with viewhiddengroups reads all four groups.
+     *
+     * @return void
+     */
+    public function test_the_more_restrictive_visibility_wins(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $this->setUser($teacher);
+        $ids = function () use ($run, $context): array {
+            return array_column((new auditreader($run, $context))->get_sections('', '', 0, 8)['sections'], 'id');
+        };
+        $this->assertSame([$groups['all']], $ids());
+
+        // Opened since the run: the snapshot's NONE still holds.
+        $DB->set_field('groups', 'visibility', GROUPS_VISIBILITY_ALL, ['id' => $groups['none']]);
+        $this->assertSame([$groups['all']], $ids());
+
+        // Hidden since the run: the live NONE wins over the snapshot's ALL.
+        $DB->set_field('groups', 'visibility', GROUPS_VISIBILITY_NONE, ['id' => $groups['all']]);
+        $this->assertSame([], $ids());
+
+        // Control: allowed to see hidden groups.
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertCount(4, $ids());
+    }
+
+    /**
+     * A recorded visibility outside core's four (a restored or edited
+     * snapshot) reads as NONE, whatever the live group says.
+     *
+     * Control: the same snapshot with the value set back to ALL.
+     *
+     * @return void
+     */
+    public function test_an_unknown_recorded_visibility_reads_as_hidden(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $this->setUser($teacher);
+        $read = function ($visibility) use ($DB, $run, $context, $groups): array {
+            $snapshot = json_decode($run->groupsjson, true);
+            foreach ($snapshot as $i => $group) {
+                if ((int) $group['id'] === $groups['all']) {
+                    $snapshot[$i]['visibility'] = $visibility;
+                }
+            }
+            $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+            $fresh = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+            return array_column((new auditreader($fresh, $context))->get_sections('', '', 0, 8)['sections'], 'id');
+        };
+        foreach ([-1, 7, 'open', null, []] as $unknown) {
+            $this->assertSame([], $read($unknown), json_encode($unknown));
+        }
+        $this->assertSame([$groups['all']], $read(GROUPS_VISIBILITY_ALL));
+    }
+
+    /**
+     * A reader's recounted total counts the planned memberships, as the stored
+     * total does, never the rows left without a group: otherwise this reader's
+     * total would not equal the stored total minus the hidden groups' rows.
+     *
+     * Control: a reader who sees every group gets the stored total.
+     *
+     * @return void
+     */
+    public function test_a_recounted_total_leaves_out_rows_without_a_group(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $this->assertSame(8, (int) $run->memberstotal);
+        $hiddenrows = 0;
+        foreach (['members', 'own', 'none'] as $key) {
+            $hiddenrows += $DB->count_records('local_groupdist_run_user', ['runid' => $run->id, 'groupid' => $groups[$key]]);
+        }
+        foreach ([runlog::WRITE_UNASSIGNED, runlog::WRITE_UNASSIGNED] as $status) {
+            $user = $this->getDataGenerator()->create_and_enrol($course);
+            $DB->insert_record('local_groupdist_run_user', (object) [
+                'runid' => $run->id,
+                'userid' => $user->id,
+                'valuesjson' => json_encode(['Recife']),
+                'groupid' => 0,
+                'writestatus' => $status,
+            ]);
+        }
+
+        $this->setUser($teacher);
+        $this->assertSame(8 - $hiddenrows, (new auditreader($run, $context))->get_totals()['total']);
+
+        // Control: allowed to see hidden groups, the stored total.
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame(8, (new auditreader($run, $context))->get_totals()['total']);
+    }
+
+    /**
+     * Where a destination is hidden from the reader, the participants the run
+     * kept where they were (already in a selected group, so perhaps in the
+     * hidden one) are left out of the no-group section; those it could not
+     * place stay.
+     *
+     * Control: a reader who sees every group reads both.
+     *
+     * @return void
+     */
+    public function test_rows_kept_where_they_were_are_left_out_with_a_hidden_group(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $context, $run, $teacher] = $this->seed_visibility();
+        $names = [];
+        foreach (['Mantida' => runlog::WRITE_SKIPPED, 'Sobrando' => runlog::WRITE_UNASSIGNED] as $lastname => $status) {
+            $user = $this->getDataGenerator()->create_and_enrol($course, 'student', ['lastname' => $lastname]);
+            $names[$lastname] = fullname($user);
+            $DB->insert_record('local_groupdist_run_user', (object) [
+                'runid' => $run->id,
+                'userid' => $user->id,
+                'valuesjson' => json_encode(['Recife']),
+                'groupid' => 0,
+                'writestatus' => $status,
+            ]);
+        }
+
+        $this->setUser($teacher);
+        $nogroup = (new auditreader($run, $context))->get_members(0, '', 0, 20);
+        $this->assertSame(1, $nogroup['total']);
+        $text = json_encode($nogroup, JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString($names['Sobrando'], $text);
+        $this->assertStringNotContainsString($names['Mantida'], $text);
+
+        // Control: allowed to see hidden groups, both rows.
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $all = (new auditreader($run, $context))->get_members(0, '', 0, 20);
+        $this->assertSame(2, $all['total']);
+        $this->assertStringContainsString($names['Mantida'], json_encode($all, JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * A snapshot name or a stored value that is not a scalar (an edited or
+     * restored row) reads as empty instead of failing the page.
+     *
+     * Control: the scalar spellings read as given.
+     *
+     * @return void
+     */
+    public function test_non_scalar_stored_values_read_as_empty(): void {
+        global $DB;
+        $this->resetAfterTest();
+        // A together line prints the member's value, so a cast of the array would show.
+        [, $context, $run] = $this->seed(['Turma A'], $this->users(2), [
+            ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+        ]);
+        $snapshot = json_decode($run->groupsjson, true);
+        $snapshot[0]['name'] = ['nested' => 'Turma A'];
+        $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+        $rows = $DB->get_records('local_groupdist_run_user', ['runid' => $run->id], 'id');
+        $first = reset($rows);
+        $DB->set_field('local_groupdist_run_user', 'valuesjson', json_encode([['Recife']]), ['id' => $first->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+
+        $reader = new auditreader($run, $context);
+        $page = $reader->get_sections('', '', 0, 8);
+        $this->assertCount(1, $page['sections']);
+        $this->assertStringNotContainsString('nested', json_encode($page));
+        // A cast of the array would print PHP's word for it.
+        $members = $reader->get_members((int) $page['sections'][0]['id'], '', 0, auditreader::MEMBERS_PER_PAGE);
+        $this->assertStringNotContainsString('Array', json_encode([$page, $members]));
+        // Control: the other member's scalar value is printed in the same window.
+        $this->assertStringContainsString('Recife', json_encode($members));
+
+        // Control: the scalar name reads as given.
+        $snapshot[0]['name'] = 'Turma A';
+        $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+        $this->assertStringContainsString('Turma A', json_encode((new auditreader($run, $context))->get_sections('', '', 0, 8)));
+    }
 }

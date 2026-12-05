@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use local_groupdist\local\access;
 use local_groupdist\local\profilefields;
 
 /**
@@ -74,7 +75,7 @@ class search_groups extends external_api {
         if (isguestuser()) {
             throw new \moodle_exception('noguest');
         }
-        require_capability('local/groupdist:distribute', $context);
+        access::require_distribute($context);
 
         $needle = \core_text::strtolower(trim($params['query']));
         $groups = [];

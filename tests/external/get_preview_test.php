@@ -894,4 +894,127 @@ final class get_preview_test extends \externallib_advanced_testcase {
         $expected = array_slice(array_values(array_diff($members, [$members[1]])), 0, get_preview::MEMBER_SAMPLE);
         $this->assertSame($expected, array_map('intval', array_column($samples[(int) $group->id], 'id')));
     }
+
+    /**
+     * A course with two groups and students holding the given grades in one
+     * manual grade item (null: no grade row at all).
+     *
+     * @param array $grades One entry per student, in enrolment order.
+     * @param int $decimals The item's decimal places.
+     * @return array [course, args, item, teacher, student ids in enrolment order].
+     */
+    private function make_graded_course(array $grades, int $decimals = 1): array {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $generator = $this->getDataGenerator();
+        [$course, , $args] = $this->make_course(2, 0);
+        $item = $generator->create_grade_item([
+            'courseid' => $course->id,
+            'itemname' => 'Midterm & final',
+            'decimals' => $decimals,
+        ]);
+        $students = [];
+        foreach ($grades as $grade) {
+            $student = $generator->create_and_enrol($course, 'student');
+            $students[] = (int) $student->id;
+            if ($grade !== null) {
+                $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $student->id, 'grade' => $grade]);
+            }
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $args += [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => 'balance']],
+        ];
+        return [$course, $args, $item, $teacher, $students];
+    }
+
+    /**
+     * A grade source is refused, as any hidden source is, to a teacher who
+     * may not read hidden grades, and to anyone who sends it with another
+     * mode; the same call is answered once the capability is back (control).
+     *
+     * @return void
+     */
+    public function test_preview_refuses_a_grade_source_the_reader_may_not_read(): void {
+        $this->resetAfterTest();
+        [$course, $args, , $teacher] = $this->make_graded_course([90, 80]);
+        $context = \core\context\course::instance($course->id);
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        $this->setUser($teacher);
+
+        assign_capability('moodle/grade:viewhidden', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assert_rejected_parameter('affinityrules', $this->refused($args));
+
+        unassign_capability('moodle/grade:viewhidden', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertCount(1, $this->call($args)['rulereport']);
+
+        $together = $args;
+        $together['affinityrules'][0]['mode'] = 'together';
+        $this->assertSame('invalidparameter', $this->refused($together)->errorcode);
+    }
+
+    /**
+     * The grade table: graded count, average and range per group, an overall
+     * row, the verdict and the cards' status line, in the item's decimals.
+     *
+     * Grades 90, 80, 70, 60, 50 and 40 into two groups, highest first, each to
+     * the group with fewer graded members, ties to the lower sum: 90, 60 and 50
+     * in Group 01 (average 66.7), 80, 70 and 40 in Group 02 (63.3); overall
+     * 65.0, so the averages are within 1.7 of it. The participant without a
+     * grade is placed last and left out of every average.
+     *
+     * @return void
+     */
+    public function test_grade_rule_reports_counts_averages_and_ranges(): void {
+        $this->resetAfterTest();
+        [, $args, , $teacher] = $this->make_graded_course([90, 80, 70, 60, 50, 40, null]);
+        $this->setUser($teacher);
+
+        $result = $this->call($args);
+        $report = $result['rulereport'][0];
+        $this->assertTrue($report['balance']);
+        $this->assertTrue($report['numeric']);
+        $this->assertSame(get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'), $report['label']);
+        $this->assertSame(1, $report['novalue']);
+        $this->assertSame([], $report['table']['columns']);
+
+        $grade = $report['grade'];
+        $this->assertSame([
+            ['name' => 'Group 01', 'counted' => 3, 'average' => format_float(200 / 3, 1),
+                'range' => get_string('graderange', 'local_groupdist', (object) [
+                    'low' => format_float(50, 1), 'high' => format_float(90, 1)])],
+            ['name' => 'Group 02', 'counted' => 3, 'average' => format_float(190 / 3, 1),
+                'range' => get_string('graderange', 'local_groupdist', (object) [
+                    'low' => format_float(40, 1), 'high' => format_float(80, 1)])],
+        ], $grade['rows']);
+        $this->assertSame([
+            'counted' => get_string('gradecountedof', 'local_groupdist', (object) ['counted' => 6, 'total' => 7]),
+            'average' => format_float(65, 1),
+            'range' => get_string('graderange', 'local_groupdist', (object) [
+                'low' => format_float(40, 1), 'high' => format_float(90, 1)]),
+        ], $grade['overall']);
+        $this->assertSame(get_string('balanceverdictaverages', 'local_groupdist', format_float(5 / 3, 1)), $grade['verdict']);
+        $this->assertSame(0, $grade['more']);
+
+        $this->assertSame([4, 3], array_column($result['groups'], 'allocated'));
+        $this->assertSame(get_string('rulestatusaverage', 'local_groupdist', (object) [
+            'average' => format_float(200 / 3, 1),
+            'overall' => format_float(65, 1),
+        ]), $result['groups'][0]['rules'][0]['text']);
+        $this->assertTrue($result['groups'][0]['rules'][0]['ok']);
+
+        // The no-grade warning names the grade rule's own wording.
+        $messages = array_column($result['warnings'], 'message', 'type');
+        $this->assertSame(get_string('warningnograde', 'local_groupdist', (object) [
+            'count' => 1,
+            'field' => get_string('gradesourcelabel', 'local_groupdist', 'Midterm & final'),
+        ]), $messages['novalue']);
+
+        // A member's badge shows the grade in the item's decimals.
+        $badges = array_column(array_merge(...array_column($result['groups'][0]['members'], 'affinities')), 'value');
+        $this->assertContains(format_float(90, 1), $badges);
+    }
 }

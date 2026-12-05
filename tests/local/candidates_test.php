@@ -415,4 +415,71 @@ final class candidates_test extends \advanced_testcase {
         $result = candidates::fetch($options, $context);
         $this->assertNotContains((int) $user->id, array_map('intval', array_keys($result)));
     }
+
+    /**
+     * A grade rule yields each candidate's final grade as a fixed five-decimal
+     * string, whatever the database returns; no grade row, or a row whose
+     * final grade is null, yields no value.
+     *
+     * @return void
+     */
+    public function test_grade_rule_column(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm']);
+
+        $graded = $generator->create_and_enrol($course);
+        $whole = $generator->create_and_enrol($course);
+        $nullgrade = $generator->create_and_enrol($course);
+        $nogrades = $generator->create_and_enrol($course);
+        $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $graded->id, 'grade' => 78.255]);
+        $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $whole->id, 'grade' => 90]);
+        $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $nullgrade->id, 'grade' => 10]);
+        $DB->set_field('grade_grades', 'finalgrade', null, ['itemid' => $item->id, 'userid' => $nullgrade->id]);
+
+        $this->setAdminUser();
+        $result = candidates::fetch($this->make_options($course->id, [
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE]],
+        ]), $context);
+
+        $this->assertSame('78.25500', $result[(int) $graded->id]->affinity0);
+        $this->assertSame('90.00000', $result[(int) $whole->id]->affinity0);
+        $this->assertNull($result[(int) $nullgrade->id]->affinity0);
+        $this->assertNull($result[(int) $nogrades->id]->affinity0);
+    }
+
+    /**
+     * A grade rule reads its item within the course: another course's item
+     * yields no value for anybody, while the course's own item (the control,
+     * with the same user and grade) yields it.
+     *
+     * @return void
+     */
+    public function test_grade_rule_ignores_another_courses_item(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $elsewhere = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $own = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Own']);
+        $foreign = $generator->create_grade_item(['courseid' => $elsewhere->id, 'itemname' => 'Foreign']);
+
+        $user = $generator->create_and_enrol($course);
+        $generator->create_grade_grade(['itemid' => $own->id, 'userid' => $user->id, 'grade' => 55]);
+        $generator->create_grade_grade(['itemid' => $foreign->id, 'userid' => $user->id, 'grade' => 99]);
+
+        $this->setAdminUser();
+        $fetch = fn(int $itemid) => candidates::fetch($this->make_options($course->id, [
+            'affinityrules' => [['source' => 'grade_' . $itemid, 'mode' => options::AFFINITY_BALANCE]],
+        ]), $context);
+
+        $this->assertSame('55.00000', $fetch((int) $own->id)[(int) $user->id]->affinity0);
+        $this->assertNull($fetch((int) $foreign->id)[(int) $user->id]->affinity0);
+    }
 }

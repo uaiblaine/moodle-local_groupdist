@@ -226,6 +226,35 @@ final class distribution_test extends \advanced_testcase {
     }
 
     /**
+     * A final grade changed between preview and apply shifts the fingerprint;
+     * a rebuild with nothing changed keeps it (control).
+     *
+     * @return void
+     */
+    public function test_fingerprint_covers_final_grades(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $context, $group1, $group2] = $this->make_course(3);
+        $item = $this->getDataGenerator()->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm']);
+
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $group1->id, (int) $group2->id],
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE]],
+            'seed' => 5,
+        ]);
+        $victim = current(distribution::build($options, $context)->users);
+        $this->getDataGenerator()->create_grade_grade(['itemid' => $item->id, 'userid' => $victim->id, 'grade' => 70]);
+        $before = distribution::build($options, $context);
+        $this->assertSame('70.00000', $before->users[(int) $victim->id]->affinity0);
+        $this->assertSame($before->fingerprint, distribution::build($options, $context)->fingerprint);
+
+        $DB->set_field('grade_grades', 'finalgrade', 71, ['itemid' => $item->id, 'userid' => $victim->id]);
+        $this->assertNotSame($before->fingerprint, distribution::build($options, $context)->fingerprint);
+    }
+
+    /**
      * Every way the preview can end up writing nothing reports a reason, and
      * a run that would write reports none.
      *

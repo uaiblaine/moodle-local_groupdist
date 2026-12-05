@@ -51,6 +51,9 @@ class ruleset {
     /** @var string Source kind: course group membership (group_<id>). */
     public const KIND_GROUP = 'group';
 
+    /** @var string Source kind: a course grade item's final grades (grade_<itemid>), balance only. */
+    public const KIND_GRADE = 'grade';
+
     /** @var array Ordered list of rules ('source' and 'mode' keys); position = priority. */
     private array $rules = [];
 
@@ -89,6 +92,12 @@ class ruleset {
             }
             if (!in_array($mode, options::AFFINITY_MODES, true)) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad mode');
+            }
+            /* Equal grades are not a meaningful "same value": a grade only
+               ranks groups by their averages. The builder disables the other
+               modes for a grade; this is the server's copy of that rule. */
+            if (self::is_grade_source($source) && $mode !== options::AFFINITY_BALANCE) {
+                throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: grade needs balance');
             }
             if (isset($seen[$source])) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: duplicate source');
@@ -188,6 +197,9 @@ class ruleset {
         if (preg_match('/^group_\d+$/', $source)) {
             return self::KIND_GROUP;
         }
+        if (preg_match('/^grade_\d+$/', $source)) {
+            return self::KIND_GRADE;
+        }
         return '';
     }
 
@@ -235,6 +247,33 @@ class ruleset {
             return (int) $matches[1];
         }
         return 0;
+    }
+
+    /**
+     * The grade item id of a grade source.
+     *
+     * @param string $source The source key.
+     * @return int The grade item id, or 0 when the source is not a grade item.
+     */
+    public static function source_gradeitemid(string $source): int {
+        if (preg_match('/^grade_(\d+)$/', $source, $matches)) {
+            return (int) $matches[1];
+        }
+        return 0;
+    }
+
+    /**
+     * Whether a source is a grade item, the one numeric source.
+     *
+     * Its value is a number (a final grade), which the allocator balances by
+     * group averages instead of counting holders of a value, and which only
+     * the balance mode accepts.
+     *
+     * @param string $source The source key.
+     * @return bool True for a grade item source.
+     */
+    public static function is_grade_source(string $source): bool {
+        return self::source_kind($source) === self::KIND_GRADE;
     }
 
     /**

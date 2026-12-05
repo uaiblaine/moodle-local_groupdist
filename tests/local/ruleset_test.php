@@ -213,4 +213,50 @@ final class ruleset_test extends \basic_testcase {
         $this->assertFalse(ruleset::is_membership_source('profile_12'));
         $this->assertFalse(ruleset::is_membership_source('grouping_7'));
     }
+
+    /**
+     * A grade item source is accepted with the balance mode and refused with
+     * the two other modes, with the error every other bad rule raises.
+     *
+     * The accepted call is the control: the same source, only the mode differs.
+     */
+    public function test_grade_source_is_balance_only(): void {
+        $ruleset = ruleset::from_array([['source' => 'grade_15', 'mode' => options::AFFINITY_BALANCE]]);
+        $this->assertSame([['source' => 'grade_15', 'mode' => options::AFFINITY_BALANCE]], $ruleset->to_array());
+
+        foreach ([options::AFFINITY_TOGETHER, options::AFFINITY_APART] as $mode) {
+            try {
+                ruleset::from_array([
+                    ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+                    ['source' => 'grade_15', 'mode' => $mode],
+                ]);
+                $this->fail("A grade source was accepted with the {$mode} mode.");
+            } catch (\moodle_exception $exception) {
+                $this->assertSame('invalidparameter', $exception->errorcode);
+                $this->assertStringContainsString('affinityrules', (string) $exception->debuginfo);
+            }
+        }
+    }
+
+    /**
+     * The grade source key is anchored like the others: only grade_<digits>.
+     */
+    public function test_grade_source_helpers(): void {
+        $this->assertSame(ruleset::KIND_GRADE, ruleset::source_kind('grade_15'));
+        $this->assertSame(15, ruleset::source_gradeitemid('grade_15'));
+        $this->assertTrue(ruleset::is_grade_source('grade_15'));
+
+        foreach (['grade_', 'grade_15x', 'Grade_15', 'gradeitem_15', 'grade_-1', ' grade_15', 'grade_15 '] as $bad) {
+            $this->assertSame('', ruleset::source_kind($bad), $bad);
+            $this->assertSame(0, ruleset::source_gradeitemid($bad), $bad);
+            $this->assertFalse(ruleset::is_grade_source($bad), $bad);
+        }
+        $this->assertSame(0, ruleset::source_gradeitemid('group_15'));
+        $this->assertSame(0, ruleset::source_groupid('grade_15'));
+        $this->assertFalse(ruleset::is_membership_source('grade_15'));
+        $this->assertFalse(ruleset::is_grade_source('group_15'));
+
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([['source' => 'grade_15x', 'mode' => options::AFFINITY_BALANCE]]);
+    }
 }

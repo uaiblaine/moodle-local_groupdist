@@ -104,8 +104,7 @@ the seed + fingerprint contract above is untouched. The same comparison gave
 the preview's **Shuffle again** (after its *Run again*) and the narrower set of
 custom profile field types the builder offers; both shipped on their own
 (#82, ported in #84-#87). The owner approved decisions A-E on 2026-12-04;
-A, B, D and E are implemented (2026100507) and C, the grade source, follows
-on its own.
+A, B, D and E are implemented (2026100507), and C is implemented (2026100508).
 
 Three points were settled while building it. The ideal is a value's holders
 over the number of destination groups, in the preview and in the log alike,
@@ -117,6 +116,27 @@ drift case (6, 6, 6, 6, 2, 2, 1, 1 against balance's even spread). And the
 "Why here?" line states the group's count and the ideal without the
 prototype's "placed where the value was least represented", which a
 higher-priority rule or a full group can make untrue.
+
+Five points were settled while building C. The capability is
+`moodle/grade:viewall` **and** `moodle/grade:viewhidden`, stricter than the
+prototype's `viewall` alone: the rule reads every participant's final grade,
+hidden items and hidden grades included, so a reader without `viewhidden`
+would learn through the averages what the gradebook hides from them; the one
+check (`profilefields::can_read_grades()`; in a course whose own group mode
+is separate groups it also asks `moodle/site:accessallgroups`, mirroring the
+grader report's scope for a reader without it) gates the builder's offer, the form,
+the preview, the apply and the log's masking. The offered items are the
+course's value and scale items, category totals and the course total, never
+an outcome or a text item, and a scale grade balances by its number (the name
+is only shown). The greedy weighs a group's graded count before its running
+sum, so "the fewest members" of the prototype means the fewest members with a
+grade: participants without one are placed last, add nothing and must not
+make a group look fuller to the grades still coming. Numbers enter the
+allocator as integers (the grade times 100,000, the column's five decimals),
+so no float comparison decides a placement, and the fingerprint covers the
+same five-decimal string. And under a keep-together rule the participants
+outside any cluster are ordered by the first grade rule too, so the greedy's
+"highest value first" still holds for them.
 
 - **A. A third rule mode, "Balance across groups".** Keep apart means "never
   two holders of a value in one group", which only holds while a value has at

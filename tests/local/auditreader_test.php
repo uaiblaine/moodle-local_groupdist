@@ -603,4 +603,135 @@ final class auditreader_test extends \advanced_testcase {
         set_config('showuseridentity', 'email,department');
         $this->assertStringContainsString('Engenharia', $whylines(new auditreader($run, $context)));
     }
+
+    /**
+     * Seed a run balanced by one manual grade item over two groups.
+     *
+     * Each student's lastname carries the grade ("G90"; "Gnone" without one),
+     * so a test finds a member's line by name.
+     *
+     * @param array $grades One grade per student, null for none.
+     * @return array [course, context, run record, grade item record].
+     */
+    private function seed_grades(array $grades): array {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $item = $generator->create_grade_item(['courseid' => $course->id, 'itemname' => 'Midterm', 'decimals' => 1]);
+        $groupids = [];
+        foreach (['Turma 01', 'Turma 02'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        foreach ($grades as $grade) {
+            $user = $generator->create_and_enrol($course);
+            $user->lastname = 'G' . ($grade === null ? 'none' : $grade);
+            user_update_user($user, false);
+            if ($grade !== null) {
+                $generator->create_grade_grade(['itemid' => $item->id, 'userid' => $user->id, 'grade' => $grade]);
+            }
+        }
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => $groupids,
+            'affinityrules' => [['source' => 'grade_' . $item->id, 'mode' => options::AFFINITY_BALANCE]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        return [$course, $context, $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST), $item];
+    }
+
+    /**
+     * Every why line of a run's first page, keyed by member name.
+     *
+     * @param auditreader $reader The reader.
+     * @return array Member name => list of why texts.
+     */
+    private function why_by_name(auditreader $reader): array {
+        $lines = [];
+        foreach ($reader->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE)['sections'] as $section) {
+            foreach ($section['members'] as $member) {
+                $lines[$member['name']] = array_column($member['why'], 'text');
+            }
+        }
+        return $lines;
+    }
+
+    /**
+     * A grade rule explains a placement with the grade, the group's average
+     * and the run's overall average, both from every row of the run.
+     *
+     * 90, 60 and 50 land in Turma 01 (average 66.7), 80, 70 and 40 in Turma 02;
+     * overall 65.0. The participant without a grade gets no grade line.
+     *
+     * @return void
+     */
+    public function test_grade_rule_names_the_grade_and_both_averages(): void {
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed_grades([90, 80, 70, 60, 50, 40, null]);
+        $reader = new auditreader($run, $context);
+        $info = $reader->get_rule_info()[0];
+        $this->assertFalse($info['masked']);
+        $this->assertSame(['decimals' => 1, 'scale' => []], json_decode($run->rulesjson, true)['rules'][0]['grade']);
+
+        $lines = [];
+        foreach ($this->why_by_name($reader) as $name => $why) {
+            $lines[preg_replace('/^.* /', '', $name)] = $why;
+        }
+        $this->assertSame([get_string('auditwhybalancegrade', 'local_groupdist', (object) [
+            'index' => 1,
+            'label' => $info['label'],
+            'value' => format_float(90, 1),
+            'average' => format_float(200 / 3, 1),
+            'overall' => format_float(65, 1),
+        ])], $lines['G90']);
+        $this->assertSame([get_string('auditwhybalancegrade', 'local_groupdist', (object) [
+            'index' => 1,
+            'label' => $info['label'],
+            'value' => format_float(40, 1),
+            'average' => format_float(190 / 3, 1),
+            'overall' => format_float(65, 1),
+        ])], $lines['G40']);
+        $this->assertSame([get_string('auditwhynone', 'local_groupdist')], $lines['Gnone']);
+    }
+
+    /**
+     * A grade rule is masked by the reader's grade capabilities alone.
+     *
+     * A teacher without viewhidden gets the masked line where the grade would
+     * be; with the capability back, the grade shows (control). Deleting the
+     * grade item afterwards masks nothing: a later deletion does not hide a
+     * recorded run from a reader who may read grades.
+     *
+     * @return void
+     */
+    public function test_grade_rule_masking_follows_the_capabilities_only(): void {
+        $this->resetAfterTest();
+        [$course, $context, $run, $item] = $this->seed_grades([90, 80]);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        $this->setUser($teacher);
+
+        assign_capability('moodle/grade:viewhidden', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $masked = implode(' | ', array_merge(...array_values($this->why_by_name(new auditreader($run, $context)))));
+        $this->assertStringContainsString(get_string('auditwhymasked', 'local_groupdist', (object) [
+            'index' => 1,
+            'label' => get_string('gradesourcelabel', 'local_groupdist', 'Midterm'),
+        ]), $masked);
+        $this->assertStringNotContainsString(format_float(90, 1), $masked);
+
+        unassign_capability('moodle/grade:viewhidden', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $shown = implode(' | ', array_merge(...array_values($this->why_by_name(new auditreader($run, $context)))));
+        $this->assertStringContainsString(format_float(90, 1), $shown);
+
+        \grade_item::fetch(['id' => $item->id])->delete();
+        $this->assertFalse((new auditreader($run, $context))->get_rule_info()[0]['masked']);
+    }
 }

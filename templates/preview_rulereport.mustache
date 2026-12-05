@@ -29,7 +29,8 @@
 
     Context variables required for this template:
     * rules - array of entries: index, label, mode, apart, balance and numeric
-      flags, entries (value, count, groups, flagtext), more, novalue, table
+      flags, entries (value, count, groups, flagtext), more, novalue,
+      novaluetext (the localised count without a value, or without a grade), table
       (columns: value, ideal; rows: name, cells: count, off; overall: count,
       share; more; verdict; verdictok), grade (rows: name, counted, average,
       range; overall: counted, average, range; more; verdict)
@@ -49,6 +50,7 @@
                 ],
                 "more": 3,
                 "novalue": 4,
+                "novaluetext": "4 participants without a value",
                 "table": {"columns": [], "rows": [], "overall": [], "more": 0, "verdict": "", "verdictok": true},
                 "grade": {"rows": [], "overall": {"counted": "", "average": "", "range": ""}, "more": 0, "verdict": ""}
             },
@@ -62,6 +64,7 @@
                 "entries": [],
                 "more": 0,
                 "novalue": 1,
+                "novaluetext": "1 participant without a value",
                 "grade": {"rows": [], "overall": {"counted": "", "average": "", "range": ""}, "more": 0, "verdict": ""},
                 "table": {
                     "columns": [
@@ -88,6 +91,7 @@
                 "entries": [],
                 "more": 0,
                 "novalue": 1,
+                "novaluetext": "1 participant without a grade",
                 "table": {"columns": [], "rows": [], "overall": [], "more": 0, "verdict": "", "verdictok": true},
                 "grade": {
                     "rows": [
@@ -109,7 +113,7 @@
         <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{^apart}}{{^balance}}text-bg-success{{/balance}}{{/apart}}">{{index}}</span>
         <span class="fw-bold">{{mode}}: {{label}}</span>
         {{#novalue}}
-        <span class="small text-muted ms-auto">{{#numeric}}{{#str}} rulereportnograde, local_groupdist, {{novalue}} {{/str}}{{/numeric}}{{^numeric}}{{#str}} rulereportnovalue, local_groupdist, {{.}} {{/str}}{{/numeric}}</span>
+        <span class="small text-muted ms-auto">{{novaluetext}}</span>
         {{/novalue}}
     </summary>
     <div class="card-body pt-0">

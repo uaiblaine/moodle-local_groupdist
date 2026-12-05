@@ -378,7 +378,17 @@ One branch per Moodle version, in the Boost Union style:
   integers (grade × `NUMERIC_SCALE`); a participant without a grade contributes
   `[0, 0]` everywhere and is ordered last. It records no violations and never
   appears in `values`, so a code path that loops the spread rules and reads
-  `values` must skip it. Balance is its only mode (`ruleset::from_array()`
+  `values` must skip it. Equal sums are equal averages only at equal graded
+  counts, so `allocator::improve_grade()` runs a swap pass per grade rule
+  after placement: it exchanges two participants placed one by one (never a
+  kept member, never one with a together value) whose values on every OTHER
+  rule are identical, which is what keeps every other rule's counts, the
+  group sizes and the capacity provably unchanged; a graded member goes for
+  an ungraded one only from the group with exactly one graded member more
+  (otherwise gathering the graded members would "improve" the spread). All
+  of its arithmetic is integer, so preview and apply take the same swaps; a
+  new input to it is an allocator input and needs the fingerprint like any
+  other. Balance is its only mode (`ruleset::from_array()`
   refuses the others), and `profilefields::can_read_grades()`
   (`grade:viewall` AND `grade:viewhidden`, and `site:accessallgroups` when the
   course's own group mode is SEPARATEGROUPS, as core's grader report scopes

@@ -355,10 +355,14 @@ class auditreader {
                     ]);
                     break;
                 case 'novalue':
-                    $nogradekey = ($known && $this->ruleinfo[$ruleindex]['numeric']);
-                    $message = $nogradekey
-                        ? get_string('warningnograde', 'local_groupdist', (object) ['count' => $count, 'field' => $label])
-                        : get_string('warningnovalue', 'local_groupdist', (object) ['count' => $count, 'field' => $label]);
+                    $a = (object) ['count' => $count, 'field' => $label];
+                    $grade = $known && $this->ruleinfo[$ruleindex]['numeric'];
+                    $message = match (true) {
+                        $grade && $count === 1 => get_string('warningnogradeone', 'local_groupdist', $a),
+                        $grade => get_string('warningnograde', 'local_groupdist', $a),
+                        $count === 1 => get_string('warningnovalueone', 'local_groupdist', $a),
+                        default => get_string('warningnovalue', 'local_groupdist', $a),
+                    };
                     break;
                 case 'affinitycontradiction':
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [

@@ -372,6 +372,7 @@ class get_preview extends external_api {
                 ])),
                 'more' => new external_value(PARAM_INT, 'Value entries beyond the cap'),
                 'novalue' => new external_value(PARAM_INT, 'Participants without a value in this rule'),
+                'novaluetext' => new external_value(PARAM_TEXT, 'Localised count without a value or grade ("" when none)'),
                 'table' => new external_single_structure([
                     'columns' => new external_multiple_structure(new external_single_structure([
                         'value' => new external_value(PARAM_TEXT, 'Display value, "Other" or "No value"'),
@@ -630,6 +631,7 @@ class get_preview extends external_api {
                     'entries' => [],
                     'more' => 0,
                     'novalue' => $novalue[$i] ?? 0,
+                    'novaluetext' => self::no_value_text($novalue[$i] ?? 0, $numeric),
                     'table' => $numeric
                         ? $emptytable
                         : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
@@ -686,6 +688,7 @@ class get_preview extends external_api {
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $novalue[$i] ?? 0,
+                'novaluetext' => self::no_value_text($novalue[$i] ?? 0, false),
                 'table' => $emptytable,
                 'grade' => $emptygrade,
             ];
@@ -768,6 +771,23 @@ class get_preview extends external_api {
             }
         }
         return $furthest;
+    }
+
+    /**
+     * The rules report's count of participants without a value, in the singular for one.
+     *
+     * @param int $count Participants without a value in the rule.
+     * @param bool $numeric Whether the rule balances a grade, which words it "without a grade".
+     * @return string The localised count, '' when there is none.
+     */
+    private static function no_value_text(int $count, bool $numeric): string {
+        return match (true) {
+            $count === 0 => '',
+            $numeric && $count === 1 => get_string('rulereportnogradeone', 'local_groupdist'),
+            $numeric => get_string('rulereportnograde', 'local_groupdist', $count),
+            $count === 1 => get_string('rulereportnovalueone', 'local_groupdist'),
+            default => get_string('rulereportnovalue', 'local_groupdist', $count),
+        };
     }
 
     /**
@@ -1036,9 +1056,13 @@ class get_preview extends external_api {
                 case allocator::WARNING_NOVALUE:
                     $source = $rules[$warning['rule'] ?? -1]['source'] ?? '';
                     $a = (object) ['count' => $count, 'field' => $rulelabel($warning)];
-                    $message = ruleset::is_grade_source($source)
-                        ? get_string('warningnograde', 'local_groupdist', $a)
-                        : get_string('warningnovalue', 'local_groupdist', $a);
+                    $grade = ruleset::is_grade_source($source);
+                    $message = match (true) {
+                        $grade && $count === 1 => get_string('warningnogradeone', 'local_groupdist', $a),
+                        $grade => get_string('warningnograde', 'local_groupdist', $a),
+                        $count === 1 => get_string('warningnovalueone', 'local_groupdist', $a),
+                        default => get_string('warningnovalue', 'local_groupdist', $a),
+                    };
                     break;
                 case allocator::WARNING_CONTRADICTION:
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [

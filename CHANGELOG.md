@@ -70,6 +70,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A count of one participant without a grade, or without a value in a rule's field, reads in the
   singular ("1 participant has no grade…", "1 participant without a value") in the preview's
   warning and rules report and in the distribution log, instead of "1 participants" (2024100707).
+- A distribution over a course with tens of thousands of candidates no longer fails on
+  PostgreSQL's limit of 65535 placeholders: the per-participant lookups behind profile field,
+  cohort, group and grade rules and the future-enrolment marker run in chunks of 1000 ids, with
+  the same result (2024100708).
+- A posted overbooking above 99 is held to 99 by the preview web service and the apply, the range
+  the options form accepts; and the group settings modal refuses a negative seat count, as the
+  inline save does, even where the seats field's minimum was cleared (2024100708).
+- The *Seats* and *Location* fields and their category, re-created when an administrator deleted
+  them, are named in the site's default language, never in the language of the teacher whose
+  request re-created them (2024100708).
+
+### Security
+
+- The group settings modal of the bulk edit table edits only the groups the bulk edit page lists
+  to the caller, like every other door to them: a group the caller may not see (a hidden group
+  without `moodle/course:viewhiddengroups`) is refused. A missing group id and a group in a course
+  the caller may not enter now read alike, so the modal no longer tells which ids exist
+  (2024100708).
+- A password-type custom profile field is no longer offered as a rule source, and the options
+  form, the preview web service and the apply refuse it in a new rule; runs recorded with one keep
+  reading as they were written. In the bulk edit table, a password-type group custom text field is
+  drawn as a password input (2024100708).
+- The background apply asks again, when it runs, whether the teacher who queued it may still
+  apply the distribution: the course must exist, the teacher must still hold
+  `local/groupdist:distribute` and an active way into the course (a suspended or ended
+  enrolment keeps the role, so the capability alone does not tell), and every rule's source, the role and the cohort must still be
+  available to them. Otherwise the run is aborted and the teacher is told, without a retry
+  (2024100708).
+- Two applies of one course can no longer decide on the same state: `apply.php` holds a course
+  lock from its pending-task and used-seed checks through the write or the queueing of the
+  background task, and the task holds it around its recompute and write. A second apply that
+  cannot get it within five seconds goes to the status page; a task that cannot get it is run
+  again a minute later, which core does not count as a failure (2024100708).
+- The member filter's role menu offers only the roles core's own auto-create groups page offers
+  (the course's profile roles the user may see), and the preview web service, the options form and
+  the apply refuse any other role (2024100708).
+- The group settings modal's title, its "group name already exists" error and its "invalid file
+  type" error escape the group name and the uploaded file name, and the bulk edit table keeps only
+  column keys it knows from the stored hidden-columns preference (2024100708).
+
+## v5.3-r3 (2026100503) - 2026-10-29
+
+### Added
+
+- `\local_groupdist\seats::for_groups()`, a public reader of each group's
+  declared seats and current member count for other plugins. It is the only
+  class outside `classes/local/`, which stays internal.
 
 ### Fixed
 

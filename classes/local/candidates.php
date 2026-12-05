@@ -179,13 +179,18 @@ class candidates {
             if (!$users) {
                 break;
             }
-            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'pf');
-            // Cast for cross-DB comparability; 255 chars are plenty for grouping.
-            $data = $DB->get_records_sql_menu(
-                'SELECT uid.userid, ' . $DB->sql_compare_text('uid.data', 255) . ' AS data
-                   FROM {user_info_data} uid
-                  WHERE uid.fieldid = :pffieldid AND uid.userid ' . $insql,
-                $inparams + ['pffieldid' => $fieldid]
+            $data = static::by_user_chunks(
+                array_keys($users),
+                'pf',
+                function (string $insql, array $inparams) use ($DB, $fieldid): array {
+                    // Cast for cross-DB comparability; 255 chars are plenty for grouping.
+                    return $DB->get_records_sql_menu(
+                        'SELECT uid.userid, ' . $DB->sql_compare_text('uid.data', 255) . ' AS data
+                           FROM {user_info_data} uid
+                          WHERE uid.fieldid = :pffieldid AND uid.userid ' . $insql,
+                        $inparams + ['pffieldid' => $fieldid]
+                    );
+                }
             );
             foreach ($users as $user) {
                 $user->{'affinity' . $i} = $data[$user->id] ?? null;
@@ -199,12 +204,17 @@ class candidates {
             // Binary source: '1' for members, empty otherwise. Keep-apart then
             // separates cohort mates pairwise (clique semantics without ever
             // materialising edges); keep-together clusters them.
-            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'cs');
-            $members = $DB->get_records_sql_menu(
-                'SELECT cm.userid, 1 AS member
-                   FROM {cohort_members} cm
-                  WHERE cm.cohortid = :cscohortid AND cm.userid ' . $insql,
-                $inparams + ['cscohortid' => $cohortid]
+            $members = static::by_user_chunks(
+                array_keys($users),
+                'cs',
+                function (string $insql, array $inparams) use ($DB, $cohortid): array {
+                    return $DB->get_records_sql_menu(
+                        'SELECT cm.userid, 1 AS member
+                           FROM {cohort_members} cm
+                          WHERE cm.cohortid = :cscohortid AND cm.userid ' . $insql,
+                        $inparams + ['cscohortid' => $cohortid]
+                    );
+                }
             );
             foreach ($users as $user) {
                 $user->{'affinity' . $i} = isset($members[$user->id]) ? '1' : null;
@@ -226,13 +236,19 @@ class candidates {
                It only matches when the source group is also a destination, and
                is written unconditionally because that is a property of one
                run's options, not of the query. */
-            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'gs');
-            $members = $DB->get_records_sql_menu(
-                "SELECT gm.userid, 1 AS member
-                   FROM {groups_members} gm
-                  WHERE gm.groupid = :gsgroupid AND gm.userid {$insql}
-                        AND (gm.component <> 'local_groupdist' OR gm.itemid <> :gsownseed)",
-                $inparams + ['gsgroupid' => $groupid, 'gsownseed' => $options->seed]
+            $seed = $options->seed;
+            $members = static::by_user_chunks(
+                array_keys($users),
+                'gs',
+                function (string $insql, array $inparams) use ($DB, $groupid, $seed): array {
+                    return $DB->get_records_sql_menu(
+                        "SELECT gm.userid, 1 AS member
+                           FROM {groups_members} gm
+                          WHERE gm.groupid = :gsgroupid AND gm.userid {$insql}
+                                AND (gm.component <> 'local_groupdist' OR gm.itemid <> :gsownseed)",
+                        $inparams + ['gsgroupid' => $groupid, 'gsownseed' => $seed]
+                    );
+                }
             );
             foreach ($users as $user) {
                 $user->{'affinity' . $i} = isset($members[$user->id]) ? '1' : null;
@@ -253,13 +269,19 @@ class candidates {
                No seed exclusion, unlike the group lookup above: a run writes
                memberships, never grades, so nothing here can differ between
                an interrupted apply and its retry. */
-            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'gr');
-            $grades = $DB->get_records_sql_menu(
-                "SELECT gg.userid, gg.finalgrade
-                   FROM {grade_grades} gg
-                   JOIN {grade_items} gi ON gi.id = gg.itemid AND gi.courseid = :grcourseid
-                  WHERE gg.itemid = :gritemid AND gg.finalgrade IS NOT NULL AND gg.userid {$insql}",
-                $inparams + ['gritemid' => $itemid, 'grcourseid' => $options->courseid]
+            $courseid = $options->courseid;
+            $grades = static::by_user_chunks(
+                array_keys($users),
+                'gr',
+                function (string $insql, array $inparams) use ($DB, $itemid, $courseid): array {
+                    return $DB->get_records_sql_menu(
+                        "SELECT gg.userid, gg.finalgrade
+                           FROM {grade_grades} gg
+                           JOIN {grade_items} gi ON gi.id = gg.itemid AND gi.courseid = :grcourseid
+                          WHERE gg.itemid = :gritemid AND gg.finalgrade IS NOT NULL AND gg.userid {$insql}",
+                        $inparams + ['gritemid' => $itemid, 'grcourseid' => $courseid]
+                    );
+                }
             );
             foreach ($users as $user) {
                 $user->{'affinity' . $i} = isset($grades[$user->id]) ? sprintf('%.5F', (float) $grades[$user->id]) : null;
@@ -271,37 +293,48 @@ class candidates {
                of the fingerprint): candidates whose only qualifying enrolment
                starts in the future carry its earliest start timestamp. */
             $now = round(time(), -2);
-            [$insql, $inparams] = $DB->get_in_or_equal(array_keys($users), SQL_PARAMS_NAMED, 'fs');
-            $starts = $DB->get_records_sql_menu(
-                "SELECT fue.userid, MIN(fue.timestart) AS starts
-                   FROM {user_enrolments} fue
-                   JOIN {enrol} fe ON fe.id = fue.enrolid AND fe.courseid = :fscourseid
-                  WHERE fue.status = :fsactive AND fe.status = :fsenabled
-                        AND fue.timestart >= :fsnow AND fue.userid {$insql}
-               GROUP BY fue.userid",
-                $inparams + [
-                    'fscourseid' => $options->courseid,
-                    'fsactive' => ENROL_USER_ACTIVE,
-                    'fsenabled' => ENROL_INSTANCE_ENABLED,
-                    'fsnow' => $now,
-                ]
+            $courseid = $options->courseid;
+            $starts = static::by_user_chunks(
+                array_keys($users),
+                'fs',
+                function (string $insql, array $inparams) use ($DB, $courseid, $now): array {
+                    return $DB->get_records_sql_menu(
+                        "SELECT fue.userid, MIN(fue.timestart) AS starts
+                           FROM {user_enrolments} fue
+                           JOIN {enrol} fe ON fe.id = fue.enrolid AND fe.courseid = :fscourseid
+                          WHERE fue.status = :fsactive AND fe.status = :fsenabled
+                                AND fue.timestart >= :fsnow AND fue.userid {$insql}
+                       GROUP BY fue.userid",
+                        $inparams + [
+                            'fscourseid' => $courseid,
+                            'fsactive' => ENROL_USER_ACTIVE,
+                            'fsenabled' => ENROL_INSTANCE_ENABLED,
+                            'fsnow' => $now,
+                        ]
+                    );
+                }
             );
             if ($starts) {
-                [$cwsql, $cwparams] = $DB->get_in_or_equal(array_keys($starts), SQL_PARAMS_NAMED, 'cw');
-                $current = $DB->get_records_sql_menu(
-                    "SELECT DISTINCT cue.userid, 1 AS incurrent
-                       FROM {user_enrolments} cue
-                       JOIN {enrol} ce ON ce.id = cue.enrolid AND ce.courseid = :cwcourseid
-                      WHERE cue.status = :cwactive AND ce.status = :cwenabled
-                            AND cue.timestart < :cwnow1 AND (cue.timeend = 0 OR cue.timeend > :cwnow2)
-                            AND cue.userid {$cwsql}",
-                    $cwparams + [
-                        'cwcourseid' => $options->courseid,
-                        'cwactive' => ENROL_USER_ACTIVE,
-                        'cwenabled' => ENROL_INSTANCE_ENABLED,
-                        'cwnow1' => $now,
-                        'cwnow2' => $now,
-                    ]
+                $current = static::by_user_chunks(
+                    array_keys($starts),
+                    'cw',
+                    function (string $cwsql, array $cwparams) use ($DB, $courseid, $now): array {
+                        return $DB->get_records_sql_menu(
+                            "SELECT DISTINCT cue.userid, 1 AS incurrent
+                               FROM {user_enrolments} cue
+                               JOIN {enrol} ce ON ce.id = cue.enrolid AND ce.courseid = :cwcourseid
+                              WHERE cue.status = :cwactive AND ce.status = :cwenabled
+                                    AND cue.timestart < :cwnow1 AND (cue.timeend = 0 OR cue.timeend > :cwnow2)
+                                    AND cue.userid {$cwsql}",
+                            $cwparams + [
+                                'cwcourseid' => $courseid,
+                                'cwactive' => ENROL_USER_ACTIVE,
+                                'cwenabled' => ENROL_INSTANCE_ENABLED,
+                                'cwnow1' => $now,
+                                'cwnow2' => $now,
+                            ]
+                        );
+                    }
                 );
                 foreach ($starts as $userid => $start) {
                     if (!isset($current[$userid])) {
@@ -311,6 +344,42 @@ class candidates {
             }
         }
         return $users;
+    }
+
+    /**
+     * How many user ids one per-user lookup puts in its IN list.
+     *
+     * A course can enrol more users than a database takes placeholders in one
+     * statement (PostgreSQL stops at 65535), so every lookup keyed by the
+     * candidate ids runs in chunks of this size.
+     *
+     * @return int The chunk size.
+     */
+    protected static function lookup_chunk_size(): int {
+        return 1000;
+    }
+
+    /**
+     * Run a per-user lookup over user ids in chunks and merge the answers.
+     *
+     * Each chunk's answer is keyed by user id, and a user id is in one chunk
+     * only, so the merge is the answer one unchunked query would give.
+     *
+     * @param array $userids The user ids.
+     * @param string $prefix The placeholder prefix for get_in_or_equal().
+     * @param callable $query Called with the IN fragment and its parameters;
+     *   returns a map keyed by user id.
+     * @return array The merged map, keyed by user id.
+     */
+    protected static function by_user_chunks(array $userids, string $prefix, callable $query): array {
+        global $DB;
+
+        $result = [];
+        foreach (array_chunk($userids, static::lookup_chunk_size()) as $chunk) {
+            [$insql, $inparams] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, $prefix);
+            $result += $query($insql, $inparams);
+        }
+        return $result;
     }
 
     /**

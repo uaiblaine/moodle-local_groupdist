@@ -72,7 +72,8 @@ $PAGE->set_heading($course->fullname);
 $PAGE->navbar->add(get_string('groups', 'group'), $returnurl);
 $PAGE->navbar->add(get_string('distributeparticipants', 'local_groupdist'));
 
-$rolenames = role_fix_names(get_profile_roles($context), $context, ROLENAME_BOTH, true);
+// The roles core's own autogroup menu offers here, which every door also validates against.
+$rolenames = \local_groupdist\local\access::get_roles($context);
 
 $groupvalues = \local_groupdist\local\fields::get_group_values($groupids);
 $noseats = 0;

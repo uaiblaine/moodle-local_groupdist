@@ -16,6 +16,7 @@
 
 namespace local_groupdist\form;
 
+use local_groupdist\local\access;
 use local_groupdist\local\fields;
 use local_groupdist\local\options;
 use local_groupdist\local\profilefields;
@@ -265,7 +266,7 @@ class options_form extends \moodleform {
         $errors = parent::validation($data, $files);
         $context = $this->_customdata['context'];
 
-        if (($data['overbook'] ?? 0) < 0 || ($data['overbook'] ?? 0) > 99) {
+        if (($data['overbook'] ?? 0) < 0 || ($data['overbook'] ?? 0) > options::MAX_OVERBOOK) {
             $errors['overbook'] = get_string('erroroverbookrange', 'local_groupdist');
         }
 
@@ -279,6 +280,10 @@ class options_form extends \moodleform {
         if (!empty($data['cohortid']) && !cohort_get_cohort((int) $data['cohortid'], $context)) {
             $errors['cohortid'] = get_string('invaliddata', 'error');
         }
+        // The same defence for the role menu, by the rule every door asks (access::get_roles()).
+        if (!access::is_role_allowed((int) ($data['roleid'] ?? 0), $context)) {
+            $errors['roleid'] = get_string('invaliddata', 'error');
+        }
 
         /* The builder's rows are not registered elements, so they arrive via
            the flattened POST arrays instead of $data. Structural validation
@@ -289,7 +294,8 @@ class options_form extends \moodleform {
             $ruleset = \local_groupdist\local\ruleset::from_array($rules, $this->maxrules);
             $destinations = array_map('intval', (array) ($this->_customdata['groupids'] ?? []));
             foreach ($ruleset->get_rules() as $i => $rule) {
-                if (!profilefields::is_allowed($rule['source'], $context)) {
+                // A new rule: what is_allowed() accepts, less a password field.
+                if (!profilefields::may_rule_on($rule['source'], $context)) {
                     $errors['affinityruleserr'] = get_string('invaliddata', 'error');
                     break;
                 }

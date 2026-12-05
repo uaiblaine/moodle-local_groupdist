@@ -24,7 +24,6 @@
 
 namespace local_groupdist\local;
 
-
 /**
  * Every page, web service, dynamic form, hook and task asks a rule of access or auditaccess.
  *

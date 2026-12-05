@@ -65,6 +65,7 @@ $string['auditby'] = 'Aplicada por';
 $string['auditclearfilters'] = 'Limpar filtros';
 $string['auditcountergroups'] = 'Mostrando {$a->shown} de {$a->total} grupos · {$a->members} participantes';
 $string['auditcountermembers'] = 'Mostrando {$a->shown} de {$a->total} participantes';
+$string['auditerasedvalue'] = 'valor removido';
 $string['auditgroupdeleted'] = 'grupo excluído depois';
 $string['auditlog'] = 'Log de distribuições';
 $string['auditmaskedcohortlabel'] = 'Uma coorte oculta para você';

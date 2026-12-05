@@ -43,7 +43,8 @@ $groupid = optional_param('group', \local_groupdist\output\audit_detail::GROUP_A
 $course = get_course($courseid);
 require_login($course);
 $context = \core\context\course::instance($course->id);
-require_capability('local/groupdist:viewauditlog', $context);
+// The one rule of every audit door: capability, an active way in, the group scope.
+\local_groupdist\local\auditaccess::require_read($context);
 
 $urlparams = ['id' => $course->id];
 if ($runid) {
@@ -68,9 +69,10 @@ $PAGE->navbar->add(
 
 $detail = null;
 if ($runid) {
-    $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
-    if ((int) $run->courseid !== (int) $course->id) {
-        // A run id belonging to another course must not leak across contexts.
+    /* One query keyed on the run and the course: a missing run and another
+       course's run must give the same answer, or the error tells run ids apart. */
+    $run = $DB->get_record('local_groupdist_run', ['id' => $runid, 'courseid' => $course->id]);
+    if (!$run) {
         throw new moodle_exception('invaliddata', 'error');
     }
     $detail = new \local_groupdist\output\audit_detail($run, $context, [

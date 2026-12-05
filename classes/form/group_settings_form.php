@@ -18,6 +18,7 @@ namespace local_groupdist\form;
 
 use core_form\dynamic_form;
 use core_group\customfield\group_handler;
+use local_groupdist\local\access;
 use local_groupdist\local\distribution;
 use local_groupdist\local\fields;
 use local_groupdist\local\plaintext;
@@ -265,7 +266,8 @@ class group_settings_form extends dynamic_form {
      *
      * @return void
      * @throws \require_login_exception When the group is not one the caller may list.
-     * @throws \required_capability_exception Without moodle/course:managegroups.
+     * @throws \required_capability_exception Without moodle/course:managegroups or an active way
+     *   in as staff ({@see access::may_manage_groups()}).
      */
     protected function check_access_for_dynamic_submission(): void {
         $context = $this->get_context_for_dynamic_submission();
@@ -273,7 +275,7 @@ class group_settings_form extends dynamic_form {
         if (!isset($listed[(int) $this->get_group()->id])) {
             throw self::refusal();
         }
-        require_capability('moodle/course:managegroups', $context);
+        access::require_manage_groups($context);
     }
 
     /**

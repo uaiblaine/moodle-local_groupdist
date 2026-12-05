@@ -26,7 +26,7 @@
  * Upgrade the plugin.
  *
  * Upgrade steps are numbered in the version namespace of the branch they live on, never in
- * another branch's, and none exists yet for this one.
+ * another branch's.
  *
  * @param int $oldversion The version we are upgrading from.
  * @return bool Always true.
@@ -35,5 +35,11 @@ function xmldb_local_groupdist_upgrade(int $oldversion): bool {
     // Re-provision the group custom fields on every upgrade, so an upgrade heals a category an
     // admin deleted between releases.
     \local_groupdist\local\fields::ensure_fields_exist();
+
+    if ($oldversion < 2026100513) {
+        // Warning values only participants deleted before this version held.
+        \local_groupdist\local\runlog::erase_orphan_warning_values_everywhere();
+        upgrade_plugin_savepoint(true, 2026100513, 'local', 'groupdist');
+    }
     return true;
 }

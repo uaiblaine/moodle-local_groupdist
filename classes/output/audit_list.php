@@ -45,7 +45,7 @@ class audit_list implements \renderable, \templatable {
      */
     public function __construct(int $courseid, int $page) {
         $this->courseid = $courseid;
-        $this->page = $page;
+        $this->page = max(0, $page);
     }
 
     /**

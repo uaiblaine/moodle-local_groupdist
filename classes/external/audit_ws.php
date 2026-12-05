@@ -44,8 +44,9 @@ class audit_ws {
      * @param int $runid The run id.
      * @param int $courseid The course the caller believes the run belongs to.
      * @return array [$run, $context].
-     * @throws \moodle_exception When the run does not belong to the course.
-     * @throws \required_capability_exception When the caller may not read it.
+     * @throws \moodle_exception When the run is missing or belongs to another course.
+     * @throws \required_capability_exception When the caller may not read the log
+     *   ({@see \local_groupdist\local\auditaccess::require_read()}).
      */
     public static function resolve_run(int $runid, int $courseid): array {
         global $DB;
@@ -58,11 +59,12 @@ class audit_ws {
         if (isguestuser()) {
             throw new \moodle_exception('noguest');
         }
-        require_capability('local/groupdist:viewauditlog', $context);
+        \local_groupdist\local\auditaccess::require_read($context);
 
-        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
-        if ((int) $run->courseid !== $courseid) {
-            // A run id belonging to another course must not leak across contexts.
+        /* Keyed on the run and the course in one query: a missing run and a run
+           of another course give the same error, so no run id can be told apart. */
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid, 'courseid' => $courseid]);
+        if (!$run) {
             throw new \moodle_exception('invaliddata', 'error');
         }
 

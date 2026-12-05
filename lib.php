@@ -37,7 +37,7 @@ function local_groupdist_extend_settings_navigation(settings_navigation $setting
     if (!$context instanceof \core\context\course || $context->instanceid == SITEID) {
         return;
     }
-    if (!has_capability('local/groupdist:viewauditlog', $context)) {
+    if (!\local_groupdist\local\auditaccess::can_read($context)) {
         return;
     }
     $reports = $settingsnav->find('coursereports', \navigation_node::TYPE_CONTAINER);

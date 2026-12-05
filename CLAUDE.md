@@ -75,7 +75,7 @@ status.php                   Background apply progress (core task_indicator, or
 audit.php                    Distribution log course report: run list + run
                              detail from the snapshot, both paged, with the
                              two searches and a pinned-group view (gate:
-                             viewauditlog)
+                             auditaccess::require_read)
 bulkedit.php                 Bulk edit table of the selected groups' custom
                              fields (gate: moodle/course:managegroups)
 lib.php                      local_groupdist_user_preferences() (column prefs)
@@ -87,6 +87,9 @@ classes/
   local/candidates.php       One-query candidate fetch (enrol+role+cohort+affinity)
   local/auditreader.php      Paged/searchable reader over one run's snapshot
                              (windows + the "why here?" peer facts)
+  local/auditaccess.php      The one rule of every audit door (page, WS, nav
+                             link, status button): capability, active way in
+                             as staff, accessallgroups under SEPARATEGROUPS
   local/allocator.php        Pure deterministic engine (no DB) + typed warnings
   local/allocation.php       Allocator result value object
   local/distribution.php     Builder: groups+fields+counts+allocation+fingerprint
@@ -571,16 +574,40 @@ reviews).
 - **The "group since deleted" marker asks the table, never
   `groups_get_all_groups()`.** `auditreader::live_group_ids()` reads
   `{groups}` by courseid directly. The helper is visibility-filtered on the
-  same rule as `groups_is_member()` — cache only when
-  `visibility::can_view_all_groups()` is true, otherwise ALL, or MEMBERS/OWN
-  with the reader a member — so a live NONE-visibility group is missing from
-  it for every reader lacking `moodle/course:viewhiddengroups`, and the run
-  would permanently claim it had written into a deleted group. Existence is a
-  fact about the course, not a display decision, and filtering it protects
-  nothing here: the name and members beside the badge come from the snapshot
-  either way. Pinned by
-  `auditreader_test::test_hidden_group_is_not_reported_deleted`, which carries
-  a control that deletes the group for real.
+  same rule as `groups_is_member()` (and fails open on a cold cache, above), so
+  a live NONE-visibility group would read as deleted for every reader lacking
+  `moodle/course:viewhiddengroups`. Existence is a fact about the course, not a
+  display decision. **Display is a decision, and it is the reader's:** a
+  destination group the reader may not see is left out of the sections, the
+  searches, the counts and the peer lists (`hidden_group_ids()` +
+  `hidden_where()`), from the visibility `runlog::create()` records per group in
+  `groupsjson`; a run recorded without it reads the live `{groups}` row, and a
+  group gone with no recorded visibility counts as NONE. Pinned by
+  `auditreader_test::test_hidden_group_is_left_out_and_not_reported_deleted`
+  (a control deletes a visible group for real) and
+  `test_hidden_destination_groups_are_left_out`.
+- **Every audit door asks `auditaccess`.** `audit.php`, `audit_ws::resolve_run()`
+  (both audit web services), the course Reports link in `lib.php` and the log
+  button on `status.php` call `require_read()`/`can_read()`; none asks
+  `viewauditlog` alone. The rule is the capability, an active way in as staff
+  (`is_viewing() || is_enrolled(..., true)`, never `can_access_course()`), and
+  `moodle/site:accessallgroups` when the course's group mode is SEPARATEGROUPS
+  (owner's decision for the audit round of 2026100512). A run is loaded by id
+  AND courseid in one query, so a foreign run and a missing one read alike.
+- **Rule masking in the log has three inputs**: the source's own read rule
+  (`is_allowed()` / `can_read_grades()`), the `unresolved` flag a restore
+  writes, and a password text field (`auditreader::is_password_field()`, read
+  live: masked for every reader, administrators included). A masked group or
+  cohort rule shows a generic label, and its warnings carry no counts or
+  values. Stored warnings are read through `WARNING_TYPES` with numeric fields
+  cast: restore brings `warningsjson` from any site.
+- **Restore remaps what it can and marks the rest.** A group rule source is
+  rewritten to the restored group, or marked `unresolved`; a grade rule is
+  always unresolved (grade item ids are not mapped), profile and cohort rules
+  are unresolved when the backup comes from another site. A group the restore
+  left behind gets a negative stand-in id (`FIRST_UNMAPPED_GROUPID`, -2, -3,
+  ...), never the source course's id, which may be a live group of another
+  course here; 0 stays "no group".
 - **The outcome badge is painted only when `outcome.notable`.** Every row of a
   healthy run says "written", so the reader learns nothing from it; the label
   still travels in the web service payload, and `audit_ws` declares `notable`

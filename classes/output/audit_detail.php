@@ -70,6 +70,12 @@ class audit_detail implements \renderable, \templatable {
     /** @var int Zero-based page of members inside the pinned group. */
     protected int $memberpage;
 
+    /** @var \stdClass|null The applier's user record, once loaded (null when gone or deleted). */
+    protected ?\stdClass $applier = null;
+
+    /** @var bool Whether the applier's record has been looked up. */
+    protected bool $applierloaded = false;
+
     /**
      * Constructor.
      *
@@ -115,6 +121,7 @@ class audit_detail implements \renderable, \templatable {
         $pinned = ($this->groupid !== self::GROUP_ANY);
 
         $body = $pinned ? $this->export_pinned_group($output) : $this->export_sections($output);
+        $totals = $this->reader->get_totals();
 
         return $body + [
             'heading' => get_string('auditrun', 'local_groupdist', userdate(
@@ -126,8 +133,8 @@ class audit_detail implements \renderable, \templatable {
             'meta' => get_string('auditmeta', 'local_groupdist', (object) [
                 'seed' => (int) $run->seed,
                 'version' => (string) $run->pluginversion,
-                'total' => (int) $run->memberstotal,
-                'written' => (int) $run->memberswritten,
+                'total' => $totals['total'],
+                'written' => $totals['written'],
             ]),
             'status' => audit_list::status_badge((int) $run->status),
             'restored' => (bool) $run->restored,
@@ -325,7 +332,7 @@ class audit_detail implements \renderable, \templatable {
      */
     protected function applier_profile_url(): string {
         $user = $this->applier_record();
-        if (!$user || !empty($user->deleted)) {
+        if (!$user) {
             return '';
         }
         return \core_user::get_profile_url((object) ['id' => (int) $user->id], $this->context)->out(false);
@@ -334,20 +341,23 @@ class audit_detail implements \renderable, \templatable {
     /**
      * The applier's user record, loaded once.
      *
-     * @return \stdClass|null The record, or null when the account is gone.
+     * A deleted account keeps its row and its names (delete_user() only sets
+     * deleted = 1), so it is treated as gone like a missing one.
+     *
+     * @return \stdClass|null The record, or null when the account is gone or deleted.
      */
     protected function applier_record(): ?\stdClass {
         global $DB;
-        static $cache = [];
 
+        if ($this->applierloaded) {
+            return $this->applier;
+        }
+        $this->applierloaded = true;
         $userid = (int) $this->run->userid;
-        if ($userid <= 0) {
-            return null;
-        }
-        if (!array_key_exists($userid, $cache)) {
+        if ($userid > 0) {
             $namefields = implode(',', \core_user\fields::for_name()->get_required_fields());
-            $cache[$userid] = $DB->get_record('user', ['id' => $userid], 'id,deleted,' . $namefields) ?: null;
+            $this->applier = $DB->get_record('user', ['id' => $userid, 'deleted' => 0], 'id,' . $namefields) ?: null;
         }
-        return $cache[$userid];
+        return $this->applier;
     }
 }

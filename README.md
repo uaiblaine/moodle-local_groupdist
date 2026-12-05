@@ -180,7 +180,18 @@ each participant with their rule values and the reason they were placed there,
 with searches over participants and groups. Values of a rule whose field the
 reader may not see are masked; a grade item rule's grades and averages are
 masked for a reader lacking `moodle/grade:viewall` or `moodle/grade:viewhidden`,
-or lacking `moodle/site:accessallgroups` in a separate-groups course.
+or lacking `moodle/site:accessallgroups` in a separate-groups course. A group or
+cohort rule the reader may not see reads "A group hidden from you" or "A cohort
+hidden from you". A rule on a password text profile field is masked for every
+reader. Destination groups the reader may not see (hidden groups, and a
+members-only group to a non-member) are left out with their participants.
+
+The log is read by holders of `local/groupdist:viewauditlog` who enter the
+course as staff (an active enrolment, or a role that views the course without
+one); in a course whose group mode is separate groups, `moodle/site:accessallgroups`
+is needed as well. A run restored with its course points its group rules at the
+restored groups; grade item rules are masked after a restore, and profile field
+and cohort rules too when the backup comes from another site.
 
 Settings
 --------
@@ -201,7 +212,8 @@ Capabilities
   lists profile-field values of the candidates.
 - `local/groupdist:viewauditlog` — read the distribution log of a course
   (editing teachers and managers by default); carries `RISK_PERSONAL` because
-  the log keeps each participant's rule values.
+  the log keeps each participant's rule values. In a separate-groups course the
+  log also needs `moodle/site:accessallgroups`.
 - `moodle/grade:viewall` and `moodle/grade:viewhidden` (core) — both are needed
   to offer, preview, apply or read a grade item rule, since its values are every
   participant's final grade, hidden ones included. Editing teachers hold both by
@@ -218,7 +230,10 @@ The plugin keeps personal data in two tables, the audit log:
 
 - `local_groupdist_run`, one row per applied distribution: the course, the
   user who applied it, the options and rules (with their labels as they were),
-  the outcome and the time.
+  the groups with their visibility, the warnings, the outcome and the time. A
+  warning can name a rule value (a value keep apart could not spread, a keep
+  together cluster that was split); such a value is held by several
+  participants, so a deletion request leaves it.
 - `local_groupdist_run_user`, one row per participant of a run: the user, their
   value for each rule at apply time (profile field values, cohort and group
   membership flags, the final grade of a grade item rule), the planned group and whether the membership was written.

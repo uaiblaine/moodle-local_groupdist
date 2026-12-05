@@ -197,6 +197,44 @@ final class status_page_test extends \advanced_testcase {
     }
 
     /**
+     * The log button is offered only to a reader the log itself admits
+     * (\local_groupdist\local\auditaccess): in a separate-groups course a
+     * teacher without moodle/site:accessallgroups gets no button. The control
+     * is the same teacher with the capability back.
+     *
+     * @return void
+     */
+    public function test_the_log_button_follows_the_audit_rule(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS]);
+        $context = \core\context\course::instance($course->id);
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_and_enrol($course);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setAdminUser();
+        $runid = runlog::create(distribution::build(options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $group->id],
+            'seed' => 34,
+        ]), $context), (int) get_admin()->id, $context);
+        runlog::complete($runid, ['added' => 1, 'failed' => 0]);
+
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/site:accessallgroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+        $this->assertTrue(has_capability('local/groupdist:viewauditlog', $context));
+        $html = $this->render_status((int) $course->id);
+        $this->assertStringContainsString(get_string('applyfinished', 'local_groupdist'), $html);
+        $this->assertStringNotContainsString('name="run" value="' . $runid . '"', $html);
+
+        unassign_capability('moodle/site:accessallgroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertStringContainsString('name="run" value="' . $runid . '"', $this->render_status((int) $course->id));
+    }
+
+    /**
      * Render status.php for a course as the current user.
      *
      * @param int $courseid The course id parameter.

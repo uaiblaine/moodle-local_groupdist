@@ -369,4 +369,37 @@ final class audit_test extends \advanced_testcase {
         $this->assertSame(2, $row['rulecount']);
         $this->assertStringContainsString('run=' . $runid, $row['detailurl']);
     }
+
+    /**
+     * An applier whose account is deleted reads as removed in the run list and
+     * the run detail, with no profile link: delete_user() keeps the row and
+     * its names, so deleted = 1 is the fact to read.
+     *
+     * The control is the same run read before the flag is set.
+     *
+     * @return void
+     */
+    public function test_a_deleted_applier_reads_as_removed(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $context, $runid, $teacherid] = $this->seed();
+        $DB->set_field('local_groupdist_run', 'userid', $teacherid, ['id' => $runid]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $name = fullname(\core_user::get_user($teacherid));
+        $removed = get_string('auditremoved', 'local_groupdist');
+        $this->setAdminUser();
+        $read = function () use ($course, $context, $run): array {
+            $list = (new audit_list((int) $course->id, 0))->export_for_template($this->renderer())['runs'][0];
+            $detail = (new audit_detail($run, $context))->export_for_template($this->renderer());
+            return [$list['byname'], $list['byprofileurl'], $detail['byname'], $detail['byprofileurl']];
+        };
+
+        [$listname, $listurl, $detailname, $detailurl] = $read();
+        $this->assertSame([$name, $name], [$listname, $detailname]);
+        $this->assertNotSame('', $listurl);
+        $this->assertNotSame('', $detailurl);
+
+        $DB->set_field('user', 'deleted', 1, ['id' => $teacherid]);
+        $this->assertSame([$removed, '', $removed, ''], $read());
+    }
 }

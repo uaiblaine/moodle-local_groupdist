@@ -445,8 +445,22 @@ final class apply_distribution_test extends \advanced_testcase {
             unset($CFG->lock_factory);
         }
         $this->assertContains('apply_' . $course->id, \local_groupdist\refusing_lock_factory::$asked);
-        $this->assertTrue($task->is_adhoc_task_delayed());
-        $this->assertSame(apply_distribution::LOCK_RETRY_DELAY, $task->get_soft_retry_delay());
+        if (method_exists($task, 'set_soft_retry_delay')) {
+            $this->assertTrue($task->is_adhoc_task_delayed());
+            $this->assertSame(apply_distribution::LOCK_RETRY_DELAY, $task->get_soft_retry_delay());
+        } else {
+            // Moodle 4.5 has no soft retry: a copy of the task is queued for later instead.
+            $copies = $DB->get_records_select(
+                'task_adhoc',
+                'classname = :classname AND id <> :id',
+                ['classname' => '\\' . apply_distribution::class, 'id' => $task->get_id()]
+            );
+            $this->assertCount(1, $copies);
+            $copy = reset($copies);
+            $this->assertSame($task->get_custom_data_as_string(), $copy->customdata);
+            $this->assertSame((int) get_admin()->id, (int) $copy->userid);
+            $this->assertGreaterThanOrEqual(time() + apply_distribution::LOCK_RETRY_DELAY - 5, (int) $copy->nextruntime);
+        }
         $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
         $this->assertSame(
             \local_groupdist\local\runlog::STATUS_PENDING,

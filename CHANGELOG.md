@@ -80,6 +80,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The *Seats* and *Location* fields and their category, re-created when an administrator deleted
   them, are named in the site's default language, never in the language of the teacher whose
   request re-created them (2024100708).
+- The plugins directory readiness test splits a stylesheet rule's selector list
+  at top-level commas only: a comma inside `:not()`, `:is()`, `:where()` or
+  `:has()` no longer cuts a selector into fragments that read as unscoped.
 
 ### Security
 
@@ -109,20 +112,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The group settings modal's title, its "group name already exists" error and its "invalid file
   type" error escape the group name and the uploaded file name, and the bulk edit table keeps only
   column keys it knows from the stored hidden-columns preference (2024100708).
-
-## v5.3-r3 (2026100503) - 2026-10-29
-
-### Added
-
-- `\local_groupdist\seats::for_groups()`, a public reader of each group's
-  declared seats and current member count for other plugins. It is the only
-  class outside `classes/local/`, which stays internal.
-
-### Fixed
-
-- The plugins directory readiness test splits a stylesheet rule's selector list
-  at top-level commas only: a comma inside `:not()`, `:is()`, `:where()` or
-  `:has()` no longer cuts a selector into fragments that read as unscoped.
+- In a course in separate groups the distribution log is read only by holders of
+  `moodle/site:accessallgroups`, and only by someone who enters the course as staff (a
+  teacher whose enrolment is suspended or ended is refused, even where guest access lets them
+  in); the run list, the run detail, both web services, the course *Reports* link and the
+  button on the progress page ask the same rule (2024100708).
+- The distribution log leaves out the destination groups the reader may not see (hidden
+  groups, and a members-only group to a non-member), with their participants, in the sections,
+  the searches, the counts, the run totals of the run page and the run list, and the "Why
+  here?" lines. Run-wide warning counts other than seats are not recounted. A run records each group's visibility at
+  apply time; runs recorded before read the group's current visibility (2024100708).
+- A masked group or cohort rule reads "A group hidden from you" or "A cohort hidden from you"
+  instead of the recorded name, and its warnings no longer count participants or name values
+  (2024100708).
+- A rule on a password text profile field is masked for every reader, administrators included:
+  runs recorded before such fields were refused as sources, or before a field became a
+  password, keep the plaintext values (2024100708).
+- A run id of another course and a run id that does not exist get the same answer from the page
+  and the web services (2024100708).
+- A deleted account reads as a removed participant (no name, no profile link) in the run list,
+  the run detail and the "Why here?" peers, and is not found by the participant search
+  (2024100708).
+- A restored run points its group rules at the restored groups; a group left behind gets a
+  negative stand-in id, never the source course's id. Grade item rules are masked after a
+  restore, and profile field and cohort rules too when the backup comes from another site.
+  Stored warnings are read through an allowlist of types with numeric fields cast, and recorded
+  labels and warning values are formatted when read. Runs restored before this version keep
+  their rules as they were (2024100708).
+- The privacy metadata declares the run's warnings, which can name a rule value shared by
+  several participants (2024100708).
 
 ## v4.5-r2 (2024100701) - 2026-10-22
 

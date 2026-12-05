@@ -83,7 +83,8 @@ class apply_distribution extends \core\task\adhoc_task {
      * - the fingerprint no longer matches (the course changed since the preview).
      *
      * Another apply of the course holding the lock is not a refusal: the task
-     * asks core to run it again later ({@see self::LOCK_RETRY_DELAY}).
+     * asks core to run it again later ({@see self::LOCK_RETRY_DELAY}), or on 4.5,
+     * which has no soft retry, queues a copy of itself for then.
      *
      * @return void
      */
@@ -119,8 +120,13 @@ class apply_distribution extends \core\task\adhoc_task {
 
         $lock = access::get_apply_lock($options->courseid);
         if (!$lock) {
-            // Not a failure: core runs the task again after the delay, as for any soft retry.
-            $this->set_soft_retry_delay(self::LOCK_RETRY_DELAY);
+            // Not a failure: core runs the task again after the delay (a soft retry, 5.0+),
+            // or, on 4.5, a copy queued for then runs it and this one ends as done.
+            if (method_exists($this, 'set_soft_retry_delay')) {
+                $this->set_soft_retry_delay(self::LOCK_RETRY_DELAY);
+            } else {
+                $this->queue_retry();
+            }
             mtrace("local_groupdist: another apply of course {$options->courseid} is running; retrying later.");
             return;
         }
@@ -186,6 +192,22 @@ class apply_distribution extends \core\task\adhoc_task {
             return $this->get_progress();
         }
         return new \local_groupdist\local\stored_progress($this->progress);
+    }
+
+    /**
+     * Queue a copy of this task to run after {@see self::LOCK_RETRY_DELAY}.
+     *
+     * The stand-in for core's soft retry where core lacks it (4.5): the copy carries
+     * the same custom data and runs as the same user, so it resumes the same run.
+     *
+     * @return void
+     */
+    private function queue_retry(): void {
+        $retry = new self();
+        $retry->set_custom_data($this->get_custom_data());
+        $retry->set_userid($this->get_userid());
+        $retry->set_next_run_time(time() + self::LOCK_RETRY_DELAY);
+        \core\task\manager::queue_adhoc_task($retry);
     }
 
     /**

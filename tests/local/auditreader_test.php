@@ -335,15 +335,14 @@ final class auditreader_test extends \advanced_testcase {
     }
 
     /**
-     * A group that still exists is never reported as deleted merely because
-     * the person reading the log cannot see it.
+     * A NONE-visibility destination is left out for a reader who may not see
+     * it, and is never reported as deleted to one who may.
      *
-     * groups_get_all_groups() is visibility-filtered, so a live NONE-visibility
-     * group is absent from it for any reader without
-     * moodle/course:viewhiddengroups, and a marker built on it would claim the
-     * run wrote into a deleted group.
+     * groups_get_all_groups() is visibility-filtered (and fails open on a cold
+     * cache), so the deleted marker reads {groups} directly; whether the reader
+     * sees the section at all is the snapshot's recorded visibility.
      */
-    public function test_hidden_group_is_not_reported_deleted(): void {
+    public function test_hidden_group_is_left_out_and_not_reported_deleted(): void {
         global $DB;
         $this->resetAfterTest();
 
@@ -368,22 +367,25 @@ final class auditreader_test extends \advanced_testcase {
         ]);
         $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
         $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $this->assertSame(GROUPS_VISIBILITY_NONE, json_decode($run->groupsjson, true)[0]['visibility']);
 
         // Someone entitled to read the log, but not to see hidden groups.
         $auditor = $generator->create_and_enrol($course, 'editingteacher');
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
-        assign_capability('moodle/course:viewhiddengroups', CAP_PREVENT, $roleid, $context->id, true);
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
         accesslib_clear_all_caches_for_unit_testing();
         $this->setUser($auditor);
-
-        /* Preconditions: the reader may open the report, the group is live, and
-           groups_get_all_groups() hides it from this reader, so a marker built
-           on that helper would fire. */
         $this->assertTrue(has_capability('local/groupdist:viewauditlog', $context));
         $this->assertFalse(has_capability('moodle/course:viewhiddengroups', $context));
         $this->assertTrue($DB->record_exists('groups', ['id' => $group->id]));
-        $this->assertArrayNotHasKey((int) $group->id, groups_get_all_groups($course->id));
 
+        $reader = new auditreader($run, $context);
+        $this->assertSame([], $reader->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE)['sections']);
+        $this->assertFalse($reader->has_section((int) $group->id));
+
+        // The same reader allowed to see hidden groups gets the live group, not deleted.
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
         $sections = (new auditreader($run, $context))
             ->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE)['sections'];
         $this->assertCount(1, $sections);
@@ -397,6 +399,65 @@ final class auditreader_test extends \advanced_testcase {
             ->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE)['sections'];
         $this->assertTrue($after[0]['deleted']);
     }
+
+    /**
+     * The run totals a reader sees leave out the participants of groups
+     * hidden from them, on the run page and in the run list: otherwise the
+     * stored total minus the visible sections would give the hidden groups'
+     * size. Control: a reader who may see hidden groups gets the stored totals.
+     *
+     * @return void
+     */
+    public function test_totals_leave_out_hidden_groups(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $open = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma aberta']);
+        $hidden = $generator->create_group([
+            'courseid' => $course->id,
+            'name' => 'Turma reservada',
+            'visibility' => GROUPS_VISIBILITY_NONE,
+        ]);
+        for ($i = 0; $i < 6; $i++) {
+            $generator->create_and_enrol($course);
+        }
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $open->id, (int) $hidden->id],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $inhidden = $DB->count_records('local_groupdist_run_user', ['runid' => $runid, 'groupid' => $hidden->id]);
+        $this->assertSame(6, (int) $run->memberstotal);
+        $this->assertGreaterThan(0, $inhidden);
+
+        $auditor = $generator->create_and_enrol($course, 'editingteacher');
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($auditor);
+
+        $totals = (new auditreader($run, $context))->get_totals();
+        $this->assertSame(6 - $inhidden, $totals['total']);
+        $renderer = $PAGE->get_renderer('core');
+        $list = (new \local_groupdist\output\audit_list((int) $course->id, 0))->export_for_template($renderer);
+        $this->assertSame(6 - $inhidden, $list['runs'][0]['total']);
+
+        // Control: allowed to see hidden groups, the same reader gets the stored totals.
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertSame(6, (new auditreader($run, $context))->get_totals()['total']);
+        $list = (new \local_groupdist\output\audit_list((int) $course->id, 0))->export_for_template($renderer);
+        $this->assertSame(6, $list['runs'][0]['total']);
+    }
+
     /**
      * A stored group rule renders its snapshot label, never the raw '1'.
      *
@@ -777,5 +838,449 @@ final class auditreader_test extends \advanced_testcase {
                 : get_string('warningnovalue', 'local_groupdist', $a);
             $this->assertSame([$warning], $messages);
         }
+    }
+
+    /**
+     * Seed a keep-apart run over four destinations, one per visibility.
+     *
+     * Eight students share one city, so the apart rule spreads them two per
+     * group and every member's line names peers in the other groups.
+     *
+     * @return array [course, context, run record, teacher, group ids keyed all, members, own, none].
+     */
+    private function seed_visibility(): array {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groups = [];
+        foreach (
+            [
+                'all' => ['Turma aberta', GROUPS_VISIBILITY_ALL],
+                'members' => ['Turma de membros', GROUPS_VISIBILITY_MEMBERS],
+                'own' => ['Turma propria', GROUPS_VISIBILITY_OWN],
+                'none' => ['Turma oculta', GROUPS_VISIBILITY_NONE],
+            ] as $key => [$name, $visibility]
+        ) {
+            $groups[$key] = (int) $generator->create_group([
+                'courseid' => $course->id,
+                'name' => $name,
+                'visibility' => $visibility,
+            ])->id;
+        }
+        for ($i = 0; $i < 8; $i++) {
+            $generator->create_and_enrol($course, 'student', ['lastname' => 'Pessoa' . $i, 'city' => 'Recife']);
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => array_values($groups),
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        return [$course, $context, $run, $teacher, $groups];
+    }
+
+    /**
+     * The full names of the run's participants placed in one group.
+     *
+     * @param \stdClass $run The run record.
+     * @param int $groupid The group id.
+     * @return array The full names.
+     */
+    private function names_in_group(\stdClass $run, int $groupid): array {
+        global $DB;
+        $names = [];
+        foreach ($DB->get_records('local_groupdist_run_user', ['runid' => $run->id, 'groupid' => $groupid]) as $row) {
+            $names[] = fullname(\core_user::get_user((int) $row->userid));
+        }
+        return $names;
+    }
+
+    /**
+     * A destination the reader may not see is left out with its participants:
+     * no section, no window, no count, no search hit and no peer line names it.
+     *
+     * The reader holds the audit capability and not viewhiddengroups. The
+     * MEMBERS group appears once the reader is a member; the control is the
+     * same reader with viewhiddengroups, who reads all four groups and peer
+     * lines naming them.
+     *
+     * @return void
+     */
+    public function test_hidden_destination_groups_are_left_out(): void {
+        $this->resetAfterTest();
+        [$course, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $hiddennames = array_merge(
+            $this->names_in_group($run, $groups['members']),
+            $this->names_in_group($run, $groups['own']),
+            $this->names_in_group($run, $groups['none'])
+        );
+        $this->assertCount(6, $hiddennames, 'Two participants per group is the premise');
+        $recorded = array_column(json_decode($run->groupsjson, true), 'visibility', 'id');
+        $this->assertSame(GROUPS_VISIBILITY_OWN, $recorded[$groups['own']]);
+
+        $this->setUser($teacher);
+        $reader = new auditreader($run, $context);
+        $page = $reader->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE);
+        $this->assertSame([$groups['all']], array_column($page['sections'], 'id'));
+        $this->assertSame(1, $page['total']);
+        $this->assertSame(2, $page['matchingmembers']);
+        $text = json_encode($page, JSON_UNESCAPED_UNICODE);
+        foreach (array_merge($hiddennames, ['Turma de membros', 'Turma propria', 'Turma oculta']) as $hidden) {
+            $this->assertStringNotContainsString($hidden, $text, $hidden);
+        }
+        foreach (['members', 'own', 'none'] as $key) {
+            $this->assertFalse($reader->has_section($groups[$key]), $key);
+            $this->assertSame(['total' => 0, 'members' => []], $reader->get_members($groups[$key], '', 0, 20), $key);
+        }
+        $lastname = preg_replace('/^.* /', '', $hiddennames[0]);
+        $this->assertSame(0, $reader->get_sections('', $lastname, 0, auditreader::SECTIONS_PER_PAGE)['matchingmembers']);
+
+        // A MEMBERS group appears to its members, and only that one.
+        $this->getDataGenerator()->create_group_member(['groupid' => $groups['members'], 'userid' => $teacher->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $groups['own'], 'userid' => $teacher->id]);
+        $member = (new auditreader($run, $context))->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE);
+        $this->assertEqualsCanonicalizing([$groups['all'], $groups['members']], array_column($member['sections'], 'id'));
+
+        // Control: with viewhiddengroups the same reader reads every group and its peers.
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        unassign_capability('moodle/course:viewhiddengroups', $roleid, $context->id);
+        accesslib_clear_all_caches_for_unit_testing();
+        $all = (new auditreader($run, $context))->get_sections('', '', 0, auditreader::SECTIONS_PER_PAGE);
+        $this->assertSame(4, $all['total']);
+        $this->assertSame(8, $all['matchingmembers']);
+        // Every peer of an open-group member is in another group, so the line names one.
+        $this->assertMatchesRegularExpression(
+            '/Turma (de membros|propria|oculta)/',
+            json_encode(array_column($all['sections'][0]['members'], 'why'), JSON_UNESCAPED_UNICODE)
+        );
+        $this->assertSame(1, (new auditreader($run, $context))->get_sections('', $lastname, 0, 8)['matchingmembers']);
+    }
+
+    /**
+     * A run recorded before the snapshot carried visibility reads the live
+     * group's; a group gone since has nothing to read and is left out.
+     *
+     * The control is a reader with viewhiddengroups, who still reads the
+     * deleted group, marked deleted.
+     *
+     * @return void
+     */
+    public function test_a_run_without_recorded_visibility_reads_the_live_group(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $snapshot = json_decode($run->groupsjson, true);
+        foreach ($snapshot as $i => $group) {
+            unset($snapshot[$i]['visibility']);
+        }
+        $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+
+        $this->setUser($teacher);
+        $ids = function () use ($run, $context): array {
+            return array_column((new auditreader($run, $context))->get_sections('', '', 0, 8)['sections'], 'id');
+        };
+        $this->assertSame([$groups['all']], $ids());
+
+        groups_delete_group($groups['all']);
+        $this->assertSame([], $ids());
+
+        $this->setAdminUser();
+        $sections = (new auditreader($run, $context))->get_sections('', '', 0, 8)['sections'];
+        $this->assertCount(4, $sections);
+        $deleted = array_column($sections, 'deleted', 'id');
+        $this->assertTrue($deleted[$groups['all']]);
+    }
+
+    /**
+     * A group or cohort rule the reader may not see is shown with a generic
+     * label everywhere (chips, why lines, warnings), and its warnings carry no
+     * count: the participants without the bare '1', beside the run's total,
+     * would give the hidden group's or cohort's size.
+     *
+     * The control is the admin, who reads both names and the counts.
+     *
+     * @return void
+     */
+    public function test_masked_group_and_cohort_rules_name_nothing(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $destination = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma 01']);
+        $secretgroup = $generator->create_group([
+            'courseid' => $course->id,
+            'name' => 'Equipe secreta',
+            'visibility' => GROUPS_VISIBILITY_NONE,
+        ]);
+        $cohort = $generator->create_cohort(['name' => 'Coorte secreta', 'visible' => 0]);
+        for ($i = 0; $i < 4; $i++) {
+            $user = $generator->create_and_enrol($course);
+            if ($i < 2) {
+                $generator->create_group_member(['groupid' => $secretgroup->id, 'userid' => $user->id]);
+                cohort_add_member($cohort->id, $user->id);
+            }
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $destination->id],
+            'affinityrules' => [
+                ['source' => 'group_' . $secretgroup->id, 'mode' => options::AFFINITY_APART],
+                ['source' => 'cohort_' . $cohort->id, 'mode' => options::AFFINITY_TOGETHER],
+            ],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $types = array_column(json_decode($run->warningsjson, true), 'type');
+        foreach (['novalue', 'apartinfeasible', 'affinitycontradiction'] as $type) {
+            $this->assertContains($type, $types, 'The fixture must provoke ' . $type);
+        }
+
+        $read = function () use ($run, $context): array {
+            $reader = new auditreader($run, $context);
+            return [
+                'info' => $reader->get_rule_info(),
+                'warnings' => array_column($reader->get_warnings(), 'message'),
+                'text' => json_encode(
+                    [$reader->get_rule_info(), $reader->get_warnings(), $reader->get_sections('', '', 0, 8)],
+                    JSON_UNESCAPED_UNICODE
+                ),
+            ];
+        };
+
+        // Control: the admin reads both names and the counts.
+        $admin = $read();
+        $this->assertStringContainsString('Equipe secreta', $admin['text']);
+        $this->assertStringContainsString('Coorte secreta', $admin['text']);
+        $this->assertMatchesRegularExpression('/\d/', implode(' ', $admin['warnings']));
+
+        $roleid = (int) current(get_archetype_roles('editingteacher'))->id;
+        assign_capability('moodle/course:viewhiddengroups', CAP_PROHIBIT, $roleid, $context->id, true);
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->setUser($teacher);
+        $masked = $read();
+        $grouplabel = get_string('auditmaskedgrouplabel', 'local_groupdist');
+        $cohortlabel = get_string('auditmaskedcohortlabel', 'local_groupdist');
+        $this->assertTrue($masked['info'][0]['masked']);
+        $this->assertTrue($masked['info'][1]['masked']);
+        $this->assertSame($grouplabel, $masked['info'][0]['label']);
+        $this->assertSame($cohortlabel, $masked['info'][1]['label']);
+        $this->assertStringNotContainsString('Equipe secreta', $masked['text']);
+        $this->assertStringNotContainsString('Coorte secreta', $masked['text']);
+        $this->assertContains(get_string('warningnovaluemasked', 'local_groupdist', $grouplabel), $masked['warnings']);
+        $this->assertContains(get_string('warningnovaluemasked', 'local_groupdist', $cohortlabel), $masked['warnings']);
+        $this->assertContains(get_string('warningapartmasked', 'local_groupdist', $grouplabel), $masked['warnings']);
+        $this->assertContains(get_string('warningcontradictionmasked', 'local_groupdist', $grouplabel), $masked['warnings']);
+        $this->assertDoesNotMatchRegularExpression('/\d/', implode(' ', $masked['warnings']));
+    }
+
+    /**
+     * A rule a restore could not resolve is masked for every reader, the
+     * administrator included; the control is the same rule without the mark.
+     *
+     * @return void
+     */
+    public function test_an_unresolved_rule_is_masked_for_every_reader(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A'],
+            $this->users(2),
+            [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]
+        );
+        $this->assertFalse((new auditreader($run, $context))->get_rule_info()[0]['masked']);
+
+        $rules = json_decode($run->rulesjson, true);
+        $rules['rules'][0]['unresolved'] = true;
+        $DB->set_field('local_groupdist_run', 'rulesjson', json_encode($rules), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+        $reader = new auditreader($run, $context);
+        $this->assertTrue($reader->get_rule_info()[0]['masked']);
+        $this->assertStringNotContainsString('Recife', json_encode($reader->get_sections('', '', 0, 8), JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * A rule on a password text field is masked for every reader, the
+     * administrator included, even when the run was recorded before the
+     * field became a password: the snapshot holds the plaintext.
+     *
+     * The run rules on two text fields that are both plain when it is
+     * recorded; only one is then turned into a password. The other is the
+     * control: same reader, same run, its values stay visible.
+     *
+     * @return void
+     */
+    public function test_a_password_field_rule_is_masked_for_every_reader(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $group = $generator->create_group(['courseid' => $course->id, 'name' => 'Turma 01']);
+        $fields = [];
+        foreach (['secretword' => 'Secret word', 'nickname' => 'Nickname'] as $shortname => $name) {
+            $fields[$shortname] = $generator->create_custom_profile_field([
+                'shortname' => $shortname,
+                'name' => $name,
+                'datatype' => 'text',
+                'visible' => PROFILE_VISIBLE_ALL,
+            ]);
+        }
+        foreach (['Alpha', 'Beta'] as $lastname) {
+            $user = $generator->create_and_enrol($course, 'student', ['lastname' => $lastname]);
+            profile_save_data((object) [
+                'id' => $user->id,
+                'profile_field_secretword' => 'Swordfish',
+                'profile_field_nickname' => 'Tiger',
+            ]);
+        }
+
+        $this->setAdminUser();
+        $runid = runlog::create(distribution::build(options::from_array([
+            'courseid' => $course->id,
+            'groupids' => [(int) $group->id],
+            'affinityrules' => [
+                ['source' => 'profile_' . $fields['secretword']->id, 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'profile_' . $fields['nickname']->id, 'mode' => options::AFFINITY_TOGETHER],
+            ],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]), $context), (int) get_admin()->id, $context);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+
+        // Precondition: while both fields are plain, the administrator reads both values.
+        $before = json_encode((new auditreader($run, $context))->get_sections('', '', 0, 8), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Swordfish', $before);
+        $this->assertStringContainsString('Tiger', $before);
+
+        $DB->set_field('user_info_field', 'param3', 1, ['id' => $fields['secretword']->id]);
+        $reader = new auditreader($run, $context);
+        $info = $reader->get_rule_info();
+        $this->assertTrue($info[0]['masked']);
+        $this->assertFalse($info[1]['masked'], 'A plain text field is masked as well.');
+        $after = json_encode($reader->get_sections('', '', 0, 8), JSON_UNESCAPED_UNICODE)
+            . json_encode($reader->get_members((int) $group->id, '', 0, 20), JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('Swordfish', $after);
+        $this->assertStringContainsString('Tiger', $after);
+    }
+
+    /**
+     * The recorded label is formatted at read time: a restored snapshot can
+     * carry markup, which a PARAM_TEXT field would refuse.
+     *
+     * @return void
+     */
+    public function test_a_recorded_label_is_read_plain(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A'],
+            $this->users(2),
+            [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]
+        );
+        $rules = json_decode($run->rulesjson, true);
+        $rules['rules'][0]['label'] = '<b>Cidade</b> & bairro';
+        $DB->set_field('local_groupdist_run', 'rulesjson', json_encode($rules), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+
+        $label = (new auditreader($run, $context))->get_rule_info()[0]['label'];
+        $this->assertSame('Cidade & bairro', $label);
+    }
+
+    /**
+     * Stored warnings are read as data: an unknown type is dropped, never
+     * echoed, a rule index the snapshot lacks drops its warning, numbers are
+     * cast, and a split value is formatted like any stored value.
+     *
+     * The control is the known 'unassigned' entry of the same list, which reads.
+     *
+     * @return void
+     */
+    public function test_stored_warnings_are_allowlisted(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A'],
+            $this->users(2),
+            [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]
+        );
+        $DB->set_field('local_groupdist_run', 'warningsjson', json_encode([
+            ['type' => '<b>Injected</b>'],
+            ['type' => 'unassigned', 'count' => '3'],
+            ['type' => 'apartinfeasible', 'rule' => 7, 'value' => 'Fora', 'count' => 1],
+            ['type' => 'affinitysplit', 'value' => '<b>Maria</b> & Co', 'count' => 2],
+        ]), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+
+        $messages = array_column((new auditreader($run, $context))->get_warnings(), 'message');
+        $this->assertSame([
+            get_string('warningunassigned', 'local_groupdist', 3),
+            get_string('warningsplit', 'local_groupdist', (object) ['value' => 'Maria & Co', 'count' => 2]),
+        ], $messages);
+    }
+
+    /**
+     * A deleted account keeps its {user} row and names, so the reader treats
+     * deleted = 1 as removed: no name, no profile link, no search hit and no
+     * peer line naming it, even before the observer pseudonymises the rows.
+     *
+     * The control is the same participant read before the flag is set.
+     *
+     * @return void
+     */
+    public function test_a_deleted_account_reads_as_removed(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A', 'Turma B'],
+            [['Apagavel', 'Recife'], ['Restante', 'Recife']],
+            [['source' => 'city', 'mode' => options::AFFINITY_APART]]
+        );
+        $userid = (int) $DB->get_field('user', 'id', ['lastname' => 'Apagavel']);
+        $name = fullname(\core_user::get_user($userid));
+        $text = function () use ($run, $context): string {
+            return json_encode((new auditreader($run, $context))->get_sections('', '', 0, 8), JSON_UNESCAPED_UNICODE);
+        };
+
+        // Control: before the flag the name shows, in its row and the peer's line.
+        $this->assertSame(2, substr_count($text(), $name));
+        $this->assertSame(1, (new auditreader($run, $context))->get_sections('', 'Apagavel', 0, 8)['matchingmembers']);
+
+        $DB->set_field('user', 'deleted', 1, ['id' => $userid]);
+        $this->assertStringNotContainsString($name, $text());
+        $reader = new auditreader($run, $context);
+        $this->assertSame(0, $reader->get_sections('', 'Apagavel', 0, 8)['matchingmembers']);
+        $removed = [];
+        foreach ($reader->get_sections('', '', 0, 8)['sections'] as $section) {
+            foreach ($section['members'] as $member) {
+                if ($member['removed']) {
+                    $removed[] = $member;
+                }
+            }
+        }
+        $this->assertCount(1, $removed);
+        $this->assertSame(get_string('auditremoved', 'local_groupdist'), $removed[0]['name']);
+        $this->assertSame('', $removed[0]['profileurl']);
     }
 }

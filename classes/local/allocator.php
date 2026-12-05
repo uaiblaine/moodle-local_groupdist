@@ -38,7 +38,12 @@ namespace local_groupdist\local;
  * participant's value a group already has, where a keep-apart rule
  * contributes held or not, so each value is spread over the groups in
  * proportion (30 holders over 8 groups land 4, 4, 4, 4, 4, 4, 3, 3) and a
- * balance rule is never infeasible. Capacity stays the only hard constraint.
+ * balance rule is never infeasible. A grade rule is balance over a number
+ * rather than a value: it contributes the group's count of graded members and
+ * their running sum, so graded participants, highest grade first, go to the
+ * group with the fewest graded members, ties to the lowest sum, which brings
+ * the group averages together; a participant without a grade is placed by the
+ * other rules and group size alone. Capacity stays the only hard constraint.
  *
  * A candidate who already belongs to a selected group (possible only with the
  * ignore-grouped filter off) is kept there: it is never written anywhere, never
@@ -70,6 +75,18 @@ class allocator {
     /** @var string Separator joining composite key components (a control character, not expected in field values). */
     private const KEY_SEPARATOR = "\x1F";
 
+    /** @var string Spread kind: keep apart, a group holding the value or not. */
+    private const SPREAD_APART = 'apart';
+
+    /** @var string Spread kind: balance a value, how many holders a group has. */
+    private const SPREAD_BALANCE = 'balance';
+
+    /** @var string Spread kind: balance a grade, a group's graded members and their sum. */
+    private const SPREAD_NUMERIC = 'numeric';
+
+    /** @var int Fixed-point scale of a grade: five decimals, the precision core stores. */
+    private const NUMERIC_SCALE = 100000;
+
     /**
      * Run the allocation.
      *
@@ -95,6 +112,8 @@ class allocator {
                 'final' => (int) $group['current'],
                 'existing' => $group['existing'] ?? [],
                 'values' => [],
+                'graded' => [],
+                'sums' => [],
                 'assigned' => [],
             ];
             $result->assignments[(int) $group['id']] = [];
@@ -157,15 +176,18 @@ class allocator {
     }
 
     /**
-     * Multi-rule fill: cluster by composite together-keys, spread apart and balance values.
+     * Multi-rule fill: cluster by composite together-keys, spread apart, balance and grade values.
      *
-     * Keep-apart and balance rules are the "spread" rules: both read the
-     * per-group count of holders of each (rule, value), apart as held or not,
-     * balance as the count itself. The users kept in their groups
-     * ({@see keep_existing()}) are not placed, but their values are: each
-     * spread value they hold counts in each of their groups, and a cluster
-     * sharing their composite together value prefers their groups. The
-     * no-value warnings count the users being placed only.
+     * Keep-apart, balance and grade rules are the "spread" rules. The first
+     * two read the per-group count of holders of each (rule, value), apart as
+     * held or not, balance as the count itself; a grade rule reads the group's
+     * graded members and the sum of their grades instead, in integers (grade
+     * times NUMERIC_SCALE), so no float comparison decides a placement. The
+     * users kept in their groups ({@see keep_existing()}) are not placed, but
+     * their values are: each spread value they hold, and each grade, counts in
+     * each of their groups, and a cluster sharing their composite together
+     * value prefers their groups. The no-value warnings count the users being
+     * placed only.
      *
      * @param array $state Group state, modified in place.
      * @param array $userids Ordered ids of the candidates to place.
@@ -187,20 +209,36 @@ class allocator {
             return trim((string) ($affinity[$ruleindex][$userid] ?? ''));
         };
 
-        // The spread rules map rule index => whether it balances (true) or
-        // keeps apart (false), in priority order.
+        // The spread rules map rule index => SPREAD_* kind, in priority order.
         $togetheridx = [];
         $spread = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                 $togetheridx[] = $i;
+            } else if (ruleset::is_grade_source($rule['source'])) {
+                $spread[$i] = self::SPREAD_NUMERIC;
             } else {
-                $spread[$i] = ($rule['mode'] === options::AFFINITY_BALANCE);
+                $spread[$i] = ($rule['mode'] === options::AFFINITY_BALANCE) ? self::SPREAD_BALANCE : self::SPREAD_APART;
             }
         }
-        $apartidx = array_keys(array_filter($spread, function (bool $isbalance): bool {
-            return !$isbalance;
-        }));
+        $apartidx = array_keys($spread, self::SPREAD_APART, true);
+        $numericidx = array_keys($spread, self::SPREAD_NUMERIC, true);
+
+        /* Each grade once, as a fixed-point integer: rule index => userid =>
+           int, users without a grade absent. Read by $num() below. */
+        $numbers = [];
+        foreach ($numericidx as $i) {
+            $numbers[$i] = [];
+            foreach ($affinity[$i] ?? [] as $userid => $value) {
+                $value = trim((string) $value);
+                if ($value !== '' && is_numeric($value)) {
+                    $numbers[$i][(int) $userid] = (int) round((float) $value * self::NUMERIC_SCALE);
+                }
+            }
+        }
+        $num = function (int $ruleindex, int $userid) use ($numbers): ?int {
+            return $numbers[$ruleindex][$userid] ?? null;
+        };
 
         // Per-rule no-value warnings (informative; empty values never constrain).
         foreach (array_keys($rules) as $i) {
@@ -221,7 +259,15 @@ class allocator {
         foreach ($kept as $userid => $indexes) {
             $key = $togetheridx ? self::together_key($togetheridx, $userid, $val) : null;
             foreach ($indexes as $index) {
-                foreach (array_keys($spread) as $i) {
+                foreach ($spread as $i => $kind) {
+                    if ($kind === self::SPREAD_NUMERIC) {
+                        $grade = $num($i, $userid);
+                        if ($grade !== null) {
+                            $state[$index]['graded'][$i] = ($state[$index]['graded'][$i] ?? 0) + 1;
+                            $state[$index]['sums'][$i] = ($state[$index]['sums'][$i] ?? 0) + $grade;
+                        }
+                        continue;
+                    }
                     $value = $val($i, $userid);
                     if ($value !== '') {
                         $valuekey = $i . self::KEY_SEPARATOR . $value;
@@ -255,11 +301,15 @@ class allocator {
                 $bysize = count($b['members']) <=> count($a['members']);
                 return $bysize !== 0 ? $bysize : strcmp($a['key'], $b['key']);
             });
+            /* The participants placed one by one after the clusters take the
+               grade greedy's order too: highest grade first. */
+            if ($numericidx) {
+                $singles = self::order_by_grade($singles, $numericidx[0], $num);
+            }
         } else {
             /* No together rule: everyone is placed one by one, ordered by the
-               highest-priority spread rule's value groups (largest first, then
-               value, members in candidate order, empty values last). */
-            $singles = self::order_by_first_spread($userids, (int) array_key_first($spread), $val);
+               highest-priority spread rule (see order_by_first_spread()). */
+            $singles = self::order_by_first_spread($userids, $spread, $val, $num);
         }
 
         // Contradiction scan: a pair inside one cluster sharing an apart value.
@@ -310,12 +360,13 @@ class allocator {
         // Placement. Violations aggregate per (rule, value) for the warnings.
         $violations = [];
         $mintogether = $togetheridx ? $togetheridx[0] : null;
+        $lookup = ['val' => $val, 'num' => $num];
         foreach ($clusters as $cluster) {
             $prefer = $anchors[$cluster['key']] ?? [];
-            self::place_cluster($state, $cluster, $spread, $mintogether, $prefer, $val, $violations, $result);
+            self::place_cluster($state, $cluster, $spread, $mintogether, $prefer, $lookup, $violations, $result);
         }
         foreach (array_merge($ejected, $singles) as $userid) {
-            self::place_single($state, $userid, $spread, $val, $violations, $result);
+            self::place_single($state, $userid, $spread, $lookup, $violations, $result);
         }
 
         ksort($violations);
@@ -365,10 +416,11 @@ class allocator {
      *
      * @param array $state Group state, modified in place.
      * @param array $cluster Cluster entry ('key' and 'members').
-     * @param array $spread Spread rules in priority order: rule index => whether it balances.
+     * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
-     * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
+     * @param array $lookup The value lookups: 'val' fn (ruleindex, userid) => trimmed
+     *   string, and 'num' fn (ruleindex, userid) => fixed-point grade or null.
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @param allocation $result Receives unassigned users and warnings.
      * @return void
@@ -379,7 +431,7 @@ class allocator {
         array $spread,
         ?int $mintogether,
         array $prefer,
-        callable $val,
+        array $lookup,
         array &$violations,
         allocation $result
     ): void {
@@ -393,15 +445,15 @@ class allocator {
                     continue;
                 }
                 $take = min(count($remainder), $groupstate['remaining']);
-                $chunkvector = self::chunk_costs($groupstate, array_slice($remainder, 0, $take), $spread, $val);
+                $chunkvector = self::chunk_costs($groupstate, array_slice($remainder, 0, $take), $spread, $lookup);
                 $key = [];
                 $pulled = false;
-                foreach ($chunkvector as $i => $cost) {
+                foreach ($chunkvector as $i => $costs) {
                     if (!$pulled && $mintogether !== null && $i > $mintogether) {
                         $key[] = -($prefer[$index] ?? 0);
                         $pulled = true;
                     }
-                    $key[] = $cost;
+                    $key = array_merge($key, $costs);
                 }
                 if (!$pulled) {
                     $key[] = -($prefer[$index] ?? 0);
@@ -420,7 +472,7 @@ class allocator {
             }
 
             $take = min(count($remainder), $state[$best]['remaining']);
-            self::assign_many($state[$best], array_slice($remainder, 0, $take), $spread, $val, $violations);
+            self::assign_many($state[$best], array_slice($remainder, 0, $take), $spread, $lookup, $violations);
             $remainder = array_slice($remainder, $take);
             $parts++;
         }
@@ -436,15 +488,19 @@ class allocator {
     /**
      * Place one unclustered user (no together rule, ejected users, no-value pool).
      *
-     * Groups are chosen by (one entry per spread rule in priority order, smallest
-     * final size, group order): a keep-apart rule's entry is 1 when the group
-     * already holds the user's value, a balance rule's is how many holders of
-     * it the group has. For a user with no spread value this is a balanced fill.
+     * Groups are chosen by (the entries of each spread rule in priority order,
+     * smallest final size, group order): a keep-apart rule's entry is 1 when
+     * the group already holds the user's value, a balance rule's is how many
+     * holders of it the group has, and a grade rule's is the pair (graded
+     * members, sum of their grades), so a graded user goes to the group with
+     * the fewest graded members, ties to the lowest sum. A user without the
+     * value or the grade contributes a constant, which ranks no group. For a
+     * user with no spread value this is a balanced fill.
      *
      * @param array $state Group state, modified in place.
      * @param int $userid The user to place.
-     * @param array $spread Spread rules in priority order: rule index => whether it balances.
-     * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
+     * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
+     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @param allocation $result Receives unassigned users.
      * @return void
@@ -453,7 +509,7 @@ class allocator {
         array &$state,
         int $userid,
         array $spread,
-        callable $val,
+        array $lookup,
         array &$violations,
         allocation $result
     ): void {
@@ -464,10 +520,16 @@ class allocator {
                 continue;
             }
             $vector = [];
-            foreach ($spread as $i => $isbalance) {
-                $value = $val($i, $userid);
+            foreach ($spread as $i => $kind) {
+                if ($kind === self::SPREAD_NUMERIC) {
+                    $graded = $lookup['num']($i, $userid) !== null;
+                    $vector[] = $graded ? ($groupstate['graded'][$i] ?? 0) : 0;
+                    $vector[] = $graded ? ($groupstate['sums'][$i] ?? 0) : 0;
+                    continue;
+                }
+                $value = $lookup['val']($i, $userid);
                 $count = ($value === '') ? 0 : ($groupstate['values'][$i . self::KEY_SEPARATOR . $value] ?? 0);
-                $vector[] = $isbalance ? $count : min(1, $count);
+                $vector[] = ($kind === self::SPREAD_BALANCE) ? $count : min(1, $count);
             }
             $key = array_merge($vector, [$groupstate['final'], $index]);
             if ($best === null || $key < $bestkey) {
@@ -479,7 +541,7 @@ class allocator {
             $result->unassigned[] = $userid;
             return;
         }
-        self::assign_many($state[$best], [$userid], $spread, $val, $violations);
+        self::assign_many($state[$best], [$userid], $spread, $lookup, $violations);
     }
 
     /**
@@ -489,20 +551,31 @@ class allocator {
      * the group already holds the value, k - 1 otherwise. Balance: the pairs
      * of same-value holders the placement creates, k * c + k * (k - 1) / 2
      * with c holders already in the group, which for one member is c, the
-     * count {@see place_single()} compares.
+     * count {@see place_single()} compares. A grade rule: the group's graded
+     * members and their sum before the placement, the pair place_single()
+     * compares, when the chunk carries a grade at all, and a constant
+     * otherwise; the chunk is placed whole either way.
      *
      * @param array $groupstate The group's state entry.
      * @param array $chunk Candidate member ids.
-     * @param array $spread Spread rules in priority order: rule index => whether it balances.
-     * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
-     * @return array Costs keyed by rule index, in priority order.
+     * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
+     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
+     * @return array Rule index => list of costs (one, or two for a grade rule), in priority order.
      */
-    private static function chunk_costs(array $groupstate, array $chunk, array $spread, callable $val): array {
+    private static function chunk_costs(array $groupstate, array $chunk, array $spread, array $lookup): array {
         $vector = [];
-        foreach ($spread as $i => $isbalance) {
+        foreach ($spread as $i => $kind) {
+            if ($kind === self::SPREAD_NUMERIC) {
+                $graded = false;
+                foreach ($chunk as $userid) {
+                    $graded = $graded || ($lookup['num']($i, $userid) !== null);
+                }
+                $vector[$i] = $graded ? [$groupstate['graded'][$i] ?? 0, $groupstate['sums'][$i] ?? 0] : [0, 0];
+                continue;
+            }
             $counts = [];
             foreach ($chunk as $userid) {
-                $value = $val($i, $userid);
+                $value = $lookup['val']($i, $userid);
                 if ($value !== '') {
                     $counts[$value] = ($counts[$value] ?? 0) + 1;
                 }
@@ -510,13 +583,13 @@ class allocator {
             $total = 0;
             foreach ($counts as $value => $k) {
                 $held = $groupstate['values'][$i . self::KEY_SEPARATOR . $value] ?? 0;
-                if ($isbalance) {
+                if ($kind === self::SPREAD_BALANCE) {
                     $total += $k * $held + intdiv($k * ($k - 1), 2);
                 } else {
                     $total += ($held > 0) ? $k : ($k - 1);
                 }
             }
-            $vector[$i] = $total;
+            $vector[$i] = [$total];
         }
         return $vector;
     }
@@ -524,16 +597,25 @@ class allocator {
     /**
      * Processing order for rulesets without a together rule.
      *
-     * By the first spread rule (keep apart or balance): value groups largest
-     * first, then value order, members in candidate order; users without a
-     * value come last, in candidate order.
+     * When the first spread rule is a grade rule, by grade (see
+     * order_by_grade()). Otherwise by that rule's values: value groups largest
+     * first, then value order; users without a value come last. Inside each
+     * value group, and among those without a value, members keep candidate
+     * order, or, when a grade rule follows, go highest grade first (the order
+     * the grade greedy needs), still in candidate order among equal grades.
      *
      * @param array $userids Ordered candidate ids.
-     * @param int $first Index of the highest-priority spread rule.
+     * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
+     * @param callable $num Grade lookup: fn (ruleindex, userid) => fixed-point grade or null.
      * @return array The reordered user ids.
      */
-    private static function order_by_first_spread(array $userids, int $first, callable $val): array {
+    private static function order_by_first_spread(array $userids, array $spread, callable $val, callable $num): array {
+        $first = (int) array_key_first($spread);
+        $numericidx = array_keys($spread, self::SPREAD_NUMERIC, true);
+        if ($spread[$first] === self::SPREAD_NUMERIC) {
+            return self::order_by_grade($userids, $first, $num);
+        }
         $map = [];
         $novalue = [];
         foreach ($userids as $userid) {
@@ -554,9 +636,43 @@ class allocator {
         });
         $ordered = [];
         foreach ($buckets as $bucket) {
-            $ordered = array_merge($ordered, $bucket['members']);
+            $members = $bucket['members'];
+            if ($numericidx) {
+                $members = self::order_by_grade($members, $numericidx[0], $num);
+            }
+            $ordered = array_merge($ordered, $members);
+        }
+        if ($numericidx) {
+            $novalue = self::order_by_grade($novalue, $numericidx[0], $num);
         }
         return array_merge($ordered, $novalue);
+    }
+
+    /**
+     * Order users by one grade rule: highest grade first, equal grades in
+     * their given order, users without a grade last in their given order.
+     *
+     * @param array $userids Ordered user ids.
+     * @param int $ruleindex The grade rule.
+     * @param callable $num Grade lookup: fn (ruleindex, userid) => fixed-point grade or null.
+     * @return array The reordered user ids.
+     */
+    private static function order_by_grade(array $userids, int $ruleindex, callable $num): array {
+        $graded = [];
+        $ungraded = [];
+        foreach (array_values($userids) as $position => $userid) {
+            $grade = $num($ruleindex, $userid);
+            if ($grade === null) {
+                $ungraded[] = $userid;
+            } else {
+                $graded[] = [$grade, $position, $userid];
+            }
+        }
+        // The position makes the comparison total, so the order never depends on the sort.
+        usort($graded, function (array $a, array $b): int {
+            return ($b[0] <=> $a[0]) ?: ($a[1] <=> $b[1]);
+        });
+        return array_merge(array_column($graded, 2), $ungraded);
     }
 
     /**
@@ -602,12 +718,14 @@ class allocator {
      * Append users to a group's assignment, updating counters, value counts and violations.
      *
      * Only a keep-apart rule records a violation: a balance rule has no
-     * failure state, only a more or less even spread, which the preview reports.
+     * failure state, only a more or less even spread, which the preview
+     * reports. A grade rule adds to the group's graded count and sum, never to
+     * the per-value counts.
      *
      * @param array $groupstate One group's state entry, modified in place.
      * @param array $userids Users to add.
-     * @param array $spread Spread rules in priority order: rule index => whether it balances.
-     * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
+     * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
+     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @return void
      */
@@ -615,21 +733,29 @@ class allocator {
         array &$groupstate,
         array $userids,
         array $spread,
-        callable $val,
+        array $lookup,
         array &$violations
     ): void {
         foreach ($userids as $userid) {
             $groupstate['assigned'][] = $userid;
             $groupstate['final']++;
             $groupstate['remaining']--;
-            foreach ($spread as $i => $isbalance) {
-                $value = $val($i, $userid);
+            foreach ($spread as $i => $kind) {
+                if ($kind === self::SPREAD_NUMERIC) {
+                    $grade = $lookup['num']($i, $userid);
+                    if ($grade !== null) {
+                        $groupstate['graded'][$i] = ($groupstate['graded'][$i] ?? 0) + 1;
+                        $groupstate['sums'][$i] = ($groupstate['sums'][$i] ?? 0) + $grade;
+                    }
+                    continue;
+                }
+                $value = $lookup['val']($i, $userid);
                 if ($value === '') {
                     continue;
                 }
                 $key = $i . self::KEY_SEPARATOR . $value;
                 $held = $groupstate['values'][$key] ?? 0;
-                if (!$isbalance && $held > 0) {
+                if ($kind === self::SPREAD_APART && $held > 0) {
                     $violations[$i][$value] = ($violations[$i][$value] ?? 0) + 1;
                 }
                 $groupstate['values'][$key] = $held + 1;

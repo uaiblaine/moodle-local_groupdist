@@ -20,6 +20,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups) by Kind of
   Lost; no code was taken from it, and the balancing stays local and deterministic.
 - The *Affinity* section of the options form has a help text explaining the three modes.
+- **Grade items as a balance source**: a rule can read a grade item of the course (a value or
+  scale item, a category total or the course total) and balance the groups' average grades
+  around the overall average. The engine places the highest grades first and weighs each group's
+  graded count and grade sum, so averages stay close while seats stay the only hard limit;
+  participants without a grade are placed last and named in a warning. A grade item takes only
+  *Balance across groups*, and is offered, accepted and shown only to those holding both
+  `moodle/grade:viewall` and `moodle/grade:viewhidden` in the course. The *Rules report* shows
+  each group's graded count, average and range with an overall row and a verdict, each group card
+  shows its average against the overall one, and the distribution log explains each placement
+  with the grade, the group's average and the overall average (2025100607). The grade read is the
+  stored final grade: a total awaiting regrade shows its last computed value.
 
 - **Shuffle again** in the preview footer, offered under the random allocation order: it draws
   a new seed and reloads the preview with the same options, so the teacher can look at another

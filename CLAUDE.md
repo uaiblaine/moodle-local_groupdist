@@ -372,6 +372,21 @@ One branch per Moodle version, in the Boost Union style:
   `auditreader::plan_explanations()`; change both together. The balance line
   needs the whole run's rows, so it forces the audit's full peer scan like a
   keep-apart rule does.
+- **A grade source (`grade_<itemid>`) is the third spread kind, numeric, and
+  never touches the `values` map.** Its rule contributes `[graded count, grade
+  sum]` per group to the placement vector, from the `graded`/`sums` state, in
+  integers (grade × `NUMERIC_SCALE`); a participant without a grade contributes
+  `[0, 0]` everywhere and is ordered last. It records no violations and never
+  appears in `values`, so a code path that loops the spread rules and reads
+  `values` must skip it. Balance is its only mode (`ruleset::from_array()`
+  refuses the others), and `profilefields::can_read_grades()`
+  (`grade:viewall` AND `grade:viewhidden`, and `site:accessallgroups` when the
+  course's own group mode is SEPARATEGROUPS, as core's grader report scopes
+  its readers) is its only authorisation: the log's
+  masking reads that alone, because a deleted item must still show the recorded
+  grades to a reader who may see grades. The averages live in
+  `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
+  both together.
 - **"Prevent last small group" is deliberately absent** — core disables it in
   fixed-group-count mode and this allocator balances within one member.
 - **WS return structure is an allowlist**: preview data is rendered client-side

@@ -382,11 +382,13 @@ class runlog {
     public static function pseudonymise_user(int $userid): void {
         global $DB;
 
+        $runids = $DB->get_fieldset_select('local_groupdist_run_user', 'DISTINCT runid', 'userid = :userid', ['userid' => $userid]);
         $DB->execute(
             "UPDATE {local_groupdist_run_user} SET userid = 0, valuesjson = '' WHERE userid = :userid",
             ['userid' => $userid]
         );
         $DB->set_field('local_groupdist_run', 'userid', 0, ['userid' => $userid]);
+        self::erase_orphan_warning_values($runids);
     }
 
     /**
@@ -394,12 +396,20 @@ class runlog {
      *
      * @param int $userid The user id.
      * @param int $courseid The course id.
-     * @return void
+     * @param bool $erase Erase the orphaned warning values now; a caller that
+     *   pseudonymises several users passes false and erases the returned runs once.
+     * @return int[] The runs whose rows were pseudonymised.
      */
-    public static function pseudonymise_user_in_course(int $userid, int $courseid): void {
+    public static function pseudonymise_user_in_course(int $userid, int $courseid, bool $erase = true): array {
         global $DB;
 
-        $runids = $DB->get_fieldset_select('local_groupdist_run', 'id', 'courseid = :courseid', ['courseid' => $courseid]);
+        $runids = $DB->get_fieldset_sql(
+            "SELECT DISTINCT ru.runid
+               FROM {local_groupdist_run_user} ru
+               JOIN {local_groupdist_run} r ON r.id = ru.runid
+              WHERE r.courseid = :courseid AND ru.userid = :userid",
+            ['courseid' => $courseid, 'userid' => $userid]
+        );
         foreach (array_chunk($runids, 500) as $chunk) {
             [$insql, $params] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'r');
             $DB->execute(
@@ -409,5 +419,106 @@ class runlog {
             );
         }
         $DB->set_field('local_groupdist_run', 'userid', 0, ['userid' => $userid, 'courseid' => $courseid]);
+        if ($erase) {
+            self::erase_orphan_warning_values($runids);
+        }
+        return array_map('intval', $runids);
+    }
+
+    /**
+     * Erase the orphaned warning values of every run with a pseudonymised row.
+     *
+     * The upgrade to 2025100610 runs it once, for the participants deleted
+     * before pseudonymisation erased warning values itself. Idempotent: a run
+     * whose values are erased or still held is left as it is.
+     *
+     * @return void
+     */
+    public static function erase_orphan_warning_values_everywhere(): void {
+        global $DB;
+
+        $runids = $DB->get_fieldset_select('local_groupdist_run_user', 'DISTINCT runid', 'userid = 0');
+        foreach (array_chunk($runids, 200) as $chunk) {
+            self::erase_orphan_warning_values($chunk);
+        }
+    }
+
+    /**
+     * Remove from the runs' warnings each value no active participant holds any more.
+     *
+     * A keep-apart warning names one rule's value and a split warning the
+     * values of the keep-together rules, values that participants share. Once
+     * the last of them is pseudonymised the value describes nobody left in the
+     * run, so it is erased: the warning keeps its type and count, carries
+     * 'erased', and the log reads "value removed" ({@see auditreader}). The
+     * remaining rows are read once per run, and only for a run whose warnings
+     * name a value.
+     *
+     * @param array $runids The run ids whose rows were just pseudonymised or restored.
+     * @return void
+     */
+    public static function erase_orphan_warning_values(array $runids): void {
+        global $DB;
+
+        $valuetypes = [allocator::WARNING_APART, allocator::WARNING_SPLIT];
+        foreach (array_unique(array_map('intval', $runids)) as $runid) {
+            $run = $DB->get_record('local_groupdist_run', ['id' => $runid], 'id, rulesjson, warningsjson');
+            $warnings = $run ? json_decode((string) $run->warningsjson, true) : null;
+            if (!is_array($warnings)) {
+                continue;
+            }
+            $named = array_filter($warnings, function ($warning) use ($valuetypes): bool {
+                return is_array($warning) && in_array($warning['type'] ?? null, $valuetypes, true)
+                    && is_scalar($warning['value'] ?? null) && (string) $warning['value'] !== '';
+            });
+            if (!$named) {
+                continue;
+            }
+
+            $envelope = json_decode((string) $run->rulesjson, true);
+            $together = [];
+            foreach ((is_array($envelope['rules'] ?? null) ? $envelope['rules'] : []) as $i => $rule) {
+                if (is_array($rule) && ($rule['mode'] ?? '') === options::AFFINITY_TOGETHER) {
+                    $together[] = (int) $i;
+                }
+            }
+            // What the participants still in the run hold: per rule, and the keep-together tuple.
+            $held = [];
+            $tuples = [];
+            $rows = $DB->get_recordset_select(
+                'local_groupdist_run_user',
+                'runid = :runid AND userid > 0',
+                ['runid' => $runid],
+                '',
+                'id, valuesjson'
+            );
+            foreach ($rows as $row) {
+                $values = json_decode((string) $row->valuesjson, true);
+                if (!is_array($values)) {
+                    continue;
+                }
+                foreach ($values as $i => $value) {
+                    $held[(int) $i][is_scalar($value) ? trim((string) $value) : ''] = true;
+                }
+                $parts = [];
+                foreach ($together as $i) {
+                    $parts[] = is_scalar($values[$i] ?? null) ? trim((string) $values[$i]) : '';
+                }
+                $tuples[implode(' / ', $parts)] = true;
+            }
+            $rows->close();
+
+            foreach ($named as $key => $warning) {
+                $value = (string) $warning['value'];
+                $stillheld = $warning['type'] === allocator::WARNING_APART
+                    ? isset($held[(int) ($warning['rule'] ?? -1)][$value])
+                    : isset($tuples[$value]);
+                if (!$stillheld) {
+                    $warnings[$key]['value'] = '';
+                    $warnings[$key]['erased'] = true;
+                }
+            }
+            $DB->set_field('local_groupdist_run', 'warningsjson', json_encode($warnings), ['id' => $runid]);
+        }
     }
 }

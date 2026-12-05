@@ -77,7 +77,7 @@ audit.php                    Distribution log course report: run list + run
                              two searches and a pinned-group view (gate:
                              auditaccess::require_read)
 bulkedit.php                 Bulk edit table of the selected groups' custom
-                             fields (gate: moodle/course:managegroups)
+                             fields (gate: access::require_manage_groups)
 lib.php                      local_groupdist_user_preferences() (column prefs)
 classes/
   hook_callbacks.php         before_footer_html_generation → injects the button
@@ -95,8 +95,9 @@ classes/
   local/distribution.php     Builder: groups+fields+counts+allocation+fingerprint
   local/applier.php          Chunked transactional writes via groups_add_member
   local/fields.php           Group custom field provisioning + bulk readers
-  local/access.php           The options rule every door asks, the role menu,
-                             and the course apply lock
+  local/access.php           The door rules (may_distribute, may_manage_groups,
+                             enters), the options rule, the role menu and the
+                             course apply lock
   local/profilefields.php    Affinity source enumeration and authorization —
                              fields, cohorts and course groups (visibility-filtered)
   local/plaintext.php        The one helper behind every plain-text sink for
@@ -544,12 +545,35 @@ One branch per Moodle version, in the Boost Union style:
   display decision. **Display is a decision, and it is the reader's:** a
   destination group the reader may not see is left out of the sections, the
   searches, the counts and the peer lists (`hidden_group_ids()` +
-  `hidden_where()`), from the visibility `runlog::create()` records per group in
-  `groupsjson`; a run recorded without it reads the live `{groups}` row, and a
-  group gone with no recorded visibility counts as NONE. Pinned by
+  `hidden_where()`), by the more restrictive of the visibility
+  `runlog::create()` records per group in `groupsjson` and the live `{groups}`
+  row (the constants grow with what they hide, so `max()`); a recorded value
+  outside core's four reads as NONE, and a group gone with no recorded
+  visibility counts as NONE. With a hidden destination, `hidden_where()` also
+  drops the WRITE_SKIPPED rows (kept where they were: already in a selected
+  group, perhaps the hidden one), and `get_totals()` recounts planned
+  memberships only (`groupid <> 0`), the meaning of the stored
+  `memberstotal`; counting the no-group rows made a hidden reader's total
+  differ from everyone else's. Pinned by
   `auditreader_test::test_hidden_group_is_left_out_and_not_reported_deleted`
   (a control deletes a visible group for real) and
   `test_hidden_destination_groups_are_left_out`.
+- **Every door asks one of three rules, found from the tree.** Distributing
+  (`distribute.php`, `status.php`, `apply.php`, `get_preview`, `search_groups`,
+  `search_cohorts`, the button, the adhoc task through `may_apply()`):
+  `access::may_distribute()` = `local/groupdist:distribute` + `enters()` +
+  `group_scope_allows()` (accessallgroups under SEPARATEGROUPS, owner's decision
+  of 2025100610). Editing groups (`bulkedit.php`, `save_group_fields`, the
+  settings modal, the button): `access::may_manage_groups()` = managegroups +
+  `enters()`, no group scope (core's group pages have none). `enters()` refuses
+  the site course; compare ids with `(int) SITEID`, which is a string.
+  `tests/local/every_door_test.php` globs the pages, web services, dynamic forms
+  and tasks and fails on a bare `require_capability`/`has_capability` of the
+  three capabilities outside `access.php`/`auditaccess.php`;
+  `door_rules_test.php` enters each door as a suspended teacher with
+  password-less guest access, and under SEPARATEGROUPS. A new door joins a
+  rule, or the scanner reddens. Round 1 fixed only the doors its finding
+  named; the siblings were round 2's N-01.
 - **Every audit door asks `auditaccess`.** `audit.php`, `audit_ws::resolve_run()`
   (both audit web services), the course Reports link in `lib.php` and the log
   button on `status.php` call `require_read()`/`can_read()`; none asks
@@ -565,6 +589,18 @@ One branch per Moodle version, in the Boost Union style:
   cohort rule shows a generic label, and its warnings carry no counts or
   values. Stored warnings are read through `WARNING_TYPES` with numeric fields
   cast: restore brings `warningsjson` from any site.
+- **A warning value goes with its last holder.** `runlog::pseudonymise_user()`
+  and `pseudonymise_user_in_course()` call `erase_orphan_warning_values()`: an
+  APART or SPLIT value no active row of the run holds becomes `''` with
+  `'erased' => true`, read as "value removed" (owner's decision, 2025100610);
+  the upgrade to 2025100610 ran it over every run with a pseudonymised row,
+  the restore runs it over the runs it wrote (`after_execute_course()`, for
+  participants the backup did not carry), and the privacy provider's
+  userlist deletion pseudonymises with `$erase = false` and erases once.
+  A SPLIT value is the keep-together values joined with `' / '`, compared as
+  a tuple: each part held apart does not keep it.
+- **Restore brings the log only with users and logs**, as the backup side asks,
+  and stores a recorded visibility outside core's four as NONE.
 - **Restore remaps what it can and marks the rest.** A group rule source is
   rewritten to the restored group, or marked `unresolved`; a grade rule is
   always unresolved (grade item ids are not mapped), profile and cohort rules

@@ -138,6 +138,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   their rules as they were (2025100609).
 - The privacy metadata declares the run's warnings, which can name a rule value shared by
   several participants (2025100609).
+- Every door of the plugin asks the same rule as the background apply: the distribution page,
+  the progress page, the apply, the preview and both search web services ask
+  `local/groupdist:distribute`, an active way into the course as staff and, in a course in separate
+  groups, `moodle/site:accessallgroups`; the bulk edit page, its save web service and the group
+  settings modal ask `moodle/course:managegroups` and an active way in. A teacher whose enrolment
+  is suspended or ended is refused at every one of them, even where guest access lets them into
+  the course, the site course is refused to everyone, and the course page shows each button only
+  to those its page lets in (2025100610).
+- The distribution log hides a destination group by the more restrictive of the visibility
+  recorded at apply time and the group's current one, so a group hidden since the run is hidden;
+  a recorded value outside core's four reads as hidden. A restore stores such a value as hidden,
+  and brings the log only together with the participants (2025100610).
+- For a reader from whom a destination group is hidden, the run totals count the planned
+  memberships, as the stored totals do, and the participants the run kept where they were
+  (already in a selected group, perhaps the hidden one) are left out of the log (2025100610).
+- When the last participant who held a value named in a run's warning is deleted or has their
+  data removed, the warning keeps its text and reads "value removed" in place of the value; the
+  upgrade does the same for participants deleted before, and a restore for the participants a
+  backup did not carry (2025100610).
 
 ## v5.1-r3 (2025100602) - 2026-10-29
 

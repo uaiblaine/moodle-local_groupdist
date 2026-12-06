@@ -17,6 +17,7 @@
 namespace local_groupdist\output;
 
 use core_group\customfield\group_handler;
+use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\fields;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 #[CoversClass(\local_groupdist\output\bulkedit_page::class)]
+#[CoversClass(\local_groupdist\local\bulkedit_columns::class)]
 final class bulkedit_page_test extends \advanced_testcase {
     /**
      * Names reach the row context unescaped, because every consumer escapes
@@ -309,7 +311,7 @@ final class bulkedit_page_test extends \advanced_testcase {
      * @return array The selected option values, as strings.
      */
     private function selected_options(string $rowhtml, string $shortname): array {
-        $cell = '/<td data-colkey="cf_' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
+        $cell = '/<td data-colkey="cf\d+" data-shortname="' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
         $this->assertSame(1, preg_match($cell, $rowhtml, $cellmatch), "No cell for {$shortname}.");
         $this->assertSame(1, preg_match('/<select\b[^>]*data-fieldtype="select"[^>]*>.*?<\/select>/s', $cellmatch[0], $select));
         preg_match_all('/<option value="([^"]*)"\s*selected\b/', $select[0], $options);
@@ -371,7 +373,7 @@ final class bulkedit_page_test extends \advanced_testcase {
      * @return string The input tag.
      */
     private function number_input(string $html, string $shortname): string {
-        $cell = '/<td data-colkey="cf_' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
+        $cell = '/<td data-colkey="cf\d+" data-shortname="' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
         $this->assertSame(1, preg_match($cell, $html, $cellmatch), "No cell for {$shortname}.");
         $this->assertSame(1, preg_match('/<input type="number"[^>]*>/', $cellmatch[0], $inputmatch));
         return $inputmatch[0];
@@ -422,34 +424,280 @@ final class bulkedit_page_test extends \advanced_testcase {
      * @return string The input tag.
      */
     private function text_input(string $html, string $shortname): string {
-        $cell = '/<td data-colkey="cf_' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
+        $cell = '/<td data-colkey="cf\d+" data-shortname="' . preg_quote($shortname, '/') . '"[^>]*>.*?<\/td>/s';
         $this->assertSame(1, preg_match($cell, $html, $cellmatch), "No cell for {$shortname}.");
         $this->assertSame(1, preg_match('/<input\s[^>]*>/s', $cellmatch[0], $inputmatch));
         return $inputmatch[0];
     }
 
     /**
-     * Only keys of columns the menu offers survive from the stored
-     * hidden-columns preference; a key the menu does not offer is dropped from
-     * the page, while an offered one is kept (control).
+     * The keys of the plugin's two provisioned fields and of one more text field.
+     *
+     * @return array Map seats, location, room => [field id, column key].
+     */
+    private function three_fields(): array {
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        $ids = [
+            'seats' => (int) fields::get_seats_field()->get('id'),
+            'location' => (int) fields::get_location_field()->get('id'),
+            'room' => (int) $this->create_group_field('text', 'room', ['maxlength' => 255])->get('id'),
+        ];
+        return array_map(fn(int $id): array => [$id, bulkedit_columns::field_key($id)], $ids);
+    }
+
+    /**
+     * The page context of one course's table for the current user.
+     *
+     * @param \stdClass $course The course.
+     * @param array $groups Its groups.
+     * @return array The context.
+     */
+    private function page_context(\stdClass $course, array $groups): array {
+        $renderer = (new \moodle_page())->get_renderer('core');
+        return (new bulkedit_page($course, $groups))->export_for_template($renderer);
+    }
+
+    /**
+     * Without a stored choice the table shows the default columns: ID, Members
+     * and every custom field, none of them flagged as new.
      *
      * @return void
      */
-    public function test_the_hidden_columns_preference_keeps_only_known_keys(): void {
+    public function test_without_a_choice_the_default_columns_show(): void {
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
         $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
-        $this->create_group_field('text', 'room', ['maxlength' => 255]);
-        set_user_preference('local_groupdist_bulkedit_hiddencols', 'members,"],x[data-colkey="id,cf_room,cf_nosuchfield');
+        $keys = $this->three_fields();
 
-        $renderer = (new \moodle_page())->get_renderer('core');
-        $context = (new bulkedit_page($course, [$group]))->export_for_template($renderer);
+        $context = $this->page_context($course, [$group]);
 
-        $this->assertSame('members,cf_room', $context['hiddencols']);
-        $visible = array_column($context['menucolumns'], 'visible', 'key');
-        $this->assertFalse($visible['members']);
-        $this->assertFalse($visible['cf_room']);
-        $this->assertTrue($visible['id']);
+        $this->assertEqualsCanonicalizing(
+            ['group', 'idnumber', 'members', $keys['seats'][1], $keys['location'][1], $keys['room'][1]],
+            explode(',', $context['shown'])
+        );
+        $this->assertSame($context['defaultkeys'], $context['shown']);
+        $this->assertTrue($context['isdefault']);
+        $this->assertFalse($context['idhidden']);
+        $hidden = array_column($context['headings'], 'hidden', 'key');
+        $this->assertTrue($hidden['picture']);
+        $this->assertFalse($hidden[$keys['room'][1]]);
+        $this->assertSame([], array_keys(array_filter(array_column(
+            array_merge(...array_column($context['menugroups'], 'items')),
+            'isnew',
+            'key'
+        ))));
+    }
+
+    /**
+     * Only keys the catalogue holds survive from a stored choice: a forged key
+     * and a deleted field's key show nothing, while the offered ones are kept
+     * (control), and the Seats column is shown although the choice left it out.
+     *
+     * @return void
+     */
+    public function test_a_stored_choice_keeps_only_catalogue_keys(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $keys = $this->three_fields();
+        $known = implode(',', array_column($keys, 0));
+        set_user_preference(
+            bulkedit_columns::PREFERENCE,
+            "members,{$keys['room'][1]},cf999999,nosuch,picture;{$known}"
+        );
+
+        $context = $this->page_context($course, [$group]);
+
+        $this->assertEqualsCanonicalizing(
+            ['group', 'members', $keys['seats'][1], $keys['room'][1], 'picture'],
+            explode(',', $context['shown'])
+        );
+        $this->assertFalse($context['isdefault']);
+        $this->assertTrue($context['idhidden']);
+        $this->assertFalse($context['membershidden']);
+        $hidden = array_column($context['headings'], 'hidden', 'key');
+        $this->assertTrue($hidden[$keys['location'][1]]);
+        $this->assertFalse($hidden['picture']);
+        $cells = array_column($context['rows'][0]['cells'], 'hidden', 'key');
+        $this->assertTrue($cells[$keys['location'][1]]);
+        $this->assertFalse($cells[$keys['room'][1]]);
+        $this->assertFalse($cells[$keys['seats'][1]]);
+    }
+
+    /**
+     * A custom field created after the user's last choice arrives shown and its
+     * menu item says "New"; a field the user had seen and hidden stays hidden
+     * (control), so the new one is shown for being new and not by accident.
+     *
+     * @return void
+     */
+    public function test_a_field_the_user_has_not_seen_arrives_shown_and_new(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $keys = $this->three_fields();
+        set_user_preference(bulkedit_columns::PREFERENCE, "members;{$keys['seats'][0]},{$keys['location'][0]}");
+
+        $context = $this->page_context($course, [$group]);
+
+        $items = array_column(array_column($context['menugroups'], 'items', 'id')['fields'], null, 'key');
+        $this->assertTrue($items[$keys['room'][1]]['isnew']);
+        $this->assertTrue($items[$keys['room'][1]]['checked']);
+        $this->assertFalse($items[$keys['location'][1]]['isnew']);
+        $this->assertFalse($items[$keys['location'][1]]['checked']);
+        $this->assertSame(
+            implode(',', [$keys['seats'][0], $keys['location'][0], $keys['room'][0]]),
+            $context['knownids']
+        );
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
+        $this->assertSame(1, preg_match(
+            '/<button[^>]*data-action="togglecol" data-colkey="' . $keys['room'][1] . '"[^>]*>.*?<\/button>/s',
+            $html,
+            $item
+        ));
+        $this->assertStringContainsString('aria-checked="true"', $item[0]);
+        $this->assertStringContainsString('local-groupdist-menu-hint-new', $item[0]);
+    }
+
+    /**
+     * The core cells of one group, by column key.
+     *
+     * @param \stdClass $course The course.
+     * @param \stdClass $group The group, re-read so its record is whole.
+     * @return array Map key => cell context.
+     */
+    private function core_cells(\stdClass $course, \stdClass $group): array {
+        global $DB;
+        $record = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $row = bulkedit_page::build_rows(\core\context\course::instance($course->id), [$record])[0];
+        return array_column(array_filter($row['cells'], fn(array $cell): bool => $cell['iscore']), null, 'key');
+    }
+
+    /**
+     * Free seats is seats minus members, in the danger tone below zero; a group
+     * with room left is not (control).
+     *
+     * @return void
+     */
+    public function test_free_seats_turn_negative_in_the_danger_tone(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $full = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $roomy = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        foreach ([$full, $roomy] as $group) {
+            group_handler::create()->instance_form_save((object) [
+                'id' => $group->id,
+                'customfield_' . fields::SHORTNAME_SEATS => 2,
+            ]);
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $user = $this->getDataGenerator()->create_and_enrol($course);
+            $this->getDataGenerator()->create_group_member(['groupid' => $full->id, 'userid' => $user->id]);
+        }
+
+        $cell = $this->core_cells($course, $full)['freeseats'];
+        $this->assertSame('-1', $cell['text']);
+        $this->assertTrue($cell['isdanger']);
+        $control = $this->core_cells($course, $roomy)['freeseats'];
+        $this->assertSame('2', $control['text']);
+        $this->assertFalse($control['isdanger']);
+    }
+
+    /**
+     * Visibility shows core's own label for the stored value, participation
+     * and group messaging read Yes or No from the recorded settings, and the
+     * description is a one-line plain excerpt with the full text as its title.
+     *
+     * @return void
+     */
+    public function test_core_cells_read_the_recorded_settings(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $talking = $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'visibility' => GROUPS_VISIBILITY_MEMBERS,
+            'participation' => 0,
+            'enablemessaging' => 1,
+            'description' => '<p>Room 4 &amp; lab</p><p>Second   floor</p>',
+            'descriptionformat' => FORMAT_HTML,
+        ]);
+        $quiet = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'description' => '']);
+
+        // Precondition: core recorded the conversation, so a Yes can only come from reading it.
+        $this->assertNotFalse(\core_message\api::get_conversation_by_area(
+            'core_group',
+            'groups',
+            (int) $talking->id,
+            \core\context\course::instance($course->id)->id
+        ));
+
+        $cells = $this->core_cells($course, $talking);
+        $this->assertSame(get_string('visibilitymembers', 'group'), $cells['visibility']['text']);
+        $this->assertSame(get_string('no'), $cells['participation']['text']);
+        $this->assertSame(get_string('yes'), $cells['messaging']['text']);
+        $this->assertSame('Room 4 & lab Second floor', $cells['description']['text']);
+        $this->assertSame('Room 4 & lab Second floor', $cells['description']['title']);
+
+        $control = $this->core_cells($course, $quiet);
+        $this->assertSame(get_string('visibilityall', 'group'), $control['visibility']['text']);
+        $this->assertSame(get_string('yes'), $control['participation']['text']);
+        $this->assertSame(get_string('no'), $control['messaging']['text']);
+        $this->assertSame('', $control['description']['text']);
+
+        // A long description is an excerpt in the cell and a capped tooltip.
+        $long = $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'description' => str_repeat('word ', 400),
+            'descriptionformat' => FORMAT_PLAIN,
+        ]);
+        $cell = $this->core_cells($course, $long)['description'];
+        $this->assertLessThanOrEqual(80, \core_text::strlen($cell['text']));
+        $this->assertLessThanOrEqual(500, \core_text::strlen($cell['title']));
+        $this->assertGreaterThan(\core_text::strlen($cell['text']), \core_text::strlen($cell['title']));
+        $this->assertTrue($control['picture']['ismuted']);
+    }
+
+    /**
+     * Groupings are listed by plain name and escaped exactly once on the page.
+     *
+     * @return void
+     */
+    public function test_groupings_are_plain_and_escaped_once(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $alone = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $grouping = $this->getDataGenerator()->create_grouping(['courseid' => $course->id, 'name' => 'Morning & late']);
+        $this->getDataGenerator()->create_grouping_group(['groupingid' => $grouping->id, 'groupid' => $group->id]);
+        set_user_preference(bulkedit_columns::PREFERENCE, 'groupings;*');
+
+        $cell = $this->core_cells($course, $group)['groupings'];
+        $this->assertTrue($cell['islabels']);
+        $this->assertSame([['name' => 'Morning & late']], $cell['labels']);
+        $this->assertFalse($this->core_cells($course, $alone)['groupings']['islabels']);
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $renderer = $PAGE->get_renderer('core');
+        $page = new bulkedit_page($course, [$group, $alone]);
+        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $this->assertStringContainsString('>Morning &amp; late</span>', $html);
+        $this->assertStringNotContainsString('&amp;amp;', $html);
     }
 }

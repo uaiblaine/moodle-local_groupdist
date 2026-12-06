@@ -1,0 +1,63 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_groupdist/bulkedit_corecell
+
+    The content of one read-only core column's cell on the bulk edit table
+    (free seats, description, picture, visibility, participation, group
+    messaging, groupings, dates). The bulk edit page draws it inside its td,
+    and bulkedit.js renders it again from the row the settings modal returns.
+    Every value is plain text.
+
+    Context variables required for this template:
+    * istext - whether the cell is a line of text
+    * text - the text
+    * title - the full text, when the line is an excerpt
+    * isdanger - the text in the danger tone (free seats below zero)
+    * ismuted - the text in the muted tone (no picture)
+    * ispicture - whether the cell is the group's picture
+    * pictureurl - the picture's address
+    * islabels - whether the cell lists labels
+    * labels - array of name, one per grouping
+
+    Example context (json):
+    {
+        "istext": true,
+        "text": "Room 4 & lab",
+        "title": "Room 4 & lab, second floor",
+        "isdanger": false,
+        "ismuted": false,
+        "ispicture": false,
+        "pictureurl": "",
+        "islabels": true,
+        "labels": [{"name": "Morning"}]
+    }
+}}
+{{#istext}}
+<span class="local-groupdist-coretext{{#isdanger}} local-groupdist-coretext-danger{{/isdanger}}{{#ismuted}} text-muted{{/ismuted}}"
+      {{#title}}title="{{title}}"{{/title}}>{{text}}</span>
+{{/istext}}
+{{#ispicture}}
+<img src="{{pictureurl}}" class="local-groupdist-corepicture" alt="">
+{{/ispicture}}
+{{#islabels}}
+<span class="local-groupdist-corelabels">
+    {{#labels}}
+    <span class="badge bg-light text-dark border fw-normal">{{name}}</span>
+    {{/labels}}
+</span>
+{{/islabels}}

@@ -76,8 +76,9 @@ audit.php                    Distribution log course report: run list + run
                              detail from the snapshot, both paged, with the
                              two searches and a pinned-group view (gate:
                              auditaccess::require_read)
-bulkedit.php                 Bulk edit table of the selected groups' custom
-                             fields (gate: access::require_manage_groups)
+bulkedit.php                 Bulk edit page shell (bar, Filters panel, headings,
+                             pager); ?scope=all needs no selection
+                             (gate: access::require_manage_groups)
 lib.php                      local_groupdist_user_preferences() (column prefs)
 classes/
   hook_callbacks.php         before_footer_html_generation → injects the button
@@ -116,11 +117,15 @@ classes/
                              MAX_CHANGES=200 per call; client chunks at 100);
                              cells named core_<field> or cf_<shortname>;
                              refused cells come back in an `errors` list
+  external/get_bulkedit_rows.php The bulk edit rows of one scope (selected|all),
+                             read only, ids capped at MAX_GROUPIDS (5000),
+                             built by bulkedit_page::build_rows()
   local/group_rules.php      The rules of core's group form for a group's own
                              fields (name, ID number, key, lock, visibility),
                              asked by the inline save AND the settings modal
-  output/bulkedit_page.php   Table context builder (also refreshes one row
-                             after the settings modal saves)
+  output/bulkedit_page.php   Shell context, scope_groups()/sort_groups() and the
+                             row builder (the rows web service and the settings
+                             modal's one-row refresh both call build_rows())
   form/group_settings_form.php Dynamic-form modal carrying every element of
                              core's group edit form (see the gotcha below)
   task/apply_distribution.php Adhoc apply with stored progress
@@ -540,9 +545,10 @@ reviews).
   and `clean_preference()` is the identity on both: core's REST route refuses
   (HTTP 400) any write whose cleaned value differs. Keys are matched against the
   live catalogue on every read, so a forged or stale key shows nothing; a field
-  absent from `known` is "new" and shown. Core cells are re-rendered after the
-  settings modal through the `bulkedit_corecell` partial, the same one the page
-  draws, so a cell looks the same either way.
+  absent from `known` is "new" and shown. A row is re-rendered after the
+  settings modal through `bulkedit_rows` (and its `bulkedit_corecell` partial),
+  the template every page of the table is drawn with, so a row looks the same
+  either way.
 - **A group's own fields have one rule set, `group_rules`, for both doors.**
   The inline save and the settings modal ask it; neither carries a copy.
   `groups_update_group()` checks only the ID number, so a caller that skips the
@@ -556,11 +562,27 @@ reviews).
   `errornamepending`/`erroridnumberpending` (a group leaves that set once
   reached, unless refused for waiting on another, so both sides of a swap say
   so). The enrolment keys reach the page only while their column is named in
-  the shown set (`keysloaded`, closed on `[]`); showing the column reloads the
-  page. Core builds the key policy message as HTML; `group_rules` returns it as
+  the shown set (`keysloaded`, closed on `[]`); showing the column stores the
+  choice, then reads the rows again. Core builds the key policy message as HTML; `group_rules` returns it as
   plain text, because the table writes messages with `textContent`.
   The save's field vocabulary prefixes every cell (`core_name`, `cf_name`), so a
   custom field whose shortname is a group column cannot be taken for it.
+- **The bulk edit table is a client model over one row builder.** The page is a
+  shell; `bulkedit.js` loads each scope once through `get_bulkedit_rows` and
+  draws a page at a time through `bulkedit_rows.mustache` (the rows sit in a
+  table of their own so the template lints alone). Groups come only from
+  `bulkedit_page::scope_groups()` (destination groups, posted ids intersected),
+  and whether the keys travel is decided by the STORED preference
+  (`bulkedit_columns::read()`), never by a posted flag. The search, filters,
+  sort and paging run over the model and read SAVED values, so an edited row
+  keeps its place; unsaved edits and refusals live in the model (`dirty`,
+  `errors`, keyed `groupid:field`) and are drawn again on every render; a save
+  reloads the rows it wrote, then applies the view. "Apply to all" walks
+  `filtered()`, never the whole model. The returns are an allowlist:
+  `get_bulkedit_rows_test` compares the payload's keys with the builder's,
+  so a key added to `build_row()` needs `cell_structure()` or the returns too.
+  Server and client sort in natural order (`core_collator::SORT_NATURAL`,
+  `Intl.Collator` with `numeric`).
 - **Bulk edit saves are payload-bounded by design**: only dirty cells travel,
   the client slices sequential chunks of 100 and `save_group_fields` rejects
   calls above `MAX_CHANGES` (200). Partial cell saves are safe because

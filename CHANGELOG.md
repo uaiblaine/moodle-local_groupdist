@@ -70,6 +70,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A count of one participant without a grade, or without a value in a rule's field, reads in the
   singular ("1 participant has no grade…", "1 participant without a value") in the preview's
   warning and rules report and in the distribution log, instead of "1 participants" (2024100707).
+  The keep-apart warning does the same for one placement, "1 placement repeats the value inside a
+  group" (2024100710).
 - A distribution over a course with tens of thousands of candidates no longer fails on
   PostgreSQL's limit of 65535 placeholders: the per-participant lookups behind profile field,
   cohort, group and grade rules and the future-enrolment marker run in chunks of 1000 ids, with
@@ -92,8 +94,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the caller may not enter now read alike, so the modal no longer tells which ids exist
   (2024100708).
 - A password-type custom profile field is no longer offered as a rule source, and the options
-  form, the preview web service and the apply refuse it in a new rule; runs recorded with one keep
-  reading as they were written. In the bulk edit table, a password-type group custom text field is
+  form, the preview web service and the apply refuse it in a new rule; the log masks the rule of a
+  run recorded with one (see below). In the bulk edit table, a password-type group custom text field is
   drawn as a password input (2024100708).
 - The background apply asks again, when it runs, whether the teacher who queued it may still
   apply the distribution: the course must exist, the teacher must still hold
@@ -157,9 +159,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   memberships, as the stored totals do, and the participants the run kept where they were
   (already in a selected group, perhaps the hidden one) are left out of the log (2024100709).
 - When the last participant who held a value named in a run's warning is deleted or has their
-  data removed, the warning keeps its text and reads "value removed" in place of the value; the
-  upgrade does the same for participants deleted before, and a restore for the participants a
-  backup did not carry (2024100709).
+  data removed, the warning keeps its count and says in a sentence of its own that the value has
+  been removed; the upgrade does the same for participants deleted before, and a restore for the
+  participants a backup did not carry (2024100709, wording 2024100710).
+- An account deleted before its run rows were pseudonymised no longer counts as holding a
+  warning's value, a run whose warnings do not change is not written again when a participant is
+  removed, and a group named twice in a run's snapshot keeps its more restrictive visibility
+  (2024100710).
 
 ## v4.5-r2 (2024100701) - 2026-10-22
 

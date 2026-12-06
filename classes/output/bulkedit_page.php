@@ -669,6 +669,8 @@ class bulkedit_page implements \renderable, \templatable {
             'groupingids' => array_keys($groupings),
             // The line under a changed name, built here: a name in a {{#str}} parameter could be read as JSON.
             'wasname' => get_string('wasname', 'local_groupdist', $name),
+            // The row box's hidden label, built here for the same reason.
+            'selectlabel' => get_string('selectgroup', 'local_groupdist', $name),
             'idhidden' => $shown && !in_array('idnumber', $shown, true),
             'membershidden' => $shown && !in_array('members', $shown, true),
             'cells' => $cells,
@@ -867,6 +869,21 @@ class bulkedit_page implements \renderable, \templatable {
             'checked' => $set['keys'] === $shown,
         ], bulkedit_columns::sets($catalogue));
         $selectedids = array_map(fn(\stdClass $group): int => (int) $group->id, $this->groups);
+        // The fields "Set a value..." offers: every column the table draws as an editor for this user.
+        $bulkfields = [];
+        foreach ($catalogue as $column) {
+            if (!$column['editable']) {
+                continue;
+            }
+            $field = $byfield[$column['key']] ?? null;
+            $bulkfields[] = [
+                'key' => $column['key'],
+                'label' => $column['label'],
+                'field' => $field ? $field['field'] : 'core_' . $column['key'],
+                // The keys are editors only while the page holds them ({@see editor()}).
+                'needskeys' => $column['key'] === 'enrolmentkey',
+            ];
+        }
 
         return [
             'courseid' => (int) $this->course->id,
@@ -891,6 +908,7 @@ class bulkedit_page implements \renderable, \templatable {
             ], fn(array $group): bool => (bool) $group['items'])),
             'sets' => $sets,
             'hassets' => (bool) $sets,
+            'bulkfields' => $bulkfields,
             'shown' => implode(',', $shown),
             'defaultkeys' => implode(',', $default),
             'isdefault' => $choice['isdefault'] || $shown === $default,

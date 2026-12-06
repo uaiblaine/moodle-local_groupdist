@@ -26,14 +26,13 @@
 
     Context variables required for this template:
     * rows - array of row contexts (groupid, name, rowtitle, nameeditable,
-      rawname, nameeditorlabel, namemaxlength, wasname, pictureurl, initial,
+      rawname, nameeditorlabel, namemaxlength, wasname, selectlabel, pictureurl, initial,
       idnumber, visibility, idcell, members, over, isover, seats, groupingids,
       idhidden, membershidden, cells); idcell and a core cell are
       local_groupdist/bulkedit_corecell contexts (iscore, field when editable),
-      a custom field cell carries key, field, shortname, label, editorlabel,
-      type flags and value; a text cell whose field is a password field
-      carries ispassword and the reveal button's revealname, revealshow and
-      revealhide
+      a custom field cell is a local_groupdist/bulkedit_fieldeditor context
+      with key, field, shortname, label, isreadonly and displayvalue besides;
+      selectlabel names the row box of the selection, which bulkedit.js checks
 
     Example context (json):
     {
@@ -53,6 +52,7 @@
             "seats": "12",
             "groupingids": [3],
             "wasname": "Was: Group 01",
+            "selectlabel": "Select Group 01",
             "idcell": {"key": "idnumber", "iscore": true, "field": "core_idnumber", "iseditor": true,
                 "istextinput": true, "value": "G01", "maxlength": 100, "editorlabel": "ID number, Group 01"},
             "members": 9,
@@ -118,6 +118,11 @@
         <tr data-groupid="{{groupid}}" data-members="{{members}}" data-visibility="{{visibility}}">
             <td class="local-groupdist-groupcell"{{#nameeditable}} data-field="core_name"{{/nameeditable}}>
                 <div class="d-flex align-items-center gap-2 local-groupdist-gcell">
+                    {{! The row box of the selection (data-report.md, "Selection variant"): every row here is editable. }}
+                    <label class="local-groupdist-pickwrap">
+                        <input type="checkbox" class="local-groupdist-pick" data-action="pickrow" data-groupid="{{groupid}}">
+                        <span class="visually-hidden">{{selectlabel}}</span>
+                    </label>
                     {{#pictureurl}}
                     <img src="{{.}}" class="local-groupdist-gavatar rounded-circle" alt="">
                     {{/pictureurl}}
@@ -161,41 +166,7 @@
             <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
                 {{^isreadonly}}data-field="{{field}}"{{/isreadonly}}
                 class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
-                {{#isnumber}}
-                <input type="number" class="form-control form-control-sm local-groupdist-numinput"
-                       {{#hasmin}}min="{{min}}"{{/hasmin}} step="{{step}}"
-                       data-fieldtype="number" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
-                {{/isnumber}}
-                {{#istext}}
-                <div class="local-groupdist-editor">
-                    <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
-                           class="form-control form-control-sm" maxlength="255"
-                           {{#ispassword}}autocomplete="new-password"{{/ispassword}}
-                           data-fieldtype="text" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
-                    {{#ispassword}}
-                    <button type="button" class="local-groupdist-reveal local-groupdist-tip" data-action="reveal"
-                            aria-pressed="false" aria-label="{{revealname}}" data-local-groupdist-tip="{{revealshow}}"
-                            data-tipshow="{{revealshow}}" data-tiphide="{{revealhide}}">
-                        <span data-region="revealshow">{{#pix}} t/hide, core {{/pix}}</span>
-                        <span data-region="revealhide" hidden>{{#pix}} t/show, core {{/pix}}</span>
-                    </button>
-                    {{/ispassword}}
-                </div>
-                {{/istext}}
-                {{#isselect}}
-                <select class="form-select form-select-sm" data-fieldtype="select" data-saved="{{value}}"
-                        aria-label="{{editorlabel}}">
-                    <option value="0"></option>
-                    {{#options}}
-                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
-                    {{/options}}
-                </select>
-                {{/isselect}}
-                {{#ischeckbox}}
-                <input type="checkbox" class="form-check-input" data-fieldtype="checkbox"
-                       data-saved="{{#checked}}1{{/checked}}{{^checked}}0{{/checked}}"
-                       {{#checked}}checked{{/checked}} aria-label="{{editorlabel}}">
-                {{/ischeckbox}}
+                {{> local_groupdist/bulkedit_fieldeditor }}
                 {{#isreadonly}}
                 <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
                 {{/isreadonly}}

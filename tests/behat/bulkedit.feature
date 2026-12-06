@@ -23,6 +23,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     Then I should see "Bulk actions"
     When I set the field "local-groupdist-massvalue" to "9"
     And I click on "Apply to all" "button"
@@ -31,6 +32,7 @@ Feature: Bulk edit group custom fields
     When I am on the "Course 1" "groups" page
     And I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     Then "//tr[contains(., 'Group A')]//input[@data-fieldtype='number'][@value='9']" "xpath_element" should exist
     And "//tr[contains(., 'Group B')]//input[@data-fieldtype='number'][@value='9']" "xpath_element" should exist
 
@@ -38,6 +40,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Columns" "button"
     And I click on "Members" "text" in the "[data-region='columnmenu']" "css_element"
     Then "th[data-colkey='members']" "css_element" should not be visible
@@ -49,6 +52,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And "th[data-colkey='visibility']" "css_element" should not be visible
     And I click on "Columns" "button"
     And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
@@ -68,9 +72,10 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I set the field "local-groupdist-massvalue" to "4"
     And I click on "Apply to all" "button"
-    Then I should see "2 group(s) with unsaved changes"
+    Then I should see "2 unsaved change(s) in 2 group(s)"
     When I click on "Back to groups" "link"
     Then I should see "Unsaved changes"
     When I click on "Leave and discard" "button" in the "Unsaved changes" "dialogue"
@@ -80,6 +85,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I set the field "local-groupdist-massvalue" to "6"
     And I click on "Apply to all" "button"
     And I click on "Save changes" "button"
@@ -92,17 +98,19 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I set the field "local-groupdist-massvalue" to "-3"
     And I click on "Apply to all" "button"
     And I click on "Save changes" "button"
     Then I should see "1 change(s) could not be saved."
     And I should see "Value must be greater than or equal to 0" in the "Group A" "table_row"
-    And I should see "1 group(s) with unsaved changes"
+    And I should see "1 unsaved change(s) in 1 group(s)"
 
   Scenario: Edit one group's settings through the modal
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Edit" "button" in the "Group A" "table_row"
     And I set the field "Group name" to "Group Alpha"
     And I set the field "Group ID number" to "ZED-9"
@@ -115,6 +123,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Edit" "button" in the "Group A" "table_row"
     Then I should see "Enrolment key" in the "Group settings — Group A" "dialogue"
     And I should see "Group membership visibility" in the "Group settings — Group A" "dialogue"
@@ -138,6 +147,7 @@ Feature: Bulk edit group custom fields
     And I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (1),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Edit" "button" in the "Group A" "table_row"
     Then I should see "Group membership visibility" in the "Group settings — Group A" "dialogue"
     And "Group membership visibility" "select" should not exist in the "Group settings — Group A" "dialogue"
@@ -149,19 +159,21 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Columns" "button"
     And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
     And I press the escape key
     And I set the field with xpath "//input[@aria-label='Group name, Group A']" to "Group Alpha"
     Then I should see "Was: Group A"
-    And I should see "1 group(s) with unsaved changes"
+    And I should see "1 unsaved change(s) in 1 group(s)"
     When I click on "Save changes" "button"
     Then I should see "Saved 1 changes."
     And I should not see "Was: Group A"
     When I click on "Columns" "button"
     And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
-    # Showing the enrolment key reloads the page, which loads the keys.
+    # Showing the enrolment key reads the rows again, which then carry the keys.
     And I wait until the page is ready
+    And I press the escape key
     And I set the field with xpath "//select[@aria-label='Visibility, Group B']" to "Only visible to members"
     And I click on "Save changes" "button"
     Then I should see "Saved 1 changes."
@@ -182,10 +194,12 @@ Feature: Bulk edit group custom fields
     And I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (1),Group B (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Columns" "button"
     And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
-    # Showing the enrolment key reloads the page, which loads the keys.
+    # Showing the enrolment key reads the rows again, which then carry the keys.
     And I wait until the page is ready
+    And I press the escape key
     Then "//select[@aria-label='Visibility, Group A']" "xpath_element" should not exist
     And "//select[@aria-label='Visibility, Group B']" "xpath_element" should exist
     When I click on "Why visibility is locked for Group A" "button"
@@ -198,6 +212,7 @@ Feature: Bulk edit group custom fields
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
     And I click on "Columns" "button"
     And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
     And I press the escape key
@@ -205,8 +220,154 @@ Feature: Bulk edit group custom fields
     And I click on "Edit" "button" in the "Group A" "table_row"
     Then I should see "Unsaved changes in this group"
     When I click on "Back" "button" in the "Unsaved changes in this group" "dialogue"
-    Then I should see "1 group(s) with unsaved changes"
+    Then I should see "1 unsaved change(s) in 1 group(s)"
     When I click on "Edit" "button" in the "Group A" "table_row"
     And I click on "Save and open" "button" in the "Unsaved changes in this group" "dialogue"
     Then I should see "Group settings — Group Alpha"
     And the field "Group name" matches value "Group Alpha"
+
+  Scenario: Search the groups by name, case and accents ignored
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    And I set the field "Search groups" to "gróup b"
+    And I wait until the page is ready
+    Then "Group B" "table_row" should exist
+    And "Group A" "table_row" should not exist
+    And I should see "Showing 1 of 2 groups"
+    When I click on "Clear search" "button"
+    And I wait until the page is ready
+    Then "Group A" "table_row" should exist
+
+  Scenario: A facet filters the table and its chip removes it
+    Given the following "users" exist:
+      | username | firstname | lastname |
+      | student1 | Sam       | Student  |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student1 | C1     | student |
+    And the following "group members" exist:
+      | user     | group |
+      | student1 | GA    |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (1),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    And I click on "Filters" "button"
+    And I click on "Empty" "radio"
+    And I click on "[data-action='applyfilters']" "css_element"
+    And I wait until the page is ready
+    Then "Group B" "table_row" should exist
+    And "Group A" "table_row" should not exist
+    And I should see "Members: Empty" in the "[data-region='chips']" "css_element"
+    When I click on "Remove filter Members: Empty" "button"
+    And I wait until the page is ready
+    Then "Group A" "table_row" should exist
+    And "[data-region='chips']" "css_element" should not be visible
+
+  Scenario: A heading sorts the table and a second press reverses it
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    Then "Group A" "text" should appear before "Group B" "text"
+    And "th[data-sortkey='group'][aria-sort='ascending']" "css_element" should exist
+    When I click on "[data-sortkey='group'] [data-action='sort']" "css_element"
+    And I wait until the page is ready
+    Then "Group B" "text" should appear before "Group A" "text"
+    And "th[data-sortkey='group'][aria-sort='descending']" "css_element" should exist
+
+  Scenario: The scope switches between the selected groups and every group
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    Then I should see "Showing 1 of 1 groups"
+    And "Group B" "table_row" should not exist
+    When I click on "[data-action='scope'][data-scope='all']" "css_element"
+    And I wait until the page is ready
+    Then I should see "Showing 2 of 2 groups"
+    And "Group B" "table_row" should exist
+    When I click on "[data-action='scope'][data-scope='selected']" "css_element"
+    And I wait until the page is ready
+    Then "Group B" "table_row" should not exist
+
+  Scenario: A long list is paged
+    Given the following "groups" exist:
+      | name    | course | idnumber |
+      | Team 1 | C1     | T1       |
+      | Team 2 | C1     | T2       |
+      | Team 3 | C1     | T3       |
+      | Team 4 | C1     | T4       |
+      | Team 5 | C1     | T5       |
+      | Team 6 | C1     | T6       |
+      | Team 7 | C1     | T7       |
+      | Team 8 | C1     | T8       |
+      | Team 9 | C1     | T9       |
+      | Team 10 | C1     | T10       |
+      | Team 11 | C1     | T11       |
+      | Team 12 | C1     | T12       |
+      | Team 13 | C1     | T13       |
+      | Team 14 | C1     | T14       |
+      | Team 15 | C1     | T15       |
+      | Team 16 | C1     | T16       |
+      | Team 17 | C1     | T17       |
+      | Team 18 | C1     | T18       |
+      | Team 19 | C1     | T19       |
+      | Team 20 | C1     | T20       |
+      | Team 21 | C1     | T21       |
+      | Team 22 | C1     | T22       |
+      | Team 23 | C1     | T23       |
+      | Team 24 | C1     | T24       |
+      | Team 25 | C1     | T25       |
+      | Team 26 | C1     | T26       |
+      | Team 27 | C1     | T27       |
+      | Team 28 | C1     | T28       |
+      | Team 29 | C1     | T29       |
+      | Team 30 | C1     | T30       |
+      | Team 31 | C1     | T31       |
+      | Team 32 | C1     | T32       |
+      | Team 33 | C1     | T33       |
+      | Team 34 | C1     | T34       |
+      | Team 35 | C1     | T35       |
+      | Team 36 | C1     | T36       |
+      | Team 37 | C1     | T37       |
+      | Team 38 | C1     | T38       |
+      | Team 39 | C1     | T39       |
+      | Team 40 | C1     | T40       |
+      | Team 41 | C1     | T41       |
+      | Team 42 | C1     | T42       |
+      | Team 43 | C1     | T43       |
+      | Team 44 | C1     | T44       |
+      | Team 45 | C1     | T45       |
+      | Team 46 | C1     | T46       |
+      | Team 47 | C1     | T47       |
+      | Team 48 | C1     | T48       |
+      | Team 49 | C1     | T49       |
+      | Team 50 | C1     | T50       |
+      | Team 51 | C1     | T51       |
+      | Team 52 | C1     | T52       |
+      | Team 53 | C1     | T53       |
+      | Team 54 | C1     | T54       |
+      | Team 55 | C1     | T55       |
+      | Team 56 | C1     | T56       |
+      | Team 57 | C1     | T57       |
+      | Team 58 | C1     | T58       |
+      | Team 59 | C1     | T59       |
+      | Team 60 | C1     | T60       |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    And I click on "[data-action='scope'][data-scope='all']" "css_element"
+    And I wait until the page is ready
+    Then I should see "1-50 of 62"
+    And "Team 48" "table_row" should exist
+    And "Team 49" "table_row" should not exist
+    When I click on "Next page" "button"
+    And I wait until the page is ready
+    Then I should see "51-62 of 62"
+    And "Team 49" "table_row" should exist
+    And "Team 60" "table_row" should exist
+    And "Team 1" "table_row" should not exist

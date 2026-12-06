@@ -109,6 +109,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: a row brought into view by Tab or a click no longer lands under the selection
+  dock. While the dock shows, its strip and core's sticky footer's are kept out of scrolling's
+  reach (WCAG 2.4.11) (2026042017).
+
 - The bulk edit table shows the stored option of every select-type group custom field (a
   "Shift" select, for example). Each cell's options lost their selected flag when the row was
   built, so every select cell read blank even when the value was saved.

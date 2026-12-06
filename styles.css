@@ -880,3 +880,299 @@
         transition: none;
     }
 }
+
+/* The bulk edit filter bar (the Design System's filter line): scope, count, Filters, Columns, search. */
+.local-groupdist-bulkedit .local-groupdist-filterbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--lgd-control-line);
+    border-radius: var(--lgd-radius-md);
+    background: var(--lgd-surface-alt);
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg-item {
+    padding: 0.2rem 0.75rem;
+    border: 0;
+    border-radius: var(--lgd-radius-sm);
+    background: transparent;
+    color: var(--lgd-ink-muted);
+    font-size: 0.875rem;
+    transition: background-color var(--lgd-motion-fast), color var(--lgd-motion-fast);
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg-item[aria-checked="true"] {
+    background: var(--lgd-surface);
+    color: var(--lgd-brand-ink);
+    font-weight: 600;
+    box-shadow: var(--lgd-elevation-md);
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg-item[aria-disabled="true"] {
+    color: var(--lgd-ink-faint);
+    cursor: not-allowed;
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg-item:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-sort:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-linkbutton:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-chip-remove:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-search-clear:focus-visible {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: 2px;
+}
+
+.local-groupdist-bulkedit .local-groupdist-count {
+    color: var(--lgd-ink-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.local-groupdist-bulkedit .local-groupdist-filtersbutton .icon {
+    margin-right: 0.25rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-counter {
+    display: inline-block;
+    min-width: 1.25rem;
+    margin-left: 0.25rem;
+    padding: 0 0.3rem;
+    border-radius: var(--lgd-radius-xs);
+    background: var(--lgd-brand-fill);
+    color: var(--lgd-on-brand-fill);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.local-groupdist-bulkedit .local-groupdist-counter[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 14rem;
+    margin-left: auto;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid var(--lgd-control-line);
+    border-radius: var(--lgd-radius-md);
+    background: var(--lgd-surface);
+}
+
+.local-groupdist-bulkedit .local-groupdist-search .icon {
+    margin: 0;
+    color: var(--lgd-ink-muted);
+}
+
+.local-groupdist-bulkedit .local-groupdist-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--lgd-ink);
+    outline: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-search:focus-within {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: 1px;
+}
+
+.local-groupdist-bulkedit .local-groupdist-search-clear,
+.local-groupdist-bulkedit .local-groupdist-chip-remove {
+    padding: 0 0.25rem;
+    border: 0;
+    border-radius: var(--lgd-radius-xs);
+    background: transparent;
+    color: var(--lgd-ink-muted);
+    line-height: 1;
+}
+
+.local-groupdist-bulkedit .local-groupdist-search-clear[hidden] {
+    display: none;
+}
+
+/* The active filters, one removable chip per chosen value. */
+.local-groupdist-bulkedit .local-groupdist-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    margin-bottom: 0.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-chips[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.25rem 0.1rem 0.5rem;
+    border: 1px solid var(--lgd-brand-edge);
+    border-radius: var(--lgd-radius-sm);
+    background: var(--lgd-brand-tint);
+    color: var(--lgd-brand-ink);
+    font-size: 0.8125rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-chip .local-groupdist-chip-remove {
+    color: var(--lgd-brand-ink);
+    font-size: 1rem;
+}
+
+/* A text button standing alone: no underline, the colour changes on hover. */
+.local-groupdist-bulkedit .local-groupdist-linkbutton {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--lgd-brand-ink);
+    font-size: 0.875rem;
+    transition: color var(--lgd-motion-fast);
+}
+
+.local-groupdist-bulkedit .local-groupdist-linkbutton:hover {
+    color: var(--lgd-brand-fill);
+}
+
+/* The Filters panel: the facets side by side, two to a row at most. */
+.local-groupdist-bulkedit .local-groupdist-filterpanel {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-md);
+}
+
+.local-groupdist-bulkedit .local-groupdist-filterpanel[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet {
+    flex: 1 1 22%;
+    min-width: 12rem;
+    margin: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet-title {
+    margin-bottom: 0.25rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet-search {
+    margin-bottom: 0.25rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet-options {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet-option[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-facet-count {
+    margin-left: 0.25rem;
+    color: var(--lgd-ink-faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.local-groupdist-bulkedit .local-groupdist-filterpanel-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+/* The status line: unsaved changes, and the two buttons that show them. */
+.local-groupdist-bulkedit .local-groupdist-statusline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Sortable headings: a button in the th, the arrow drawn from aria-sort. */
+.local-groupdist-bulkedit .local-groupdist-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.local-groupdist-bulkedit .local-groupdist-sorticon {
+    min-width: 0.75rem;
+    color: var(--lgd-ink-faint);
+}
+
+.local-groupdist-bulkedit th[aria-sort="ascending"] .local-groupdist-sorticon::after {
+    content: "\2191";
+    color: var(--lgd-brand-ink);
+}
+
+.local-groupdist-bulkedit th[aria-sort="descending"] .local-groupdist-sorticon::after {
+    content: "\2193";
+    color: var(--lgd-brand-ink);
+}
+
+.local-groupdist-bulkedit th:not([aria-sort]) .local-groupdist-sort:hover .local-groupdist-sorticon::after {
+    content: "\2195";
+}
+
+.local-groupdist-bulkedit .local-groupdist-tablenote {
+    margin: 0;
+    padding: 1.5rem 1rem;
+    color: var(--lgd-ink-muted);
+    text-align: center;
+}
+
+.local-groupdist-bulkedit .local-groupdist-tablenote[hidden] {
+    display: none;
+}
+
+/* The pager under the table: page size, range, previous and next. */
+.local-groupdist-bulkedit .local-groupdist-pager {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-pager[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-pagesize {
+    width: auto;
+}
+
+.local-groupdist-bulkedit .local-groupdist-pagerrange {
+    font-variant-numeric: tabular-nums;
+}

@@ -17,6 +17,7 @@
 namespace local_groupdist\output;
 
 use core_group\customfield\group_handler;
+use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\fields;
 
 /**
@@ -73,8 +74,8 @@ class bulkedit_page implements \renderable, \templatable {
     /**
      * Column metadata for every group custom field on the site.
      *
-     * @return array List of column descriptors (key, shortname, label, type
-     *   flags, the number input's hasmin/min/step, select options).
+     * @return array List of column descriptors (key, fieldid, shortname, label,
+     *   type flags, the number input's hasmin/min/step, select options).
      */
     public static function get_field_columns(): array {
         /* Group custom fields are defined site-wide: group_handler's own
@@ -105,7 +106,8 @@ class bulkedit_page implements \renderable, \templatable {
                 $minimum = '0';
             }
             $columns[] = [
-                'key' => 'cf_' . $field->get('shortname'),
+                'key' => bulkedit_columns::field_key((int) $field->get('id')),
+                'fieldid' => (int) $field->get('id'),
                 'shortname' => $field->get('shortname'),
                 'label' => self::plain($field->get('name'), $fieldcontext),
                 'isseats' => $isseats,
@@ -129,23 +131,194 @@ class bulkedit_page implements \renderable, \templatable {
     }
 
     /**
-     * Build one row's template context (also used to refresh a row after the
-     * settings modal saves).
+     * The course groupings each group belongs to, read in one query.
+     *
+     * @param int[] $groupids The group ids.
+     * @param \core\context\course $context The course, to format the names in.
+     * @return array Map groupid => list of plain grouping names, by name.
+     */
+    protected static function read_groupings(array $groupids, \core\context\course $context): array {
+        global $DB;
+        if (!$groupids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
+        $rows = $DB->get_recordset_sql(
+            "SELECT gg.id, gg.groupid, gp.name
+               FROM {groupings_groups} gg
+               JOIN {groupings} gp ON gp.id = gg.groupingid
+              WHERE gg.groupid {$insql}
+           ORDER BY gp.name, gp.id",
+            $params
+        );
+        $names = [];
+        foreach ($rows as $row) {
+            $names[(int) $row->groupid][] = self::plain($row->name, $context);
+        }
+        $rows->close();
+        return $names;
+    }
+
+    /**
+     * Whether each group's conversation is enabled, read in one query.
+     *
+     * Core keeps one conversation per group (component core_group, item type
+     * groups) and switches it on and off with the group's messaging setting, so
+     * its enabled flag is the setting; a group that never had messaging has no
+     * row. One query rather than get_conversation_by_area() per group.
+     *
+     * @param int[] $groupids The group ids.
+     * @param \core\context\course $context The course context the conversations live in.
+     * @return array Map groupid => true for the groups whose messaging is on.
+     */
+    protected static function read_messaging(array $groupids, \core\context\course $context): array {
+        global $DB;
+        if (!$groupids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
+        $params += [
+            'component' => 'core_group',
+            'itemtype' => 'groups',
+            'contextid' => $context->id,
+            'enabled' => 1,
+        ];
+        $on = $DB->get_fieldset_sql(
+            "SELECT itemid
+               FROM {message_conversations}
+              WHERE component = :component AND itemtype = :itemtype AND contextid = :contextid
+                    AND enabled = :enabled AND itemid {$insql}",
+            $params
+        );
+        return array_fill_keys(array_map('intval', $on), true);
+    }
+
+    /**
+     * The template context of one core column's cell.
+     *
+     * Every value is plain text, escaped once by the template's double stash.
+     * The cell carries its own column key, so the client can render it again
+     * through the same partial after the settings modal saves.
+     *
+     * @param string $key The core column key.
+     * @param \stdClass $group The group record.
+     * @param int $members The member count.
+     * @param int|null $seats The seats, or null when not set.
+     * @param array $groupings Plain names of the group's groupings.
+     * @param bool $messaging Whether the group's messaging is on.
+     * @return array The cell context.
+     */
+    protected static function core_cell(
+        string $key,
+        \stdClass $group,
+        int $members,
+        ?int $seats,
+        array $groupings,
+        bool $messaging
+    ): array {
+        $cell = [
+            'key' => $key,
+            'iscore' => true,
+            'label' => get_string('column' . $key, 'local_groupdist'),
+            'istext' => false,
+            'text' => '',
+            'title' => '',
+            'isdanger' => false,
+            'ismuted' => false,
+            'ispicture' => false,
+            'pictureurl' => '',
+            'islabels' => false,
+            'labels' => [],
+        ];
+        switch ($key) {
+            case 'freeseats':
+                $free = $seats === null ? null : $seats - $members;
+                $cell['istext'] = true;
+                $cell['text'] = $free === null ? '' : (string) $free;
+                $cell['isdanger'] = $free !== null && $free < 0;
+                break;
+            case 'description':
+                // Plain text: content_to_text() reads the stored format, and the excerpt keeps one line.
+                $text = trim(content_to_text((string) $group->description, (int) $group->descriptionformat));
+                $text = preg_replace('/\s+/u', ' ', $text) ?? '';
+                $cell['istext'] = true;
+                $cell['text'] = shorten_text($text, 80);
+                // The tooltip is capped too: the title travels once per row, in the page and in the modal's reply.
+                $cell['title'] = shorten_text($text, 500);
+                break;
+            case 'picture':
+                $url = get_group_picture_url($group, $group->courseid, true);
+                if ($url) {
+                    $cell['ispicture'] = true;
+                    $cell['pictureurl'] = $url->out(false);
+                } else {
+                    $cell['istext'] = true;
+                    $cell['ismuted'] = true;
+                    $cell['text'] = get_string('nopicture', 'local_groupdist');
+                }
+                break;
+            case 'visibility':
+                $cell['istext'] = true;
+                $cell['text'] = match ((int) $group->visibility) {
+                    GROUPS_VISIBILITY_ALL => get_string('visibilityall', 'group'),
+                    GROUPS_VISIBILITY_MEMBERS => get_string('visibilitymembers', 'group'),
+                    GROUPS_VISIBILITY_OWN => get_string('visibilityown', 'group'),
+                    default => get_string('visibilitynone', 'group'),
+                };
+                break;
+            case 'participation':
+                $cell['istext'] = true;
+                $cell['text'] = get_string(!empty($group->participation) ? 'yes' : 'no');
+                break;
+            case 'messaging':
+                $cell['istext'] = true;
+                $cell['text'] = get_string($messaging ? 'yes' : 'no');
+                break;
+            case 'groupings':
+                $cell['islabels'] = (bool) $groupings;
+                $cell['labels'] = array_map(fn(string $name): array => ['name' => $name], $groupings);
+                break;
+            case 'created':
+            case 'modified':
+                $time = (int) ($key === 'created' ? $group->timecreated : $group->timemodified);
+                $cell['istext'] = true;
+                $cell['text'] = $time ? userdate($time, get_string('strftimedatetimeshort', 'core_langconfig')) : '';
+                break;
+        }
+        return $cell;
+    }
+
+    /**
+     * Build one row's template context.
      *
      * @param \stdClass $group The group record.
-     * @param array $columns Column descriptors from {@see get_field_columns()}.
+     * @param array $columns Field column descriptors from {@see get_field_columns()}.
      * @param array $fielddata Map fieldid => data controller for this group.
      * @param int $members Current member count.
+     * @param array|null $catalogue Columns from {@see bulkedit_columns::catalogue()};
+     *   null for the custom field cells alone, in the order of $columns.
+     * @param array $groupings Plain names of the group's groupings.
+     * @param bool $messaging Whether the group's messaging is on.
+     * @param string[] $shown Keys of the columns the user shows ([] marks none hidden).
      * @return array The row context.
      */
-    public static function build_row(\stdClass $group, array $columns, array $fielddata, int $members): array {
+    public static function build_row(
+        \stdClass $group,
+        array $columns,
+        array $fielddata,
+        int $members,
+        ?array $catalogue = null,
+        array $groupings = [],
+        bool $messaging = false,
+        array $shown = []
+    ): array {
         $bynames = [];
         foreach ($fielddata as $data) {
             $bynames[$data->get_field()->get('shortname')] = $data;
         }
 
         $seats = null;
-        $cells = [];
+        $fieldcells = [];
         foreach ($columns as $column) {
             $data = $bynames[$column['shortname']] ?? null;
             $rawvalue = '';
@@ -176,13 +349,32 @@ class bulkedit_page implements \renderable, \templatable {
                 $seats = ($rawvalue === '') ? null : (int) $rawvalue;
             }
             // A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
-            $cells[] = array_merge($column, [
+            $fieldcells[$column['key']] = array_merge($column, [
+                'iscore' => false,
                 'value' => $rawvalue,
                 'displayvalue' => $displayvalue,
                 'checked' => $checked,
                 'options' => $options,
                 'empty' => $column['isseats'] && $rawvalue === '',
             ]);
+        }
+
+        // The cells after ID and Members, in the catalogue's order.
+        $cells = [];
+        $catalogue ??= array_map(fn(array $column): array => ['key' => $column['key'], 'core' => false], $columns);
+        foreach ($catalogue as $column) {
+            if (in_array($column['key'], ['group', 'idnumber', 'members'], true)) {
+                continue;
+            }
+            if ($column['core']) {
+                $cell = self::core_cell($column['key'], $group, $members, $seats, $groupings, $messaging);
+            } else if (isset($fieldcells[$column['key']])) {
+                $cell = $fieldcells[$column['key']];
+            } else {
+                continue;
+            }
+            $cell['hidden'] = $shown && !in_array($column['key'], $shown, true);
+            $cells[] = $cell;
         }
 
         $over = ($seats !== null && $members > $seats) ? $members - $seats : 0;
@@ -197,8 +389,48 @@ class bulkedit_page implements \renderable, \templatable {
             'members' => $members,
             'over' => $over,
             'isover' => $over > 0,
+            'idhidden' => $shown && !in_array('idnumber', $shown, true),
+            'membershidden' => $shown && !in_array('members', $shown, true),
             'cells' => $cells,
         ];
+    }
+
+    /**
+     * Build the rows of some groups of one course, reading every table once.
+     *
+     * Also what the settings modal calls for the one row it refreshes, so a
+     * refreshed row carries exactly the cells the page drew.
+     *
+     * @param \core\context\course $context The course.
+     * @param array $groups Group records of that course, in display order.
+     * @param string[] $shown Keys of the columns the user shows ([] marks none hidden).
+     * @return array List of row contexts.
+     */
+    public static function build_rows(\core\context\course $context, array $groups, array $shown = []): array {
+        $groupids = array_map(fn(\stdClass $group): int => (int) $group->id, $groups);
+        $catalogue = bulkedit_columns::catalogue($context);
+        $columns = self::get_field_columns();
+        $alldata = group_handler::create()->get_instances_data($groupids, true);
+        $counts = fields::get_member_counts($groupids);
+        $groupings = self::read_groupings($groupids, $context);
+        $offered = array_column($catalogue, 'key');
+        $messaging = in_array('messaging', $offered, true) ? self::read_messaging($groupids, $context) : [];
+
+        $rows = [];
+        foreach ($groups as $group) {
+            $id = (int) $group->id;
+            $rows[] = self::build_row(
+                $group,
+                $columns,
+                $alldata[$id] ?? [],
+                $counts[$id] ?? 0,
+                $catalogue,
+                $groupings[$id] ?? [],
+                isset($messaging[$id]),
+                $shown
+            );
+        }
+        return $rows;
     }
 
     /**
@@ -208,57 +440,67 @@ class bulkedit_page implements \renderable, \templatable {
      * @return array The template context.
      */
     public function export_for_template(\renderer_base $output): array {
-        $groupids = array_map(function (\stdClass $group): int {
-            return (int) $group->id;
-        }, $this->groups);
+        $context = \core\context\course::instance($this->course->id);
+        $catalogue = bulkedit_columns::catalogue($context);
+        $choice = bulkedit_columns::read($catalogue);
+        $shown = $choice['shown'];
+        $rows = self::build_rows($context, $this->groups, $shown);
 
-        $columns = self::get_field_columns();
-        $alldata = group_handler::create()->get_instances_data($groupids, true);
-        $counts = fields::get_member_counts($groupids);
-
-        $rows = [];
-        foreach ($this->groups as $group) {
-            $rows[] = self::build_row(
-                $group,
-                $columns,
-                $alldata[(int) $group->id] ?? [],
-                $counts[(int) $group->id] ?? 0
-            );
-        }
-
-        $menucolumns = [];
-        $togglable = array_merge(
-            [
-                ['key' => 'id', 'label' => get_string('idnumbercolumn', 'local_groupdist'), 'isseats' => false],
-                ['key' => 'members', 'label' => get_string('memberscolumn', 'local_groupdist'), 'isseats' => false],
-            ],
-            $columns
-        );
-        foreach ($togglable as $column) {
-            if (!empty($column['isseats'])) {
-                // Seats stays visible: it is the capacity field the distribution reads.
-                continue;
+        $default = bulkedit_columns::default_keys($catalogue);
+        $headings = [];
+        $menucore = [];
+        $menufields = [];
+        $knownids = [];
+        foreach ($catalogue as $column) {
+            if (!$column['core']) {
+                $knownids[] = $column['fieldid'];
             }
-            $menucolumns[] = ['key' => $column['key'], 'label' => $column['label']];
+            $item = [
+                'key' => $column['key'],
+                'label' => $column['label'],
+                'checked' => in_array($column['key'], $shown, true),
+                'fixed' => $column['fixed'],
+                // Every core column is read-only in the table for now; the modal edits them.
+                'readonly' => !$column['fixed'] && ($column['core'] || !$column['editable']),
+                'isnew' => in_array($column['key'], $choice['new'], true),
+            ];
+            if ($column['core']) {
+                $menucore[] = $item;
+            } else {
+                $menufields[] = $item;
+            }
+            if (!in_array($column['key'], ['group', 'idnumber', 'members'], true)) {
+                $headings[] = [
+                    'key' => $column['key'],
+                    'label' => $column['label'],
+                    'hidden' => !in_array($column['key'], $shown, true),
+                ];
+            }
         }
-
-        /* Column visibility is a per-user preference (csv of column keys), which
-           the web service stores as the client sends it: only keys of columns
-           the menu offers are kept, so a stale or forged value hides nothing
-           else and never reaches bulkedit.js's selectors. */
-        $stored = explode(',', (string) get_user_preferences('local_groupdist_bulkedit_hiddencols', ''));
-        $hidden = array_values(array_intersect(array_column($menucolumns, 'key'), $stored));
-        foreach ($menucolumns as $index => $column) {
-            $menucolumns[$index]['visible'] = !in_array($column['key'], $hidden, true);
-        }
+        $sets = array_map(fn(array $set): array => [
+            'key' => $set['key'],
+            'label' => $set['label'],
+            'keys' => implode(',', $set['keys']),
+            'checked' => $set['keys'] === $shown,
+        ], bulkedit_columns::sets($catalogue));
 
         return [
             'courseid' => (int) $this->course->id,
             'total' => count($rows),
             'rows' => $rows,
-            'columns' => $columns,
-            'menucolumns' => $menucolumns,
-            'hiddencols' => implode(',', $hidden),
+            'headings' => $headings,
+            'idhidden' => !in_array('idnumber', $shown, true),
+            'membershidden' => !in_array('members', $shown, true),
+            'menugroups' => array_values(array_filter([
+                ['id' => 'core', 'heading' => get_string('columnheadinggroup', 'local_groupdist'), 'items' => $menucore],
+                ['id' => 'fields', 'heading' => get_string('columnheadingfields', 'local_groupdist'), 'items' => $menufields],
+            ], fn(array $group): bool => (bool) $group['items'])),
+            'sets' => $sets,
+            'hassets' => (bool) $sets,
+            'shown' => implode(',', $shown),
+            'defaultkeys' => implode(',', $default),
+            'isdefault' => $choice['isdefault'] || $shown === $default,
+            'knownids' => implode(',', $knownids),
             'seatslabel' => fields::get_seats_label(),
             'seatsshortname' => fields::SHORTNAME_SEATS,
             'sesskey' => sesskey(),

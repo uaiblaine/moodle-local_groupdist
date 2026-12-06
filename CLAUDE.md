@@ -527,6 +527,18 @@ reviews).
   survive, and `--mds-*` is core's namespace. Colours come from theme tokens
   with a fallback chain, never a literal: 5.1 and 5.2 ship dark mode, and a
   hardcoded accent that passes on white can fail on `--bs-body-bg` #1d2125.
+- **The bulk edit columns preference is one grammar, written in two places.**
+  `local_groupdist_bulkedit_columns` holds `<shown>;<known>`: `default` or the
+  shown keys (core keys, custom fields as `cf<id>`, never the shortname, so a
+  value fits 1333 characters and a key is safe in a CSS selector), then the ids
+  of the custom fields the user has seen, or `*` when that list would not fit.
+  `bulkedit_columns::encode()` and `encodeChoice()` in `bulkedit.js` must agree,
+  and `clean_preference()` is the identity on both: core's REST route refuses
+  (HTTP 400) any write whose cleaned value differs. Keys are matched against the
+  live catalogue on every read, so a forged or stale key shows nothing; a field
+  absent from `known` is "new" and shown. Core cells are re-rendered after the
+  settings modal through the `bulkedit_corecell` partial, the same one the page
+  draws, so a cell looks the same either way.
 - **Bulk edit saves are payload-bounded by design**: only dirty cells travel,
   the client slices sequential chunks of 100 and `save_group_fields` rejects
   calls above `MAX_CHANGES` (200). Partial cell saves are safe because
@@ -683,8 +695,8 @@ reviews).
   "A &amp; B" are the same bytes). `applier::apply()` requires the runid — the
   `distribution_applied` event carries it as objectid.
 - **The privacy provider is a full provider**: the audit tables (metadata +
-  export + pseudonymising deletes + userlist), the collapsible-columns
-  preference `local_groupdist_bulkedit_hiddencols` (declared in
+  export + pseudonymising deletes + userlist), the bulk edit columns
+  preference `local_groupdist_bulkedit_columns` (declared in
   `lib.php:local_groupdist_user_preferences()` so the WS may set it), and the
   memberships the applier writes. Those are core rows stamped
   `component='local_groupdist'`, which core_group's provider skips (it handles

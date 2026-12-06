@@ -1040,7 +1040,7 @@ class get_preview extends external_api {
                     break;
                 case allocator::WARNING_APART:
                     $rawvalue = (string) $warning['value'];
-                    $message = get_string('warningapart', 'local_groupdist', (object) [
+                    $message = get_string($count === 1 ? 'warningapartone' : 'warningapart', 'local_groupdist', (object) [
                         'value' => self::display_value($valuemaps, (int) $warning['rule'], $rawvalue, $context),
                         'field' => $rulelabel($warning),
                         'count' => $count,

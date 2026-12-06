@@ -1239,6 +1239,47 @@ final class auditreader_test extends \advanced_testcase {
     }
 
     /**
+     * A keep-apart warning counts one placement in the singular, and a value
+     * erased with its last holder gets a sentence of its own: the word for the
+     * removal never stands in the quotes where a value is read.
+     *
+     * Control: the same warnings with a value and a count of two read the
+     * plural sentence quoting the value.
+     *
+     * @return void
+     */
+    public function test_apart_and_split_warnings_read_their_count_and_erasure(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A'],
+            $this->users(2),
+            [['source' => 'city', 'mode' => options::AFFINITY_APART]]
+        );
+        $DB->set_field('local_groupdist_run', 'warningsjson', json_encode([
+            ['type' => 'apartinfeasible', 'rule' => 0, 'value' => 'Recife', 'count' => 2],
+            ['type' => 'apartinfeasible', 'rule' => 0, 'value' => 'Recife', 'count' => 1],
+            ['type' => 'apartinfeasible', 'rule' => 0, 'value' => '', 'erased' => true, 'count' => 2],
+            ['type' => 'apartinfeasible', 'rule' => 0, 'value' => '', 'erased' => true, 'count' => 1],
+            ['type' => 'affinitysplit', 'value' => '', 'erased' => true, 'count' => 3],
+        ]), ['id' => $run->id]);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+        $reader = new auditreader($run, $context);
+        $field = $reader->get_rule_info()[0]['label'];
+
+        $this->assertSame([
+            get_string('warningapart', 'local_groupdist', (object) ['value' => 'Recife', 'field' => $field, 'count' => 2]),
+            get_string('warningapartone', 'local_groupdist', (object) ['value' => 'Recife', 'field' => $field, 'count' => 1]),
+            get_string('warningaparterased', 'local_groupdist', (object) ['field' => $field, 'count' => 2]),
+            get_string('warningaparterasedone', 'local_groupdist', (object) ['field' => $field, 'count' => 1]),
+            get_string('warningspliterased', 'local_groupdist', 3),
+        ], array_column($reader->get_warnings(), 'message'));
+        $this->assertStringContainsString('1 placement repeats', get_string('warningapartone', 'local_groupdist', (object) [
+            'value' => 'Recife', 'field' => $field, 'count' => 1,
+        ]));
+    }
+
+    /**
      * A deleted account keeps its {user} row and names, so the reader treats
      * deleted = 1 as removed: no name, no profile link, no search hit and no
      * peer line naming it, even before the observer pseudonymises the rows.
@@ -1344,6 +1385,35 @@ final class auditreader_test extends \advanced_testcase {
             $this->assertSame([], $read($unknown), json_encode($unknown));
         }
         $this->assertSame([$groups['all']], $read(GROUPS_VISIBILITY_ALL));
+    }
+
+    /**
+     * A snapshot naming one group twice (an edited backup) keeps the more
+     * restrictive of its entries, whichever comes last.
+     *
+     * Control: both entries ALL, the group shows.
+     *
+     * @return void
+     */
+    public function test_a_duplicated_snapshot_entry_keeps_the_more_restrictive_visibility(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run, $teacher, $groups] = $this->seed_visibility();
+        $this->setUser($teacher);
+        $read = function (int $first) use ($DB, $run, $context, $groups): array {
+            $snapshot = json_decode($run->groupsjson, true);
+            foreach ($snapshot as $i => $group) {
+                if ((int) $group['id'] === $groups['all']) {
+                    $snapshot[$i]['visibility'] = $first;
+                    $snapshot[] = ['visibility' => GROUPS_VISIBILITY_ALL] + $group;
+                }
+            }
+            $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+            $fresh = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+            return array_column((new auditreader($fresh, $context))->get_sections('', '', 0, 8)['sections'], 'id');
+        };
+        $this->assertNotContains($groups['all'], $read(GROUPS_VISIBILITY_NONE));
+        $this->assertContains($groups['all'], $read(GROUPS_VISIBILITY_ALL));
     }
 
     /**

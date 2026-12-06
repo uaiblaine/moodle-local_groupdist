@@ -193,6 +193,7 @@ class get_bulkedit_rows extends external_api {
                 'seats' => new external_value(PARAM_RAW, 'Saved seats, empty when not set'),
                 'groupingids' => new external_multiple_structure(new external_value(PARAM_INT, 'Grouping id'), 'Groupings'),
                 'wasname' => new external_value(PARAM_RAW, 'Plain line under a changed name'),
+                'selectlabel' => new external_value(PARAM_RAW, 'Plain label of the row box'),
                 'idhidden' => new external_value(PARAM_BOOL, 'Whether ID number is hidden'),
                 'membershidden' => new external_value(PARAM_BOOL, 'Whether Members is hidden'),
                 'cells' => new external_multiple_structure(self::cell_structure(), 'Cells after Members'),

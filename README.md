@@ -118,16 +118,21 @@ Usage
 
 Select groups under *Participants → Groups* and press **Bulk edit groups**:
 a table of the selected groups (picture, name, ids, member count and every
-group custom field) with inline editing, a mass-apply control for the seats
-field and a dynamic red indicator when a group's member count exceeds its
-seats. The bar above the table switches between the selected groups and all
+group custom field) with inline editing and a dynamic red indicator when a
+group's member count exceeds its seats. The bar above the table switches between the selected groups and all
 groups of the course, searches them by name, and opens a *Filters* panel
 (seats, capacity, members, visibility, grouping, picture, unsaved changes and
 each custom select or check box field); the headings sort the table, which is
 paged 30, 50 or 100 groups at a time, and unsaved edits survive all of it. The
 rows come from the `local_groupdist_get_bulkedit_rows` web service, which
-reads only. *Apply to all* fills the seats of the groups the filters and the
-search keep. A **Columns** menu adds the other group fields as
+reads only. A check box on each row selects it, and the first heading's box
+selects the whole page; the selection belongs to the page on screen and is
+emptied when the page, sort, filters, search or scope change. While rows are
+selected, a dock under the table offers **Set a value…**: choose any field the
+table edits in place and a value, and it is put on every selected group whose
+cell is editable, as unsaved changes that **Save changes** writes like any
+other edit (the dialog says which groups it skips and why, and asks first
+before turning group messaging on for more than ten groups). A **Columns** menu adds the other group fields as
 columns (group name, enrolment key, free seats, description, picture,
 visibility, participation, group messaging, groupings, created and modified),
 offers three sets (*Distribution*, *Access*, *Identity*) and *Default columns*,

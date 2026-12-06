@@ -34,24 +34,103 @@ class bulkedit_page implements \renderable, \templatable {
     /** @var string[] Field types editable inline; everything else edits via the modal. */
     public const INLINE_TYPES = ['number', 'text', 'select', 'checkbox'];
 
+    /** @var string[] The two sets of groups the page lists: the ones selected on group/index.php, or every one. */
+    public const SCOPES = ['selected', 'all'];
+
+    /** @var int The most group ids one request may name ({@see \local_groupdist\external\get_bulkedit_rows}). */
+    public const MAX_GROUPIDS = 5000;
+
+    /** @var int[] The page sizes the pager offers; the first default is DEFAULT_PAGE_SIZE. */
+    public const PAGE_SIZES = [30, 50, 100];
+
+    /** @var int The page size the table opens with. */
+    public const DEFAULT_PAGE_SIZE = 50;
+
+    /**
+     * @var array How each column after Members sorts: 'number', 'text', or '' for a
+     *   column that does not sort (its value is long, an image or a secret).
+     */
+    protected const CORE_SORT = [
+        'freeseats' => 'number',
+        'description' => '',
+        'picture' => '',
+        'enrolmentkey' => '',
+        'visibility' => 'number',
+        'participation' => 'number',
+        'messaging' => 'number',
+        'groupings' => 'text',
+        'created' => 'number',
+        'modified' => 'number',
+    ];
+
     /** @var \stdClass The course. */
     protected \stdClass $course;
 
-    /** @var array Selected group records, ordered by name. */
+    /** @var array Selected group records, in natural name order. */
     protected array $groups;
+
+    /** @var string The scope the page opens with, one of {@see SCOPES}. */
+    protected string $scope;
+
+    /** @var int How many groups "All groups" lists. */
+    protected int $allcount;
 
     /**
      * Constructor.
      *
      * @param \stdClass $course The course record.
-     * @param array $groups Selected group records (any order; sorted here).
+     * @param array $groups Selected group records, already destination groups (any order; sorted here).
+     * @param string $scope The scope the page opens with, one of {@see SCOPES}.
+     * @param int|null $allcount How many groups "All groups" lists; null counts the destination groups.
      */
-    public function __construct(\stdClass $course, array $groups) {
+    public function __construct(\stdClass $course, array $groups, string $scope = 'selected', ?int $allcount = null) {
         $this->course = $course;
-        usort($groups, function (\stdClass $a, \stdClass $b): int {
-            return strcmp($a->name, $b->name) ?: ($a->id <=> $b->id);
-        });
-        $this->groups = $groups;
+        $context = \core\context\course::instance($course->id);
+        $this->groups = self::sort_groups($groups, $context);
+        $this->scope = in_array($scope, self::SCOPES, true) ? $scope : 'selected';
+        $this->allcount = $allcount ?? count(\local_groupdist\local\distribution::get_destination_groups($context));
+    }
+
+    /**
+     * Sort groups by their plain name in natural order ("Group 2" before
+     * "Group 10"), ties by id, as the client's collator sorts the table.
+     *
+     * @param array $groups Group records.
+     * @param \core\context\course $context The course, to format the names in.
+     * @return array The records as a list, sorted.
+     */
+    public static function sort_groups(array $groups, \core\context\course $context): array {
+        $byid = [];
+        foreach ($groups as $group) {
+            $byid[(int) $group->id] = $group;
+        }
+        ksort($byid);
+        $names = array_map(fn(\stdClass $group): string => self::plain($group->name, $context), $byid);
+        // PHP's sort is stable, so groups of the same name keep the id order above.
+        \core_collator::asort($names, \core_collator::SORT_NATURAL);
+        return array_values(array_map(fn(int $id): \stdClass => $byid[$id], array_keys($names)));
+    }
+
+    /**
+     * The groups one scope lists, in natural name order.
+     *
+     * Every group comes from {@see \local_groupdist\local\distribution::get_destination_groups()},
+     * the one listing rule of this plugin: for "selected", the posted ids are
+     * intersected with it, so a foreign, hidden or missing id is dropped and
+     * reads like a missing one; for "all", the whole set.
+     *
+     * @param \core\context\course $context The course.
+     * @param string $scope One of {@see SCOPES}.
+     * @param int[] $groupids The selected ids (read for "selected" only).
+     * @return array Group records, sorted.
+     */
+    public static function scope_groups(\core\context\course $context, string $scope, array $groupids): array {
+        $destinations = \local_groupdist\local\distribution::get_destination_groups($context);
+        if ($scope !== 'all') {
+            $wanted = array_flip(array_map('intval', $groupids));
+            $destinations = array_intersect_key($destinations, $wanted);
+        }
+        return self::sort_groups($destinations, $context);
     }
 
     /**
@@ -138,7 +217,7 @@ class bulkedit_page implements \renderable, \templatable {
      *
      * @param int[] $groupids The group ids.
      * @param \core\context\course $context The course, to format the names in.
-     * @return array Map groupid => list of plain grouping names, by name.
+     * @return array Map groupid => (groupingid => plain grouping name), by name.
      */
     protected static function read_groupings(array $groupids, \core\context\course $context): array {
         global $DB;
@@ -147,7 +226,7 @@ class bulkedit_page implements \renderable, \templatable {
         }
         [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED);
         $rows = $DB->get_recordset_sql(
-            "SELECT gg.id, gg.groupid, gp.name
+            "SELECT gg.id, gg.groupid, gg.groupingid, gp.name
                FROM {groupings_groups} gg
                JOIN {groupings} gp ON gp.id = gg.groupingid
               WHERE gg.groupid {$insql}
@@ -156,7 +235,7 @@ class bulkedit_page implements \renderable, \templatable {
         );
         $names = [];
         foreach ($rows as $row) {
-            $names[(int) $row->groupid][] = self::plain($row->name, $context);
+            $names[(int) $row->groupid][(int) $row->groupingid] = self::plain($row->name, $context);
         }
         $rows->close();
         return $names;
@@ -208,7 +287,7 @@ class bulkedit_page implements \renderable, \templatable {
      * @param \stdClass $group The group record.
      * @param int $members The member count.
      * @param int|null $seats The seats, or null when not set.
-     * @param array $groupings Plain names of the group's groupings.
+     * @param array $groupings The group's groupings, groupingid => plain name.
      * @param bool $messaging Whether the group's messaging is on.
      * @param array $editing What this user edits: 'fields' (from {@see group_rules::editable_fields()}),
      *   'keysloaded' (whether enrolment keys are in the page) and 'groupname' (the plain name, for the
@@ -256,6 +335,8 @@ class bulkedit_page implements \renderable, \templatable {
             'lockkind' => '',
             'locklabel' => '',
             'isunavailable' => false,
+            // The saved value the client's sort compares, '' where the column does not sort ({@see CORE_SORT}).
+            'sortvalue' => '',
         ];
         switch ($key) {
             case 'freeseats':
@@ -263,6 +344,7 @@ class bulkedit_page implements \renderable, \templatable {
                 $cell['istext'] = true;
                 $cell['text'] = $free === null ? '' : (string) $free;
                 $cell['isdanger'] = $free !== null && $free < 0;
+                $cell['sortvalue'] = $cell['text'];
                 break;
             case 'description':
                 // Plain text: content_to_text() reads the stored format, and the excerpt keeps one line.
@@ -288,6 +370,7 @@ class bulkedit_page implements \renderable, \templatable {
                 $cell['istext'] = true;
                 $cell['text'] = (string) $group->idnumber;
                 $cell['title'] = (string) $group->idnumber;
+                $cell['sortvalue'] = (string) $group->idnumber;
                 break;
             case 'enrolmentkey':
                 // Never drawn as text: the key is in the page only as its editor, and only while its column is shown.
@@ -298,24 +381,29 @@ class bulkedit_page implements \renderable, \templatable {
             case 'visibility':
                 $cell['istext'] = true;
                 $cell['text'] = self::visibility_label((int) $group->visibility);
+                $cell['sortvalue'] = (string) (int) $group->visibility;
                 break;
             case 'participation':
                 $cell['istext'] = true;
                 $cell['text'] = get_string(!empty($group->participation) ? 'yes' : 'no');
+                $cell['sortvalue'] = !empty($group->participation) ? '1' : '0';
                 break;
             case 'messaging':
                 $cell['istext'] = true;
                 $cell['text'] = get_string($messaging ? 'yes' : 'no');
+                $cell['sortvalue'] = $messaging ? '1' : '0';
                 break;
             case 'groupings':
                 $cell['islabels'] = (bool) $groupings;
-                $cell['labels'] = array_map(fn(string $name): array => ['name' => $name], $groupings);
+                $cell['labels'] = array_map(fn(string $name): array => ['name' => $name], array_values($groupings));
+                $cell['sortvalue'] = implode(', ', $groupings);
                 break;
             case 'created':
             case 'modified':
                 $time = (int) ($key === 'created' ? $group->timecreated : $group->timemodified);
                 $cell['istext'] = true;
                 $cell['text'] = $time ? userdate($time, get_string('strftimedatetimeshort', 'core_langconfig')) : '';
+                $cell['sortvalue'] = $time ? (string) $time : '';
                 break;
         }
         if (in_array($key, $editing['fields'] ?? [], true)) {
@@ -417,6 +505,22 @@ class bulkedit_page implements \renderable, \templatable {
     }
 
     /**
+     * How a custom field column sorts.
+     *
+     * @param array $column A column descriptor from {@see get_field_columns()}.
+     * @return string 'number', 'text', or '' when it does not sort.
+     */
+    protected static function field_sort_type(array $column): string {
+        if ($column['isreadonly'] || $column['ispassword']) {
+            return '';
+        }
+        if ($column['isnumber'] || $column['ischeckbox']) {
+            return 'number';
+        }
+        return 'text';
+    }
+
+    /**
      * Build one row's template context.
      *
      * @param \stdClass $group The group record.
@@ -425,7 +529,7 @@ class bulkedit_page implements \renderable, \templatable {
      * @param int $members Current member count.
      * @param array|null $catalogue Columns from {@see bulkedit_columns::catalogue()};
      *   null for the custom field cells alone, in the order of $columns.
-     * @param array $groupings Plain names of the group's groupings.
+     * @param array $groupings The group's groupings, groupingid => plain name.
      * @param bool $messaging Whether the group's messaging is on.
      * @param string[] $shown Keys of the columns the user shows ([] marks none hidden).
      * @param string[] $editable The group's own fields this user edits in place
@@ -463,7 +567,8 @@ class bulkedit_page implements \renderable, \templatable {
             $rawvalue = '';
             $displayvalue = '';
             $checked = false;
-            $options = $column['options'];
+            $sortvalue = '';
+            $options = array_map(fn(array $option): array => $option + ['selected' => false], $column['options']);
             if ($data) {
                 $value = $data->get_value();
                 if ($column['isnumber']) {
@@ -476,7 +581,7 @@ class bulkedit_page implements \renderable, \templatable {
                     // The option index the select starts from, which the client compares edits with.
                     $rawvalue = (string) $selected;
                     $options = array_map(function (array $option) use ($selected): array {
-                        return $option + ['selected' => $option['value'] === $selected];
+                        return ['selected' => $option['value'] === $selected] + $option;
                     }, $options);
                 } else if ($column['ischeckbox']) {
                     $checked = !empty($value);
@@ -488,6 +593,16 @@ class bulkedit_page implements \renderable, \templatable {
             }
             if ($column['isseats']) {
                 $seats = ($rawvalue === '') ? null : (int) $rawvalue;
+            }
+            /* What the client sorts by: the saved value, the option's label for a
+               select, nothing for a secret or a read-only (formatted) value. */
+            if ($column['isselect']) {
+                $chosen = array_filter($options, fn(array $option): bool => $option['selected']);
+                $sortvalue = $chosen ? (string) reset($chosen)['label'] : '';
+            } else if ($column['ischeckbox']) {
+                $sortvalue = $checked ? '1' : '0';
+            } else if (!$column['isreadonly'] && !$column['ispassword']) {
+                $sortvalue = $rawvalue;
             }
             // A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
             $fieldcells[$column['key']] = array_merge($column, [
@@ -502,6 +617,8 @@ class bulkedit_page implements \renderable, \templatable {
                 'checked' => $checked,
                 'options' => $options,
                 'empty' => $column['isseats'] && $rawvalue === '',
+                'sortvalue' => $sortvalue,
+                'sorttype' => self::field_sort_type($column),
             ]);
         }
 
@@ -547,6 +664,11 @@ class bulkedit_page implements \renderable, \templatable {
             'members' => $members,
             'over' => $over,
             'isover' => $over > 0,
+            // The saved seats ('' when not set) and groupings the client's filters read.
+            'seats' => $seats === null ? '' : (string) $seats,
+            'groupingids' => array_keys($groupings),
+            // The line under a changed name, built here: a name in a {{#str}} parameter could be read as JSON.
+            'wasname' => get_string('wasname', 'local_groupdist', $name),
             'idhidden' => $shown && !in_array('idnumber', $shown, true),
             'membershidden' => $shown && !in_array('members', $shown, true),
             'cells' => $cells,
@@ -618,7 +740,76 @@ class bulkedit_page implements \renderable, \templatable {
     }
 
     /**
-     * Export the template context.
+     * The Filters panel's facets: each with its options, counted by the client
+     * over the rows it loaded. A facet whose options are many is searched.
+     *
+     * @param \core\context\course $context The course.
+     * @param array $columns Field column descriptors from {@see get_field_columns()}.
+     * @return array List of facets: key, label, multi, searchable, options (value, label).
+     */
+    protected function facets(\core\context\course $context, array $columns): array {
+        $str = fn(string $id, $a = null): string => get_string($id, 'local_groupdist', $a);
+        $choices = fn(array $map): array => array_map(
+            fn($value, $label): array => ['value' => (string) $value, 'label' => $label],
+            array_keys($map),
+            $map
+        );
+        $any = ['' => $str('facetany')];
+        $facets = [
+            ['key' => 'seats', 'label' => fields::get_seats_label(), 'multi' => false,
+                'options' => $choices($any + ['notset' => $str('facetnotset'), 'set' => $str('facetset')])],
+            ['key' => 'capacity', 'label' => $str('facetcapacity'), 'multi' => false,
+                'options' => $choices($any + ['over' => $str('facetover'), 'full' => $str('facetfull'),
+                    'free' => $str('facetfree')])],
+            ['key' => 'members', 'label' => $str('memberscolumn'), 'multi' => false,
+                'options' => $choices($any + ['empty' => $str('facetempty'), 'with' => $str('facetwithmembers')])],
+            ['key' => 'visibility', 'label' => $str('columnvisibility'), 'multi' => true,
+                'options' => $choices(array_combine(
+                    group_rules::VISIBILITIES,
+                    array_map(fn(int $value): string => self::visibility_label($value), group_rules::VISIBILITIES)
+                ))],
+        ];
+        $groupings = [];
+        foreach (groups_get_all_groupings($this->course->id) as $grouping) {
+            $groupings[(int) $grouping->id] = self::plain($grouping->name, $context);
+        }
+        \core_collator::asort($groupings, \core_collator::SORT_NATURAL);
+        $facets[] = ['key' => 'grouping', 'label' => $str('columngroupings'), 'multi' => false,
+            'options' => $choices($any + ['none' => $str('facetnogrouping')] + $groupings)];
+        $facets[] = ['key' => 'picture', 'label' => $str('columnpicture'), 'multi' => false,
+            'options' => $choices($any + ['with' => $str('facetwithpicture'), 'without' => $str('facetwithoutpicture')])];
+        $facets[] = ['key' => 'changes', 'label' => $str('facetchanges'), 'multi' => false,
+            'options' => $choices($any + ['unsaved' => $str('facetunsaved'), 'refused' => $str('facetrefused')])];
+        foreach ($columns as $column) {
+            if ($column['isselect']) {
+                $options = ['0' => $str('facetnotset')];
+                foreach ($column['options'] as $option) {
+                    $options[(string) $option['value']] = $option['label'];
+                }
+            } else if ($column['ischeckbox']) {
+                $options = ['1' => get_string('yes'), '0' => get_string('no')];
+            } else {
+                continue;
+            }
+            $facets[] = ['key' => $column['key'], 'label' => $column['label'], 'multi' => false,
+                'options' => array_merge($choices($any), $choices($options))];
+        }
+        foreach ($facets as &$facet) {
+            // The Design System's filter panel searches a list longer than eight choices.
+            $facet['searchable'] = count($facet['options']) > 9;
+            $facet['options'] = array_map(fn(array $option): array => $option + [
+                'isany' => $option['value'] === '',
+                'id' => 'local-groupdist-facet-' . $facet['key'] . '-' . ($option['value'] === '' ? 'any' : $option['value']),
+            ], $facet['options']);
+        }
+        return $facets;
+    }
+
+    /**
+     * Export the page shell's context: the bar, the Filters panel, the
+     * heading row, the pager and the selection the client loads the rows of.
+     * The rows themselves come from {@see \local_groupdist\external\get_bulkedit_rows},
+     * drawn a page at a time through the local_groupdist/bulkedit_row partial.
      *
      * @param \renderer_base $output The renderer.
      * @return array The template context.
@@ -628,7 +819,8 @@ class bulkedit_page implements \renderable, \templatable {
         $catalogue = bulkedit_columns::catalogue($context);
         $choice = bulkedit_columns::read($catalogue);
         $shown = $choice['shown'];
-        $rows = self::build_rows($context, $this->groups, $shown);
+        $columns = self::get_field_columns();
+        $byfield = array_column($columns, null, 'key');
 
         $default = bulkedit_columns::default_keys($catalogue);
         $headings = [];
@@ -655,10 +847,16 @@ class bulkedit_page implements \renderable, \templatable {
                 $menufields[] = $item;
             }
             if (!in_array($column['key'], ['group', 'name', 'idnumber', 'members'], true)) {
+                $field = $byfield[$column['key']] ?? null;
+                $sorttype = $field ? self::field_sort_type($field) : (self::CORE_SORT[$column['key']] ?? '');
                 $headings[] = [
                     'key' => $column['key'],
                     'label' => $column['label'],
+                    // The save's name for the column's cells, which the status line maps edits back with.
+                    'field' => $field ? $field['field'] : 'core_' . $column['key'],
                     'hidden' => !in_array($column['key'], $shown, true),
+                    'sortable' => $sorttype !== '',
+                    'sorttype' => $sorttype,
                 ];
             }
         }
@@ -668,14 +866,25 @@ class bulkedit_page implements \renderable, \templatable {
             'keys' => implode(',', $set['keys']),
             'checked' => $set['keys'] === $shown,
         ], bulkedit_columns::sets($catalogue));
+        $selectedids = array_map(fn(\stdClass $group): int => (int) $group->id, $this->groups);
 
         return [
             'courseid' => (int) $this->course->id,
-            'total' => count($rows),
-            'rows' => $rows,
+            'scope' => $this->scope,
+            'isall' => $this->scope === 'all',
+            'selectedids' => implode(',', $selectedids),
+            'selectedcount' => count($selectedids),
+            'hasselected' => (bool) $selectedids,
+            'allcount' => $this->allcount,
             'headings' => $headings,
             'idhidden' => !in_array('idnumber', $shown, true),
             'membershidden' => !in_array('members', $shown, true),
+            'facets' => $this->facets($context, $columns),
+            'pagesizes' => array_map(fn(int $size): array => [
+                'size' => $size,
+                'selected' => $size === self::DEFAULT_PAGE_SIZE,
+            ], self::PAGE_SIZES),
+            'pagesize' => self::DEFAULT_PAGE_SIZE,
             'menugroups' => array_values(array_filter([
                 ['id' => 'core', 'heading' => get_string('columnheadinggroup', 'local_groupdist'), 'items' => $menucore],
                 ['id' => 'fields', 'heading' => get_string('columnheadingfields', 'local_groupdist'), 'items' => $menufields],

@@ -65,6 +65,7 @@ final class every_door_test extends \basic_testcase {
         'classes/external/get_audit_members.php' => '/audit_ws::resolve_run\(/',
         'classes/external/get_audit_sections.php' => '/audit_ws::resolve_run\(/',
         'classes/external/get_preview.php' => '/access::require_distribute\(/',
+        'classes/external/get_bulkedit_rows.php' => '/access::require_manage_groups\(/',
         'classes/external/save_group_fields.php' => '/access::require_manage_groups\(/',
         'classes/external/search_cohorts.php' => '/access::require_distribute\(/',
         'classes/external/search_groups.php' => '/access::require_distribute\(/',

@@ -85,7 +85,7 @@ class provider implements
         ], 'privacy:metadata:local_groupdist_run_user');
 
         $collection->add_user_preference(
-            'local_groupdist_bulkedit_hiddencols',
+            \local_groupdist\local\bulkedit_columns::PREFERENCE,
             'privacy:metadata:preference:bulkeditcols'
         );
 
@@ -296,11 +296,11 @@ class provider implements
      * @return void
      */
     public static function export_user_preferences(int $userid): void {
-        $value = get_user_preferences('local_groupdist_bulkedit_hiddencols', null, $userid);
+        $value = get_user_preferences(\local_groupdist\local\bulkedit_columns::PREFERENCE, null, $userid);
         if ($value !== null) {
             writer::export_user_preference(
                 'local_groupdist',
-                'local_groupdist_bulkedit_hiddencols',
+                \local_groupdist\local\bulkedit_columns::PREFERENCE,
                 $value,
                 get_string('privacy:metadata:preference:bulkeditcols', 'local_groupdist')
             );

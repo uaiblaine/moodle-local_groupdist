@@ -1,6 +1,9 @@
 # Bulk edit groups at scale: every group field, filters and sort
 
-Status: **proposal; the owner decided the open questions on 2026-12-06 (section 6), not implemented**. Mockup:
+Status: **the owner decided the open questions on 2026-12-06 (section 6); stage 1 (the catalogue, the
+Columns menu with sets, the preference with its migration and privacy, the read-only core columns) is
+implemented (2026100516), stages 2-4 are not**. A custom field's column key is `cf<id>`, so the stored
+preference stays within its 1333 characters; the save's `field` names of section 5 are a separate vocabulary. Mockup:
 [`mockups/bulk-edit-columns.html`](mockups/bulk-edit-columns.html). It is live: the filter bar, the Filters
 panel, the Columns menu, sorting, the pager, inline editing, selection with the dock and a simulated save all
 work on 312 generated groups. The "Scenarios" switches put the page into each state discussed below, and one

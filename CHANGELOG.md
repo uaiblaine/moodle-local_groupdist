@@ -72,6 +72,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   warning and rules report and in the distribution log, instead of "1 participants" (2025100608).
   The keep-apart warning does the same for one placement, "1 placement repeats the value inside a
   group" (2025100611).
+- A group named twice in a run's snapshot (an edited backup) is one section of the distribution
+  log, with its participants counted once, for a reader who sees every group (2025100612).
 - A distribution over a course with tens of thousands of candidates no longer fails on
   PostgreSQL's limit of 65535 placeholders: the per-participant lookups behind profile field,
   cohort, group and grade rules and the future-enrolment marker run in chunks of 1000 ids, with

@@ -49,7 +49,7 @@ final class door_rules_test extends \advanced_testcase {
     private const DISTRIBUTE_DOORS = ['distribute', 'status', 'apply', 'get_preview', 'search_groups', 'search_cohorts'];
 
     /** @var string[] The doors that edit groups. */
-    private const GROUP_DOORS = ['bulkedit', 'save_group_fields', 'settings_modal'];
+    private const GROUP_DOORS = ['bulkedit', 'get_bulkedit_rows', 'save_group_fields', 'settings_modal'];
 
     /**
      * Every door, by name.
@@ -232,6 +232,11 @@ final class door_rules_test extends \advanced_testcase {
             ]),
             'search_groups' => $this->call_ws('local_groupdist_search_groups', ['courseid' => $courseid]),
             'search_cohorts' => $this->call_ws('local_groupdist_search_cohorts', ['courseid' => $courseid]),
+            'get_bulkedit_rows' => $this->call_ws('local_groupdist_get_bulkedit_rows', [
+                'courseid' => $courseid,
+                'scope' => 'all',
+                'groupids' => [],
+            ]),
             'save_group_fields' => $this->call_ws('local_groupdist_save_group_fields', [
                 'courseid' => $courseid,
                 'changes' => [],

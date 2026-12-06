@@ -18,7 +18,9 @@
  * Bulk edit of group custom fields for the selected groups.
  *
  * Reached by POST from the injected button on group/index.php (groups[], id,
- * sesskey). Apart from provisioning the plugin's group custom fields when
+ * sesskey), or with scope=all to list every group of the course. The page is a
+ * shell: bulkedit.js loads the rows of each scope through the
+ * local_groupdist_get_bulkedit_rows web service. Apart from provisioning the plugin's group custom fields when
  * they are missing, rendering writes nothing: saves go through the chunked
  * local_groupdist_save_group_fields web service and the settings modal.
  *
@@ -40,6 +42,10 @@ $context = \core\context\course::instance($course->id);
 
 \local_groupdist\local\fields::ensure_fields_exist();
 
+$scope = optional_param('scope', 'selected', PARAM_ALPHA);
+if (!in_array($scope, \local_groupdist\output\bulkedit_page::SCOPES, true)) {
+    $scope = 'selected';
+}
 $groupids = optional_param_array('groups', [], PARAM_INT);
 if (!$groupids) {
     $csv = optional_param('groupids', '', PARAM_SEQUENCE);
@@ -49,22 +55,19 @@ if (!$groupids) {
    groups_get_all_groups(), which returns hidden groups on a cold cache
    ({@see \local_groupdist\local\distribution::get_destination_groups()}). */
 $coursegroups = \local_groupdist\local\distribution::get_destination_groups($context);
-$selected = [];
-foreach (array_unique(array_map('intval', $groupids)) as $groupid) {
-    if (isset($coursegroups[$groupid])) {
-        $selected[] = $coursegroups[$groupid];
-    }
-}
+$selected = array_values(array_intersect_key($coursegroups, array_flip(array_map('intval', $groupids))));
 
 $returnurl = new moodle_url('/group/index.php', ['id' => $course->id]);
-if (!$selected) {
+// The scope "all" needs no selection; "selected" without one has nothing to list.
+if (!$selected && $scope !== 'all') {
     if (data_submitted()) {
         redirect($returnurl, get_string('errornogroupsedit', 'local_groupdist'), null, \core\output\notification::NOTIFY_ERROR);
     }
     redirect($returnurl);
 }
 
-$PAGE->set_url(new moodle_url('/local/groupdist/bulkedit.php', ['id' => $course->id]));
+$urlparams = ['id' => $course->id] + ($scope === 'all' ? ['scope' => 'all'] : []);
+$PAGE->set_url(new moodle_url('/local/groupdist/bulkedit.php', $urlparams));
 $PAGE->set_pagelayout('standard');
 \local_groupdist\local\bootstrap::mark_page();
 $PAGE->set_title(get_string('bulkeditgroups', 'local_groupdist'));
@@ -78,7 +81,7 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('bulkeditgroups', 'local_groupdist'));
 echo $OUTPUT->render_from_template(
     'local_groupdist/bulkedit',
-    (new \local_groupdist\output\bulkedit_page($course, $selected))->export_for_template($OUTPUT)
+    (new \local_groupdist\output\bulkedit_page($course, $selected, $scope, count($coursegroups)))->export_for_template($OUTPUT)
 );
 
 $stickycontent = $OUTPUT->render_from_template('local_groupdist/bulkedit_footer', [

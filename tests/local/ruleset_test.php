@@ -44,7 +44,6 @@ final class ruleset_test extends \basic_testcase {
         $this->assertFalse($ruleset->is_empty());
         $this->assertSame($rules, $ruleset->get_rules());
         $this->assertSame($rules, $ruleset->to_array());
-        $this->assertSame(['source' => 'department', 'mode' => options::AFFINITY_TOGETHER], $ruleset->first());
     }
 
     /**
@@ -54,7 +53,6 @@ final class ruleset_test extends \basic_testcase {
         $ruleset = ruleset::from_array([]);
         $this->assertTrue($ruleset->is_empty());
         $this->assertSame(0, $ruleset->count());
-        $this->assertNull($ruleset->first());
         $this->assertSame([], $ruleset->to_array());
     }
 

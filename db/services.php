@@ -67,4 +67,11 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'moodle/course:managegroups',
     ],
+    'local_groupdist_get_bulkedit_rows' => [
+        'classname' => 'local_groupdist\external\get_bulkedit_rows',
+        'description' => 'The bulk edit table rows of the selected groups or of every group (read only).',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'moodle/course:managegroups',
+    ],
 ];

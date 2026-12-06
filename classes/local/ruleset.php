@@ -170,15 +170,6 @@ class ruleset {
     }
 
     /**
-     * The highest-priority rule.
-     *
-     * @return array|null The first rule ('source' and 'mode' keys), or null.
-     */
-    public function first(): ?array {
-        return $this->rules[0] ?? null;
-    }
-
-    /**
      * Classify a source key.
      *
      * @param string $source The source key.

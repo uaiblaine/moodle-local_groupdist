@@ -487,15 +487,7 @@ class group_settings_form extends dynamic_form {
 
         // Refreshed row for the client-side table update.
         $fresh = groups_get_group($group->id, '*', MUST_EXIST);
-        $columns = bulkedit_page::get_field_columns();
-        $fielddata = group_handler::create()->get_instances_data([(int) $group->id], true);
-        $counts = fields::get_member_counts([(int) $group->id]);
-        return bulkedit_page::build_row(
-            $fresh,
-            $columns,
-            $fielddata[(int) $group->id] ?? [],
-            $counts[(int) $group->id] ?? 0
-        );
+        return bulkedit_page::build_rows($context, [$fresh])[0];
     }
 
     /**

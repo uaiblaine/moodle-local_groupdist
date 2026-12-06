@@ -157,8 +157,8 @@ class profilefields {
      * A password field's values are secrets its owner typed, and a rule would
      * print them on the preview and keep them in the audit log. It is refused
      * here rather than in is_allowed(), which also decides whether a recorded
-     * run's values are masked: a run recorded with such a field before it was
-     * refused keeps reading as it was written. Every door that starts a run
+     * run's values are masked; the log masks a recorded password rule on its
+     * own, for every reader ({@see auditreader}). Every door that starts a run
      * asks this ({@see access::refused_option()}, options_form::validation()).
      *
      * @param string $key The source encoding.

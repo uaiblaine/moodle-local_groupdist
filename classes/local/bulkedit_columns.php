@@ -62,11 +62,12 @@ final class bulkedit_columns {
     /** @var string The stored known set meaning "every field is known" (the overflow fallback). */
     public const ALL_KNOWN = '*';
 
-    /** @var string[] Core columns in the order the table and the menu show them ('group' is always shown);
-     * the custom fields come after 'freeseats'. */
+    /** @var string[] Core columns in the order the table and the menu show them ('group' is always shown,
+     * and 'name' adds no column: it makes the name in the first column editable); the custom fields come
+     * after 'freeseats'. */
     public const CORE_KEYS = [
-        'group', 'idnumber', 'members', 'freeseats', 'description', 'picture',
-        'visibility', 'participation', 'messaging', 'groupings', 'created', 'modified',
+        'group', 'name', 'idnumber', 'members', 'freeseats', 'description', 'picture',
+        'enrolmentkey', 'visibility', 'participation', 'messaging', 'groupings', 'created', 'modified',
     ];
 
     /** @var string[] Core columns of the default set; every custom field is in it too. */
@@ -75,8 +76,8 @@ final class bulkedit_columns {
     /** @var array Set key => its columns, core keys and custom field shortnames ('cf:' prefixed). */
     public const SETS = [
         'distribution' => ['members', 'cf:' . fields::SHORTNAME_SEATS, 'freeseats', 'cf:' . fields::SHORTNAME_LOCATION],
-        'access' => ['visibility', 'participation', 'messaging'],
-        'identity' => ['idnumber', 'description', 'picture'],
+        'access' => ['visibility', 'participation', 'enrolmentkey', 'messaging'],
+        'identity' => ['name', 'idnumber', 'description', 'picture'],
     ];
 
     /**
@@ -100,8 +101,7 @@ final class bulkedit_columns {
      * @return bool True when offered.
      */
     public static function offers_messaging(\core\context\course $context): bool {
-        global $USER;
-        return \core_message\api::can_create_group_conversation((int) $USER->id, $context);
+        return group_rules::may_set_messaging($context);
     }
 
     /**
@@ -109,9 +109,11 @@ final class bulkedit_columns {
      *
      * @param \core\context\course $context The course whose table this is.
      * @return array List of column descriptors: key, label, core (bool), fixed
-     *   (always shown), editable (inline), fieldid and shortname (custom fields).
+     *   (always shown), editable (inline, for this user), fieldid and shortname
+     *   (custom fields).
      */
     public static function catalogue(\core\context\course $context): array {
+        $editable = group_rules::editable_fields($context);
         $core = [];
         foreach (self::CORE_KEYS as $key) {
             if ($key === 'messaging' && !self::offers_messaging($context)) {
@@ -122,7 +124,8 @@ final class bulkedit_columns {
                 'label' => get_string('column' . $key, 'local_groupdist'),
                 'core' => true,
                 'fixed' => $key === 'group',
-                'editable' => false,
+                // A core column edits the group field of its own name ({@see group_rules::FIELDS}).
+                'editable' => in_array($key, $editable, true),
                 'fieldid' => 0,
                 'shortname' => '',
             ];

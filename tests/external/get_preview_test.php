@@ -1120,6 +1120,33 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * The keep-apart warning counts one repeated placement in the singular and
+     * two in the plural: three holders over two groups repeat once, four twice.
+     *
+     * @return void
+     */
+    public function test_apart_warning_counts_one_placement_in_the_singular(): void {
+        $this->resetAfterTest();
+        foreach ([3 => 'warningapartone', 4 => 'warningapart'] as $holders => $key) {
+            [$course, , $args] = $this->make_course(2, 0);
+            foreach (array_fill(0, $holders, 'Olinda') as $city) {
+                $this->getDataGenerator()->create_and_enrol($course, 'student', ['city' => $city]);
+            }
+            $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+            $result = $this->call($args + [
+                'roleid' => (int) current(get_archetype_roles('student'))->id,
+                'affinityrules' => [['source' => 'city', 'mode' => 'apart']],
+            ]);
+            $messages = array_column($result['warnings'], 'message', 'type');
+            $this->assertSame(get_string($key, 'local_groupdist', (object) [
+                'value' => 'Olinda',
+                'field' => \local_groupdist\local\profilefields::get_label('city', \core\context\course::instance($course->id)),
+                'count' => $holders - 2,
+            ]), $messages['apartinfeasible']);
+        }
+    }
+
+    /**
      * A categorical rule's count of participants without a value reads in the
      * singular for one and in the plural for two, in the warning, the rules
      * report and its rendered summary.

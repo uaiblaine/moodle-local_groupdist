@@ -277,7 +277,11 @@ class auditreader {
             $groupid = (int) $group['id'];
             if (array_key_exists('visibility', $group)) {
                 $value = is_numeric($group['visibility']) ? (int) $group['visibility'] : null;
-                $effective[$groupid] = in_array($value, $known, true) ? $value : GROUPS_VISIBILITY_NONE;
+                // A snapshot naming one id twice (an edited backup) keeps its more restrictive entry.
+                $effective[$groupid] = max(
+                    $effective[$groupid] ?? GROUPS_VISIBILITY_ALL,
+                    in_array($value, $known, true) ? $value : GROUPS_VISIBILITY_NONE
+                );
             }
             if ($groupid > 0) {
                 $liveids[] = $groupid;
@@ -600,24 +604,33 @@ class auditreader {
                        masked as a whole as soon as any of them is masked —
                        otherwise a value the reader may not see leaks here
                        while the same value stays hidden in the members list.
-                       Unmasked, it is formatted like every stored value. */
-                    $message = get_string('warningsplit', 'local_groupdist', (object) [
-                        'value' => match (true) {
-                            $this->has_masked_together_rule() => get_string('auditmaskedvalue', 'local_groupdist'),
-                            $erased => get_string('auditerasedvalue', 'local_groupdist'),
-                            default => plaintext::format($rawvalue, $this->context),
-                        },
-                        'count' => $count,
-                    ]);
+                       Unmasked, it is formatted like every stored value. An
+                       erased value gets a sentence of its own, so the word
+                       standing for it never reads as a value. */
+                    $message = match (true) {
+                        $this->has_masked_together_rule() => get_string('warningsplit', 'local_groupdist', (object) [
+                            'value' => get_string('auditmaskedvalue', 'local_groupdist'),
+                            'count' => $count,
+                        ]),
+                        $erased => get_string('warningspliterased', 'local_groupdist', $count),
+                        default => get_string('warningsplit', 'local_groupdist', (object) [
+                            'value' => plaintext::format($rawvalue, $this->context),
+                            'count' => $count,
+                        ]),
+                    };
                     break;
                 case allocator::WARNING_APART:
-                    $message = get_string('warningapart', 'local_groupdist', (object) [
-                        'value' => $erased
-                            ? get_string('auditerasedvalue', 'local_groupdist')
-                            : $this->display_value($ruleindex, $rawvalue),
+                    $a = (object) [
+                        'value' => $erased ? '' : $this->display_value($ruleindex, $rawvalue),
                         'field' => $info['label'],
                         'count' => $count,
-                    ]);
+                    ];
+                    $message = match (true) {
+                        $erased && $count === 1 => get_string('warningaparterasedone', 'local_groupdist', $a),
+                        $erased => get_string('warningaparterased', 'local_groupdist', $a),
+                        $count === 1 => get_string('warningapartone', 'local_groupdist', $a),
+                        default => get_string('warningapart', 'local_groupdist', $a),
+                    };
                     break;
                 case allocator::WARNING_NOVALUE:
                     $a = (object) ['count' => $count, 'field' => $info['label']];

@@ -40,8 +40,10 @@ use local_groupdist\local\runlog;
  * value is held by at least two participants by construction, so it belongs
  * to none of them alone. It is declared; it is not exported to the run's
  * applier, whose data the run row is, since it is the participants' value;
- * and a deletion request leaves it, because blanking it for one requester
- * would erase the others' record while their own rows still hold it.
+ * and a deletion request leaves it while another participant of the run
+ * still holds it, because blanking it for one requester would erase the
+ * others' record. Once its last holder is pseudonymised the value is erased
+ * ({@see \local_groupdist\local\runlog::erase_orphan_warning_values()}).
  *
  * The group memberships a run writes are core rows stamped with component
  * 'local_groupdist', and core_group's own provider handles only the rows with

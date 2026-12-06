@@ -60,11 +60,17 @@ function local_groupdist_extend_settings_navigation(settings_navigation $setting
  */
 function local_groupdist_user_preferences(): array {
     return [
-        // Comma-separated column keys the user collapsed on the bulk edit table.
-        'local_groupdist_bulkedit_hiddencols' => [
-            'type' => PARAM_NOTAGS,
-            'null' => NULL_NOT_ALLOWED,
-            'default' => '',
+        /* The columns the user shows on the bulk edit table and the custom fields
+           they have seen ({@see \local_groupdist\local\bulkedit_columns::encode()}).
+           The callback is the identity on a well-formed value and null otherwise, so
+           core's REST route refuses a malformed write instead of storing it. */
+        \local_groupdist\local\bulkedit_columns::PREFERENCE => [
+            'type' => PARAM_RAW,
+            'null' => NULL_ALLOWED,
+            'default' => null,
+            'cleancallback' => function ($value, $preferencename) {
+                return \local_groupdist\local\bulkedit_columns::clean_preference($value);
+            },
             'permissioncallback' => function ($user, $preferencename) {
                 global $USER;
                 return $user->id == $USER->id;

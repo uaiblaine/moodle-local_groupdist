@@ -133,7 +133,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertContains('valuesjson', $declared['local_groupdist_run_user']);
         // A warning can name a rule value two or more participants shared.
         $this->assertContains('warningsjson', $declared['local_groupdist_run']);
-        $this->assertSame(['local_groupdist_bulkedit_hiddencols'], $preferences);
+        $this->assertSame(['local_groupdist_bulkedit_columns'], $preferences);
     }
 
     /**
@@ -152,14 +152,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::export_user_preferences((int) $user->id);
         $this->assertFalse(writer::with_context($system)->has_any_data());
 
-        set_user_preference('local_groupdist_bulkedit_hiddencols', 'location,members', $user);
+        set_user_preference('local_groupdist_bulkedit_columns', 'members,cf4;4,7', $user);
         provider::export_user_preferences((int) $user->id);
         $exported = writer::with_context($system)->get_user_preferences('local_groupdist');
 
-        $this->assertSame('location,members', $exported->local_groupdist_bulkedit_hiddencols->value);
+        $this->assertSame('members,cf4;4,7', $exported->local_groupdist_bulkedit_columns->value);
         $this->assertSame(
             get_string('privacy:metadata:preference:bulkeditcols', 'local_groupdist'),
-            $exported->local_groupdist_bulkedit_hiddencols->description
+            $exported->local_groupdist_bulkedit_columns->description
         );
     }
 

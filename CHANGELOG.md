@@ -37,6 +37,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   equally valid plan before applying (2024100704). The idea comes from the *Run again* button of
   [local_balancedgroups](https://github.com/kindoflost/moodle-local_balancedgroups) by Kind of
   Lost; no code was taken from it.
+- **Bulk edit: every group field as a column** (stage 1 of the bulk edit columns proposal, kept on the `main` branch).
+  The *Columns* menu is the Design System's choice menu: the core columns and the custom fields
+  under two headings, the sets *Distribution*, *Access* and *Identity*, and *Default columns*. The
+  new read-only columns are free seats (in the danger tone below zero), description (a one-line
+  excerpt), picture, visibility, participation, group messaging (offered where core offers group
+  conversations), groupings, created and modified. The choice is kept per user in the new
+  preference `local_groupdist_bulkedit_columns`, and a custom field created later arrives shown
+  and marked *New* until the user next changes the columns. The upgrade moves every user's
+  `local_groupdist_bulkedit_hiddencols` into it and removes the old preference (2024100712).
 
 ### Changed
 

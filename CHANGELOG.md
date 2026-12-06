@@ -63,9 +63,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unsaved, and *Edit* on a row with unsaved cells saves them first. The enrolment keys reach the
   page only while their column is shown. The save web service names a cell by `field`,
   `core_<name>` or `cf_<shortname>`, instead of `shortname` (2026042014).
+- **Bulk edit: search, filters, sort and pages** (stage 3 of the bulk edit columns proposal, kept on the `main` branch). The page is a shell,
+  and its rows come from the new read-only web service `local_groupdist_get_bulkedit_rows`
+  (`moodle/course:managegroups`; the selected groups, or every group the user may see), into a
+  model in the browser. The filter bar switches between *Selected* and *All groups* (also opened
+  with `?scope=all`, with no selection), counts the groups shown, searches them by name (case and
+  accents ignored), and opens a *Filters* panel: seats, capacity, members, visibility, grouping,
+  picture, unsaved or refused changes, and each custom select and check box field, every option
+  with its count. Active filters show as removable chips. The headings sort (natural order,
+  "Group 2" before "Group 10", as the page now opens), and the table is paged 30, 50 or 100 at a
+  time. Unsaved edits survive paging, filtering, sorting and hidden columns, and a status line
+  counts them, says how many sit in hidden columns and shows them. Filters and sort read saved
+  values, so an edited row keeps its place until the save. *Apply to all* fills only the groups
+  the filters and the search keep. Showing the enrolment key column no longer reloads the page
+  (2026042015).
 
 ### Changed
 
+- Bulk edit: the *Only groups without seats* check box is replaced by the *Seats* facet of the
+  *Filters* panel (*Not set*).
 - The rule builder no longer offers text area and date custom profile fields as sources: their
   values do not group people (a date is a timestamp almost everyone holds alone). Runs already
   recorded with one keep their values in the distribution log. A checkbox field's values now read

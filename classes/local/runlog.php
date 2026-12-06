@@ -450,7 +450,7 @@ class runlog {
      * values of the keep-together rules, values that participants share. Once
      * the last of them is pseudonymised the value describes nobody left in the
      * run, so it is erased: the warning keeps its type and count, carries
-     * 'erased', and the log reads "value removed" ({@see auditreader}). The
+     * 'erased', and the log reads a sentence that names no value ({@see auditreader}). The
      * remaining rows are read once per run, and only for a run whose warnings
      * name a value.
      *
@@ -485,12 +485,14 @@ class runlog {
             // What the participants still in the run hold: per rule, and the keep-together tuple.
             $held = [];
             $tuples = [];
-            $rows = $DB->get_recordset_select(
-                'local_groupdist_run_user',
-                'runid = :runid AND userid > 0',
-                ['runid' => $runid],
-                '',
-                'id, valuesjson'
+            // An account deleted before its rows were pseudonymised holds nothing,
+            // as the reader treats it ({@see auditreader}).
+            $rows = $DB->get_recordset_sql(
+                "SELECT ru.id, ru.valuesjson
+                   FROM {local_groupdist_run_user} ru
+                   JOIN {user} u ON u.id = ru.userid
+                  WHERE ru.runid = :runid AND ru.userid > 0 AND u.deleted = 0",
+                ['runid' => $runid]
             );
             foreach ($rows as $row) {
                 $values = json_decode((string) $row->valuesjson, true);
@@ -508,6 +510,7 @@ class runlog {
             }
             $rows->close();
 
+            $changed = false;
             foreach ($named as $key => $warning) {
                 $value = (string) $warning['value'];
                 $stillheld = $warning['type'] === allocator::WARNING_APART
@@ -516,9 +519,12 @@ class runlog {
                 if (!$stillheld) {
                     $warnings[$key]['value'] = '';
                     $warnings[$key]['erased'] = true;
+                    $changed = true;
                 }
             }
-            $DB->set_field('local_groupdist_run', 'warningsjson', json_encode($warnings), ['id' => $runid]);
+            if ($changed) {
+                $DB->set_field('local_groupdist_run', 'warningsjson', json_encode($warnings), ['id' => $runid]);
+            }
         }
     }
 }

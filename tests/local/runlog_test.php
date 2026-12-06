@@ -427,7 +427,69 @@ final class runlog_test extends \advanced_testcase {
         $this->assertSame([''], $values());
         $text = $messages();
         $this->assertStringNotContainsString('Olinda', $text);
-        $this->assertStringContainsString(get_string('auditerasedvalue', 'local_groupdist'), $text);
+        $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+        $apart = array_filter($warnings, fn(array $warning): bool => $warning['type'] === allocator::WARNING_APART);
+        $count = (int) current($apart)['count'];
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $this->assertStringContainsString(get_string(
+            $count === 1 ? 'warningaparterasedone' : 'warningaparterased',
+            'local_groupdist',
+            (object) ['field' => (new auditreader($run, $context))->get_rule_info()[0]['label'], 'count' => $count]
+        ), $text);
+    }
+
+    /**
+     * An account flagged deleted whose rows were never pseudonymised (the
+     * observer did not run) holds nothing, as the reader treats it; and a run
+     * whose warnings do not change is not written again.
+     *
+     * Control: with the two accounts active, the third holder's removal leaves
+     * the value, and nothing is written.
+     *
+     * @return void
+     */
+    public function test_a_deleted_account_holds_no_warning_value(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        foreach (['Turma A', 'Turma B'] as $name) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => $name])->id;
+        }
+        $holders = [];
+        for ($i = 0; $i < 3; $i++) {
+            $holders[] = $generator->create_and_enrol($course, 'student', ['city' => 'Olinda']);
+        }
+        $generator->create_and_enrol($course, 'student', ['city' => 'Recife']);
+        $this->setAdminUser();
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => $groupids,
+            'affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_APART]],
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 42,
+        ]);
+        $runid = runlog::create(distribution::build($options, $context), (int) get_admin()->id, $context);
+        $values = function () use ($DB, $runid): array {
+            $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+            $apart = array_filter($warnings, fn(array $warning): bool => $warning['type'] === allocator::WARNING_APART);
+            return array_column($apart, 'value');
+        };
+        $this->assertSame(['Olinda'], $values(), 'Three holders over two groups is the premise');
+
+        // Control: the other two holders active, the value stays and the run is not written.
+        $writes = $DB->perf_get_writes();
+        runlog::erase_orphan_warning_values([$runid]);
+        $this->assertSame($writes, $DB->perf_get_writes());
+        $this->assertSame(['Olinda'], $values());
+
+        // Flagged deleted without the observer: their rows keep the userid.
+        $DB->set_field('user', 'deleted', 1, ['id' => $holders[0]->id]);
+        $DB->set_field('user', 'deleted', 1, ['id' => $holders[1]->id]);
+        runlog::pseudonymise_user_in_course((int) $holders[2]->id, (int) $course->id);
+        $this->assertSame([''], $values());
     }
 
     /**

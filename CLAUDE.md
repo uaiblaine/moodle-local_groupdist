@@ -684,7 +684,6 @@ One branch per Moodle version, in the Boost Union style:
   a `<3` as fixtures, never tag-shaped input, which strips the same either way;
   a custom field name cannot hold a bare `<` (`core\persistent::get()` cleans it
   as `PARAM_TEXT`), so `fields_test` uses ampersands only.
-- `ruleset::first()` has only test callers now; it stays until the owner decides.
 - Provisioning tests must call `fields::reset_field_cache()` around
   `ensure_fields_exist()` (request-level static cache).
 - Saving group field values in tests goes through

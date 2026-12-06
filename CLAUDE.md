@@ -205,9 +205,9 @@ the same code; the divergences that cannot go to `main` are marked.
   names), except tooltips: `bulkedit.js` builds them itself and tracks them in
   a `WeakMap`, because Bootstrap 4 has no `Tooltip.getInstance()` and a
   `data-toggle="tooltip"` would also match Boost 4.5's delegated handler. The
-  column menu stops its own clicks, Bootstrap 4 having no `auto-close`; the
-  Behat scenario "The column menu hides a column and stays open while boxes
-  are ticked" is what reddens when either half goes.
+  Columns menu is the plugin's own choice menu, not a Bootstrap dropdown, so no
+  markup uses the data API today; the test proves its scan on a fixture before
+  it reads the tree, and guards markup added later.
 - **`amd/build` is rebuilt per branch, never cherry-picked**: build it with 4.5's
   own toolchain (`grunt amd` from `~/dev/moodle-405`, Node 22). On this
   branch it reproduced main's build of every module it did not change.

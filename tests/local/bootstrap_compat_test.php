@@ -511,14 +511,47 @@ final class bootstrap_compat_test extends \basic_testcase {
      * dropdown-menu-end. Two exemptions: tooltips, which bulkedit.js
      * constructs itself, where a data-toggle="tooltip" would also match
      * Boost 4.5's delegated tooltip handler and give each element two; and
-     * data-bs-auto-close, which Bootstrap 4 has no option for (bulkedit.js
-     * stops the column menu's clicks instead). Changes that must make it
-     * fail: removing data-toggle or dropdown-menu-right from the column menu
-     * in bulkedit.mustache.
+     * data-bs-auto-close, which Bootstrap 4 has no option for. No markup of
+     * the plugin uses the data API today (the column menu is the plugin's
+     * own), so the scan is first shown to catch an unpaired line and to pass
+     * a paired one; the tree's scan then guards markup added later.
      *
      * @return void
      */
     public function test_data_api_attributes_are_paired(): void {
+        $control = $this->unpaired_data_api([
+            'fixture.mustache' => [
+                '<button data-bs-toggle="dropdown">',
+                '<button data-toggle="dropdown" data-bs-toggle="dropdown">',
+                '<div class="dropdown-menu dropdown-menu-end">',
+            ],
+        ]);
+        $this->assertSame([
+            'fixture.mustache:1 has data-bs-toggle without data-toggle',
+            'fixture.mustache:3 has dropdown-menu-end without dropdown-menu-right',
+        ], $control);
+
+        $files = [];
+        foreach ($this->markup_files() as $path) {
+            $files[basename($path)] = file($path);
+        }
+        $this->assertNotEmpty($files);
+        $offenders = $this->unpaired_data_api($files);
+        $this->assertSame(
+            [],
+            $offenders,
+            'Bootstrap 4 (Moodle 4.5) reads only its own spelling, so the component never opens there: '
+                . implode('; ', $offenders)
+        );
+    }
+
+    /**
+     * The lines that carry a Bootstrap 5 data-API spelling without the Bootstrap 4 one.
+     *
+     * @param array $files Map file name => list of lines.
+     * @return string[] One "file:line has X without Y" per offence.
+     */
+    private function unpaired_data_api(array $files): array {
         $pairs = [
             'data-bs-toggle' => 'data-toggle',
             'data-bs-target' => 'data-target',
@@ -526,31 +559,23 @@ final class bootstrap_compat_test extends \basic_testcase {
             'data-bs-parent' => 'data-parent',
             'dropdown-menu-end' => 'dropdown-menu-right',
         ];
-        $checked = 0;
         $offenders = [];
-        foreach ($this->markup_files() as $path) {
-            foreach (file($path) as $number => $line) {
+        foreach ($files as $name => $lines) {
+            foreach (array_values($lines) as $number => $line) {
                 if ($this->is_comment_line($line) || preg_match('/data-bs-toggle\W+tooltip/', $line)) {
                     continue;
                 }
                 foreach ($pairs as $bs5 => $bs4) {
-                    if (!preg_match('/(?<![\w-])' . preg_quote($bs5, '/') . '(?![\w-])/', $line)) {
-                        continue;
-                    }
-                    $checked++;
-                    if (!preg_match('/(?<![\w-])' . preg_quote($bs4, '/') . '(?![\w-])/', $line)) {
-                        $offenders[] = basename($path) . ':' . ($number + 1) . ' has ' . $bs5 . ' without ' . $bs4;
+                    if (
+                        preg_match('/(?<![\w-])' . preg_quote($bs5, '/') . '(?![\w-])/', $line)
+                        && !preg_match('/(?<![\w-])' . preg_quote($bs4, '/') . '(?![\w-])/', $line)
+                    ) {
+                        $offenders[] = $name . ':' . ($number + 1) . ' has ' . $bs5 . ' without ' . $bs4;
                     }
                 }
             }
         }
-        $this->assertGreaterThan(0, $checked, 'No data-API markup found, so this test checked nothing.');
-        $this->assertSame(
-            [],
-            $offenders,
-            'Bootstrap 4 (Moodle 4.5) reads only its own spelling, so the component never opens there: '
-                . implode('; ', $offenders)
-        );
+        return $offenders;
     }
 
     /**

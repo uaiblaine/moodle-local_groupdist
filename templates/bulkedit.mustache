@@ -19,12 +19,15 @@
 
     Bulk edit table: one row per selected group, the columns the user chose in
     the Columns menu. Inline editors for number/text/select/checkbox custom
-    fields; other custom fields and every core column but the group display
-    read-only and are edited through the settings modal. Every column is drawn,
-    the ones the user hides with local-groupdist-colhidden, so a choice takes
-    effect without a reload. Hydrated by the local_groupdist/bulkedit AMD module
-    (dirty tracking, chunked saves, mass apply, the Columns menu and its
-    preference, overbooking and free seats).
+    fields and for the group's own name (in the first column, while "Group
+    name" is chosen), ID number, enrolment key, visibility, participation and
+    group messaging, as far as this user may set them; the other columns are
+    read-only and edited through the settings modal. Every column is drawn, the
+    ones the user hides with local-groupdist-colhidden, so a choice takes effect
+    without a reload; the enrolment keys alone reach the page only while their
+    column is shown. Hydrated by the local_groupdist/bulkedit AMD module (dirty
+    tracking, chunked saves, mass apply, the Columns menu and its preference,
+    the lock popover, overbooking and free seats).
 
     Context variables required for this template:
     * courseid - course id
@@ -36,18 +39,23 @@
     * isdefault - whether the default columns are in force
     * knownids - comma-separated ids of every group custom field
     * sesskey - session key
-    * idhidden, membershidden - whether ID and Members are hidden
+    * idhidden, membershidden - whether ID number and Members are hidden
+    * nameedit - whether the names are edited in the first column
+    * keysloaded - whether the enrolment keys are in the page
+    * lockpopover - the lock popover's modes: value, label, description
     * headings - array of key/label/hidden, the columns after Members
     * menugroups - the Columns menu's groups of check boxes, the core columns
       then the custom fields: id, heading and items (key, label, checked,
       fixed, readonly, isnew)
     * sets, hassets - array of key/label/keys/checked, the column sets
-    * rows - array of row contexts (groupid, name, pictureurl, initial,
-      idnumber, members, over, isover, idhidden, membershidden, cells); a cell
-      is a core column (iscore, the local_groupdist/bulkedit_corecell context)
-      or a custom field (key, shortname, label, type flags, value); a text cell
-      whose field is a password field carries ispassword and is drawn as a
-      password input
+    * rows - array of row contexts (groupid, name, rowtitle, nameeditable,
+      rawname, nameeditorlabel, namemaxlength, pictureurl, initial, idnumber,
+      visibility, idcell, members, over, isover, idhidden, membershidden,
+      cells); idcell and a core cell are local_groupdist/bulkedit_corecell
+      contexts (iscore, field when editable), a custom field cell carries key,
+      field, shortname, label, editorlabel, type flags and value; a text cell
+      whose field is a password field carries ispassword and the reveal
+      button's revealname, revealshow and revealhide
 
     Example context (json):
     {
@@ -62,6 +70,11 @@
         "sesskey": "abc",
         "idhidden": false,
         "membershidden": false,
+        "nameedit": true,
+        "keysloaded": false,
+        "lockpopover": {"modes": [
+            {"value": 0, "label": "Visible", "description": "All course participants can see who is in the group."}
+        ]},
         "headings": [
             {"key": "cf4", "label": "Seats", "hidden": false},
             {"key": "visibility", "label": "Visibility", "hidden": true}
@@ -69,6 +82,8 @@
         "menugroups": [
             {"id": "core", "heading": "Group", "items": [
                 {"key": "group", "label": "Group", "checked": true, "fixed": true, "readonly": false, "isnew": false},
+                {"key": "name", "label": "Group name", "checked": true, "fixed": false, "readonly": false, "isnew": false,
+                 "isname": true},
                 {"key": "visibility", "label": "Visibility", "checked": false, "fixed": false, "readonly": true, "isnew": false}
             ]},
             {"id": "fields", "heading": "Custom fields", "items": [
@@ -84,9 +99,17 @@
             {
                 "groupid": 5,
                 "name": "Group 01",
+                "rowtitle": "Group 01 (#5)",
+                "nameeditable": true,
+                "rawname": "Group 01",
+                "nameeditorlabel": "Group name, Group 01",
+                "namemaxlength": 254,
                 "pictureurl": "",
                 "initial": "G",
                 "idnumber": "G01",
+                "visibility": 0,
+                "idcell": {"key": "idnumber", "iscore": true, "field": "core_idnumber", "iseditor": true,
+                    "istextinput": true, "value": "G01", "maxlength": 100, "editorlabel": "ID number, Group 01"},
                 "members": 9,
                 "over": 0,
                 "isover": false,
@@ -97,8 +120,13 @@
                         "key": "cf4",
                         "iscore": false,
                         "hidden": false,
+                        "field": "cf_groupdist_seats",
                         "shortname": "groupdist_seats",
                         "label": "Seats",
+                        "editorlabel": "Seats, Group 01",
+                        "revealname": "",
+                        "revealshow": "Show Seats",
+                        "revealhide": "Hide Seats",
                         "isseats": true,
                         "isnumber": true,
                         "istext": false,
@@ -120,8 +148,12 @@
                         "iscore": true,
                         "hidden": true,
                         "label": "Visibility",
+                        "field": "",
                         "istext": true,
-                        "text": "Visible to everyone",
+                        "text": "Visible",
+                        "islocked": true,
+                        "lockkind": "visibility",
+                        "locklabel": "Why visibility is locked for Group 01",
                         "title": "",
                         "isdanger": false,
                         "ismuted": false,
@@ -135,9 +167,13 @@
         ]
     }
 }}
-<div class="local-groupdist-bulkedit" data-region="local-groupdist-bulkedit"
+<div class="local-groupdist-bulkedit{{#nameedit}} local-groupdist-nameedit{{/nameedit}}" data-region="local-groupdist-bulkedit"
      data-courseid="{{courseid}}" data-seatsshortname="{{seatsshortname}}" data-shown="{{shown}}"
-     data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}">
+     data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}"
+     data-keysloaded="{{#keysloaded}}1{{/keysloaded}}{{^keysloaded}}0{{/keysloaded}}">
+
+    {{! Every editor with an unsaved value is described by this line (bulkedit.js adds it to aria-describedby). }}
+    <span class="visually-hidden" id="local-groupdist-unsaveddesc">{{#str}} unsavedchange, local_groupdist {{/str}}</span>
 
     <p class="small text-muted">{{#str}} bulkeditfootnote, local_groupdist {{/str}}</p>
 
@@ -201,6 +237,7 @@
                         {{#fixed}}<span class="local-groupdist-menu-hint">{{#str}} columnalwaysshown, local_groupdist {{/str}}</span>{{/fixed}}
                         {{^fixed}}
                         {{#isnew}}<span class="local-groupdist-menu-hint local-groupdist-menu-hint-new">{{#str}} columnnew, local_groupdist {{/str}}</span>{{/isnew}}
+                        {{^isnew}}{{#isname}}<span class="local-groupdist-menu-hint">{{#str}} columnnamehint, local_groupdist {{/str}}</span>{{/isname}}{{/isnew}}
                         {{^isnew}}{{#readonly}}<span class="local-groupdist-menu-hint">{{#str}} columnreadonly, local_groupdist {{/str}}</span>{{/readonly}}{{/isnew}}
                         {{/fixed}}
                     </button>
@@ -234,7 +271,14 @@
         <div class="ms-auto d-flex gap-3 small text-muted local-groupdist-legend">
             <span><span class="local-groupdist-swatch table-warning"></span> {{#str}} legendnoseats, local_groupdist, {{seatslabel}} {{/str}}</span>
             <span><span class="local-groupdist-swatch table-danger"></span> {{#str}} legendover, local_groupdist, {{seatslabel}} {{/str}}</span>
-            <span><span class="local-groupdist-dot"></span> {{#str}} legenddirty, local_groupdist {{/str}}</span>
+            <span>
+                <span class="local-groupdist-legendmark local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
+                {{#str}} legenddirty, local_groupdist {{/str}}
+            </span>
+            <span>
+                <span class="local-groupdist-legendlock" aria-hidden="true">{{#pix}} t/locked, core {{/pix}}</span>
+                {{#str}} legendlocked, local_groupdist {{/str}}
+            </span>
         </div>
     </div>
 
@@ -257,8 +301,8 @@
             </thead>
             <tbody>
                 {{#rows}}
-                <tr data-groupid="{{groupid}}" data-members="{{members}}">
-                    <td>
+                <tr data-groupid="{{groupid}}" data-members="{{members}}" data-visibility="{{visibility}}">
+                    <td class="local-groupdist-groupcell"{{#nameeditable}} data-field="core_name"{{/nameeditable}}>
                         <div class="d-flex align-items-center gap-2 local-groupdist-gcell">
                             {{#pictureurl}}
                             <img src="{{.}}" class="local-groupdist-gavatar rounded-circle" alt="">
@@ -268,17 +312,22 @@
                                   aria-hidden="true">{{initial}}</span>
                             {{/pictureurl}}
                             <span class="fw-bold text-truncate local-groupdist-gname" tabindex="0"
-                                  data-bs-toggle="tooltip" title="{{name}}">{{name}}</span>
-                            <span class="local-groupdist-dot local-groupdist-dirtydot" aria-hidden="true"></span>
+                                  data-bs-toggle="tooltip" title="{{rowtitle}}">{{name}}</span>
+                            {{#nameeditable}}
+                            <div class="local-groupdist-nameeditor">
+                                <input type="text" class="form-control form-control-sm" data-fieldtype="text"
+                                       maxlength="{{namemaxlength}}" value="{{rawname}}" data-saved="{{rawname}}"
+                                       aria-label="{{nameeditorlabel}}">
+                                <div class="local-groupdist-was" data-region="was" hidden>{{#str}} wasname, local_groupdist, {{name}} {{/str}}</div>
+                            </div>
+                            {{/nameeditable}}
+                            <span class="local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
                         </div>
                     </td>
-                    <td data-colkey="idnumber" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}"
-                        class="text-muted small text-nowrap{{#idhidden}} local-groupdist-colhidden{{/idhidden}}">
-                        #{{groupid}}
-                        {{#idnumber}}
-                        <span class="badge bg-light text-dark border fw-normal local-groupdist-idn text-truncate" tabindex="0"
-                              data-bs-toggle="tooltip" title="{{.}}">{{.}}</span>
-                        {{/idnumber}}
+                    <td data-colkey="idnumber" data-corecell="idnumber" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}"
+                        {{#idcell}}{{#field}}data-field="{{field}}"{{/field}}{{/idcell}}
+                        class="local-groupdist-corecell{{#idhidden}} local-groupdist-colhidden{{/idhidden}}">
+                        {{#idcell}}{{> local_groupdist/bulkedit_corecell }}{{/idcell}}
                     </td>
                     <td data-colkey="members" data-label="{{#str}} memberscolumn, local_groupdist {{/str}}"
                         class="text-nowrap local-groupdist-memcell {{#isover}}table-danger{{/isover}}{{#membershidden}} local-groupdist-colhidden{{/membershidden}}"
@@ -289,27 +338,39 @@
                     </td>
                     {{#cells}}
                     {{#iscore}}
-                    <td data-colkey="{{key}}" data-corecell="{{key}}" data-label="{{label}}"
+                    <td data-colkey="{{key}}" data-corecell="{{key}}" data-label="{{label}}" {{#field}}data-field="{{field}}"{{/field}}
                         class="local-groupdist-corecell{{#hidden}} local-groupdist-colhidden{{/hidden}}">
                         {{> local_groupdist/bulkedit_corecell }}
                     </td>
                     {{/iscore}}
                     {{^iscore}}
                     <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
+                        {{^isreadonly}}data-field="{{field}}"{{/isreadonly}}
                         class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
                         {{#isnumber}}
                         <input type="number" class="form-control form-control-sm local-groupdist-numinput"
                                {{#hasmin}}min="{{min}}"{{/hasmin}} step="{{step}}"
-                               data-fieldtype="number" value="{{value}}" aria-label="{{label}}">
+                               data-fieldtype="number" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
                         {{/isnumber}}
                         {{#istext}}
-                        <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
-                               class="form-control form-control-sm" maxlength="255"
-                               {{#ispassword}}autocomplete="new-password"{{/ispassword}}
-                               data-fieldtype="text" value="{{value}}" aria-label="{{label}}">
+                        <div class="local-groupdist-editor">
+                            <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
+                                   class="form-control form-control-sm" maxlength="255"
+                                   {{#ispassword}}autocomplete="new-password"{{/ispassword}}
+                                   data-fieldtype="text" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
+                            {{#ispassword}}
+                            <button type="button" class="local-groupdist-reveal local-groupdist-tip" data-action="reveal"
+                                    aria-pressed="false" aria-label="{{revealname}}" data-local-groupdist-tip="{{revealshow}}"
+                                    data-tipshow="{{revealshow}}" data-tiphide="{{revealhide}}">
+                                <span data-region="revealshow">{{#pix}} t/hide, core {{/pix}}</span>
+                                <span data-region="revealhide" hidden>{{#pix}} t/show, core {{/pix}}</span>
+                            </button>
+                            {{/ispassword}}
+                        </div>
                         {{/istext}}
                         {{#isselect}}
-                        <select class="form-select form-select-sm" data-fieldtype="select" aria-label="{{label}}">
+                        <select class="form-select form-select-sm" data-fieldtype="select" data-saved="{{value}}"
+                                aria-label="{{editorlabel}}">
                             <option value="0"></option>
                             {{#options}}
                             <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
@@ -318,10 +379,14 @@
                         {{/isselect}}
                         {{#ischeckbox}}
                         <input type="checkbox" class="form-check-input" data-fieldtype="checkbox"
-                               {{#checked}}checked{{/checked}} aria-label="{{label}}">
+                               data-saved="{{#checked}}1{{/checked}}{{^checked}}0{{/checked}}"
+                               {{#checked}}checked{{/checked}} aria-label="{{editorlabel}}">
                         {{/ischeckbox}}
                         {{#isreadonly}}
                         <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
+                        {{/isreadonly}}
+                        {{^isreadonly}}
+                        <span class="local-groupdist-editedmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
                         {{/isreadonly}}
                     </td>
                     {{/iscore}}
@@ -336,5 +401,47 @@
                 {{/rows}}
             </tbody>
         </table>
+    </div>
+
+    {{!
+        The Design System's explaining popover (panel-popover-sheet.md, D180):
+        one for the page, filled by bulkedit.js for the lock that opened it.
+    }}
+    <div class="local-groupdist-pop" id="local-groupdist-lockpop" role="dialog" data-region="lockpopover"
+         aria-labelledby="local-groupdist-lockpop-title" hidden>
+        <div class="local-groupdist-pop-head">
+            <h3 class="local-groupdist-pop-title" id="local-groupdist-lockpop-title" tabindex="-1" data-region="locktitle"
+                data-visibility="{{#str}} locktitlevisibility, local_groupdist {{/str}}"
+                data-participation="{{#str}} locktitleparticipation, local_groupdist {{/str}}"></h3>
+            <button type="button" class="local-groupdist-pop-close" data-action="closelock"
+                    aria-label="{{#str}} closebuttontitle, core {{/str}}">{{#pix}} e/cancel, core {{/pix}}</button>
+        </div>
+        <div class="local-groupdist-pop-body">
+            <p class="local-groupdist-pop-lead">
+                {{#pix}} t/locked, core {{/pix}}
+                <span data-region="locklead"></span>
+            </p>
+            <div data-region="lockvisibility">
+                <ul class="local-groupdist-pop-options">
+                    {{#lockpopover.modes}}
+                    <li data-mode="{{value}}">
+                        <span class="local-groupdist-pop-option">{{label}}</span>
+                        <span class="local-groupdist-pop-current" data-region="current" hidden>{{#str}} lockcurrent, local_groupdist {{/str}}</span>
+                        <span class="local-groupdist-pop-desc">{{description}}</span>
+                    </li>
+                    {{/lockpopover.modes}}
+                </ul>
+                <h4 class="local-groupdist-pop-sub">{{#str}} lockwhyheading, local_groupdist {{/str}}</h4>
+                <p>{{#str}} lockwhyvisibility, local_groupdist {{/str}}</p>
+            </div>
+            <div data-region="lockparticipation">
+                <p>{{#str}} lockparticipationwhat, local_groupdist {{/str}}</p>
+                <h4 class="local-groupdist-pop-sub">{{#str}} lockwhyheading, local_groupdist {{/str}}</h4>
+                <p>{{#str}} lockwhyparticipation, local_groupdist {{/str}}</p>
+            </div>
+            <h4 class="local-groupdist-pop-sub">{{#str}} lockhowheading, local_groupdist {{/str}}</h4>
+            <p>{{#str}} lockhowto, local_groupdist {{/str}}</p>
+            <a href="#" class="local-groupdist-pop-link" data-region="lockmembers">{{#str}} lockmemberslink, local_groupdist {{/str}}</a>
+        </div>
     </div>
 </div>

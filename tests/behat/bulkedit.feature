@@ -108,8 +108,8 @@ Feature: Bulk edit group custom fields
     And I set the field "Group ID number" to "ZED-9"
     And I click on "Save changes" "button" in the "Group settings — Group A" "dialogue"
     Then I should see "Group Alpha"
-    And I should see "ZED-9" in the "Group Alpha" "table_row"
-    And I should not see "GA" in the "Group Alpha" "table_row"
+    And "//tr[contains(., 'Group Alpha')]//input[@data-fieldtype='text'][@value='ZED-9']" "xpath_element" should exist
+    And "//tr[contains(., 'Group Alpha')]//input[@value='GA']" "xpath_element" should not exist
 
   Scenario: The settings modal offers every native group setting
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
@@ -144,3 +144,69 @@ Feature: Bulk edit group custom fields
     When I click on "Cancel" "button" in the "Group settings — Group A" "dialogue"
     And I click on "Edit" "button" in the "Group B" "table_row"
     Then "Group membership visibility" "select" should exist in the "Group settings — Group B" "dialogue"
+
+  Scenario: Rename a group and change a visibility in the table
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I click on "Columns" "button"
+    And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
+    And I press the escape key
+    And I set the field with xpath "//input[@aria-label='Group name, Group A']" to "Group Alpha"
+    Then I should see "Was: Group A"
+    And I should see "1 group(s) with unsaved changes"
+    When I click on "Save changes" "button"
+    Then I should see "Saved 1 changes."
+    And I should not see "Was: Group A"
+    When I click on "Columns" "button"
+    And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
+    # Showing the enrolment key reloads the page, which loads the keys.
+    And I wait until the page is ready
+    And I set the field with xpath "//select[@aria-label='Visibility, Group B']" to "Only visible to members"
+    And I click on "Save changes" "button"
+    Then I should see "Saved 1 changes."
+    When I reload the page
+    Then the field with xpath "//select[@aria-label='Visibility, Group B']" matches value "Only visible to members"
+    And "//tr[contains(., 'Group Alpha')]//select[@aria-label='Visibility, Group Alpha']" "xpath_element" should exist
+
+  Scenario: A locked setting explains itself
+    Given the following "users" exist:
+      | username | firstname | lastname |
+      | student1 | Sam       | Student  |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student1 | C1     | student |
+    And the following "group members" exist:
+      | user     | group |
+      | student1 | GA    |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (1),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I click on "Columns" "button"
+    And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
+    # Showing the enrolment key reloads the page, which loads the keys.
+    And I wait until the page is ready
+    Then "//select[@aria-label='Visibility, Group A']" "xpath_element" should not exist
+    And "//select[@aria-label='Visibility, Group B']" "xpath_element" should exist
+    When I click on "Why visibility is locked for Group A" "button"
+    Then I should see "Why visibility is locked" in the "[data-region='lockpopover']" "css_element"
+    And I should see "Locked for Group A: the group has 1 members." in the "[data-region='lockpopover']" "css_element"
+    When I press the escape key
+    Then "[data-region='lockpopover']" "css_element" should not be visible
+
+  Scenario: Editing a group with unsaved cells saves them first
+    Given I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0)"
+    And I click on "Bulk edit groups" "button"
+    And I click on "Columns" "button"
+    And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
+    And I press the escape key
+    And I set the field with xpath "//input[@aria-label='Group name, Group A']" to "Group Alpha"
+    And I click on "Edit" "button" in the "Group A" "table_row"
+    Then I should see "Unsaved changes in this group"
+    When I click on "Back" "button" in the "Unsaved changes in this group" "dialogue"
+    Then I should see "1 group(s) with unsaved changes"
+    When I click on "Edit" "button" in the "Group A" "table_row"
+    And I click on "Save and open" "button" in the "Unsaved changes in this group" "dialogue"
+    Then I should see "Group settings — Group Alpha"
+    And the field "Group name" matches value "Group Alpha"

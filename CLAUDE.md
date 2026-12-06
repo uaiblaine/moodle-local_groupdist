@@ -640,11 +640,14 @@ the same code; the divergences that cannot go to `main` are marked.
 - **A warning value goes with its last holder.** `runlog::pseudonymise_user()`
   and `pseudonymise_user_in_course()` call `erase_orphan_warning_values()`: an
   APART or SPLIT value no active row of the run holds becomes `''` with
-  `'erased' => true`, read as "value removed" (owner's decision, 2024100709);
+  `'erased' => true`, read through a sentence that names no value
+  (`warningaparterased`, `warningspliterased`; owner's decision, 2024100709);
   the upgrade to 2024100709 ran it over every run with a pseudonymised row,
   the restore runs it over the runs it wrote (`after_execute_course()`, for
   participants the backup did not carry), and the privacy provider's
-  userlist deletion pseudonymises with `$erase = false` and erases once.
+  userlist deletion pseudonymises with `$erase = false` and erases once. A
+  row whose account is `deleted = 1` holds nothing, as in the reader, and the
+  run is written only when a value was erased.
   A SPLIT value is the keep-together values joined with `' / '`, compared as
   a tuple: each part held apart does not keep it.
 - **Restore brings the log only with users and logs**, as the backup side asks,
@@ -713,8 +716,8 @@ the same code; the divergences that cannot go to `main` are marked.
   password text field (`param3 = 1`) is dropped from the offer AND refused in a
   new rule by `profilefields::may_rule_on()` (what the form, `get_preview`,
   `apply.php` and the task ask, through `access::refused_option()`), while
-  `is_allowed()` keeps accepting it so a recorded run's values stay unmasked.
-  Never fold the password check into `is_allowed()`. A
+  `is_allowed()` keeps accepting it: the log masks a recorded password rule on
+  its own, for every reader (`auditreader::is_password_field()`, read live). A
   checkbox field reads Yes/No from the `checkbox` flag `runlog` records in the
   rule snapshot, never from the field's current type.
 

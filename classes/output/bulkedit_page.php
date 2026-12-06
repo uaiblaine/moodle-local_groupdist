@@ -19,6 +19,7 @@ namespace local_groupdist\output;
 use core_group\customfield\group_handler;
 use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\fields;
+use local_groupdist\local\group_rules;
 
 /**
  * Bulk edit page: one table row per selected group, one column per group
@@ -107,6 +108,8 @@ class bulkedit_page implements \renderable, \templatable {
             }
             $columns[] = [
                 'key' => bulkedit_columns::field_key((int) $field->get('id')),
+                // The save web service's name for the cell ({@see \local_groupdist\external\save_group_fields}).
+                'field' => 'cf_' . $field->get('shortname'),
                 'fieldid' => (int) $field->get('id'),
                 'shortname' => $field->get('shortname'),
                 'label' => self::plain($field->get('name'), $fieldcontext),
@@ -198,7 +201,8 @@ class bulkedit_page implements \renderable, \templatable {
      *
      * Every value is plain text, escaped once by the template's double stash.
      * The cell carries its own column key, so the client can render it again
-     * through the same partial after the settings modal saves.
+     * through the same partial after the settings modal saves. A column this
+     * user edits in place ({@see editor()}) holds its editor instead of the text.
      *
      * @param string $key The core column key.
      * @param \stdClass $group The group record.
@@ -206,6 +210,9 @@ class bulkedit_page implements \renderable, \templatable {
      * @param int|null $seats The seats, or null when not set.
      * @param array $groupings Plain names of the group's groupings.
      * @param bool $messaging Whether the group's messaging is on.
+     * @param array $editing What this user edits: 'fields' (from {@see group_rules::editable_fields()}),
+     *   'keysloaded' (whether enrolment keys are in the page) and 'groupname' (the plain name, for the
+     *   editors' labels); [] for none.
      * @return array The cell context.
      */
     protected static function core_cell(
@@ -214,12 +221,14 @@ class bulkedit_page implements \renderable, \templatable {
         int $members,
         ?int $seats,
         array $groupings,
-        bool $messaging
+        bool $messaging,
+        array $editing = []
     ): array {
         $cell = [
             'key' => $key,
             'iscore' => true,
             'label' => get_string('column' . $key, 'local_groupdist'),
+            'field' => '',
             'istext' => false,
             'text' => '',
             'title' => '',
@@ -229,6 +238,24 @@ class bulkedit_page implements \renderable, \templatable {
             'pictureurl' => '',
             'islabels' => false,
             'labels' => [],
+            'iseditor' => false,
+            'istextinput' => false,
+            'ispasswordinput' => false,
+            'isselectinput' => false,
+            'ischeckboxinput' => false,
+            'value' => '',
+            'maxlength' => 0,
+            'options' => [],
+            'checked' => false,
+            'disabled' => false,
+            'editorlabel' => '',
+            'revealname' => '',
+            'revealshow' => '',
+            'revealhide' => '',
+            'islocked' => false,
+            'lockkind' => '',
+            'locklabel' => '',
+            'isunavailable' => false,
         ];
         switch ($key) {
             case 'freeseats':
@@ -257,14 +284,20 @@ class bulkedit_page implements \renderable, \templatable {
                     $cell['text'] = get_string('nopicture', 'local_groupdist');
                 }
                 break;
+            case 'idnumber':
+                $cell['istext'] = true;
+                $cell['text'] = (string) $group->idnumber;
+                $cell['title'] = (string) $group->idnumber;
+                break;
+            case 'enrolmentkey':
+                // Never drawn as text: the key is in the page only as its editor, and only while its column is shown.
+                $cell['istext'] = true;
+                $cell['ismuted'] = true;
+                $cell['text'] = get_string('enrolmentkeyreload', 'local_groupdist');
+                break;
             case 'visibility':
                 $cell['istext'] = true;
-                $cell['text'] = match ((int) $group->visibility) {
-                    GROUPS_VISIBILITY_ALL => get_string('visibilityall', 'group'),
-                    GROUPS_VISIBILITY_MEMBERS => get_string('visibilitymembers', 'group'),
-                    GROUPS_VISIBILITY_OWN => get_string('visibilityown', 'group'),
-                    default => get_string('visibilitynone', 'group'),
-                };
+                $cell['text'] = self::visibility_label((int) $group->visibility);
                 break;
             case 'participation':
                 $cell['istext'] = true;
@@ -285,6 +318,101 @@ class bulkedit_page implements \renderable, \templatable {
                 $cell['text'] = $time ? userdate($time, get_string('strftimedatetimeshort', 'core_langconfig')) : '';
                 break;
         }
+        if (in_array($key, $editing['fields'] ?? [], true)) {
+            $cell = self::editor($cell, $group, $members, $messaging, $editing);
+        }
+        return $cell;
+    }
+
+    /**
+     * The label core's form gives a membership visibility.
+     *
+     * @param int $visibility A GROUPS_VISIBILITY_* value.
+     * @return string The label.
+     */
+    protected static function visibility_label(int $visibility): string {
+        return match ($visibility) {
+            GROUPS_VISIBILITY_ALL => get_string('visibilityall', 'group'),
+            GROUPS_VISIBILITY_MEMBERS => get_string('visibilitymembers', 'group'),
+            GROUPS_VISIBILITY_OWN => get_string('visibilityown', 'group'),
+            default => get_string('visibilitynone', 'group'),
+        };
+    }
+
+    /**
+     * Turn a core column's cell into its editor, by the rules of
+     * {@see group_rules}, which the save applies again.
+     *
+     * Visibility and participation stay text with the lock button while the
+     * group has members (the count the page read; the save reads it again).
+     * Participation and messaging are drawn disabled and "Not available"
+     * while the visibility hides the membership. The enrolment key is a
+     * password input with the reveal button, present only when the page
+     * loaded the keys.
+     *
+     * @param array $cell The read-only cell context.
+     * @param \stdClass $group The group record.
+     * @param int $members The member count.
+     * @param bool $messaging Whether the group's messaging is on.
+     * @param array $editing As for {@see core_cell()}.
+     * @return array The cell context.
+     */
+    protected static function editor(array $cell, \stdClass $group, int $members, bool $messaging, array $editing): array {
+        $key = $cell['key'];
+        $names = ['column' => $cell['label'], 'group' => (string) ($editing['groupname'] ?? '')];
+        $locked = in_array($key, ['visibility', 'participation'], true) && $members > 0;
+        if ($locked) {
+            $cell['islocked'] = true;
+            $cell['lockkind'] = $key;
+            $cell['locklabel'] = $key === 'visibility'
+                ? get_string('lockbuttonvisibility', 'local_groupdist', $names['group'])
+                : get_string('lockbuttonparticipation', 'local_groupdist', $names['group']);
+            return $cell;
+        }
+        if ($key === 'enrolmentkey' && empty($editing['keysloaded'])) {
+            return $cell;
+        }
+        $cell['field'] = 'core_' . $key;
+        $cell['iseditor'] = true;
+        $cell['istext'] = false;
+        $cell['text'] = '';
+        $cell['title'] = '';
+        $cell['ismuted'] = false;
+        $cell['editorlabel'] = get_string('cellname', 'local_groupdist', $names);
+        switch ($key) {
+            case 'idnumber':
+                $cell['istextinput'] = true;
+                $cell['value'] = (string) $group->idnumber;
+                $cell['maxlength'] = group_rules::IDNUMBER_MAXLENGTH;
+                break;
+            case 'enrolmentkey':
+                $cell['ispasswordinput'] = true;
+                $cell['value'] = (string) $group->enrolmentkey;
+                $cell['maxlength'] = group_rules::ENROLMENTKEY_MAXLENGTH;
+                $cell['revealname'] = get_string('revealkeyname', 'local_groupdist', $names['group']);
+                $cell['revealshow'] = get_string('revealkeyshow', 'local_groupdist');
+                $cell['revealhide'] = get_string('revealkeyhide', 'local_groupdist');
+                break;
+            case 'visibility':
+                $cell['isselectinput'] = true;
+                $cell['value'] = (string) (int) $group->visibility;
+                $cell['options'] = array_map(fn(int $visibility): array => [
+                    'value' => $visibility,
+                    'label' => self::visibility_label($visibility),
+                    'selected' => $visibility === (int) $group->visibility,
+                ], group_rules::VISIBILITIES);
+                break;
+            case 'participation':
+            case 'messaging':
+                $on = $key === 'messaging' ? $messaging : !empty($group->participation);
+                $cell['ischeckboxinput'] = true;
+                $cell['checked'] = $on;
+                $cell['value'] = $on ? '1' : '0';
+                // Core turns both off under a visibility that hides the membership, and its form hides them.
+                $cell['isunavailable'] = group_rules::hides_membership((int) $group->visibility);
+                $cell['disabled'] = $cell['isunavailable'];
+                break;
+        }
         return $cell;
     }
 
@@ -300,6 +428,8 @@ class bulkedit_page implements \renderable, \templatable {
      * @param array $groupings Plain names of the group's groupings.
      * @param bool $messaging Whether the group's messaging is on.
      * @param string[] $shown Keys of the columns the user shows ([] marks none hidden).
+     * @param string[] $editable The group's own fields this user edits in place
+     *   ({@see group_rules::editable_fields()}); [] for none.
      * @return array The row context.
      */
     public static function build_row(
@@ -310,8 +440,17 @@ class bulkedit_page implements \renderable, \templatable {
         ?array $catalogue = null,
         array $groupings = [],
         bool $messaging = false,
-        array $shown = []
+        array $shown = [],
+        array $editable = []
     ): array {
+        $context = \core\context\course::instance($group->courseid);
+        $name = self::plain($group->name, $context);
+        $editing = [
+            'fields' => $editable,
+            // The keys reach the page only while their column is named shown: [] loads none, failing closed.
+            'keysloaded' => in_array('enrolmentkey', $shown, true),
+            'groupname' => $name,
+        ];
         $bynames = [];
         foreach ($fielddata as $data) {
             $bynames[$data->get_field()->get('shortname')] = $data;
@@ -334,6 +473,8 @@ class bulkedit_page implements \renderable, \templatable {
                     }
                 } else if ($column['isselect']) {
                     $selected = (int) $value;
+                    // The option index the select starts from, which the client compares edits with.
+                    $rawvalue = (string) $selected;
                     $options = array_map(function (array $option) use ($selected): array {
                         return $option + ['selected' => $option['value'] === $selected];
                     }, $options);
@@ -351,6 +492,11 @@ class bulkedit_page implements \renderable, \templatable {
             // A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
             $fieldcells[$column['key']] = array_merge($column, [
                 'iscore' => false,
+                'editorlabel' => get_string('cellname', 'local_groupdist', ['column' => $column['label'], 'group' => $name]),
+                'revealname' => $column['ispassword']
+                    ? get_string('revealname', 'local_groupdist', ['column' => $column['label'], 'group' => $name]) : '',
+                'revealshow' => get_string('revealshow', 'local_groupdist', $column['label']),
+                'revealhide' => get_string('revealhide', 'local_groupdist', $column['label']),
                 'value' => $rawvalue,
                 'displayvalue' => $displayvalue,
                 'checked' => $checked,
@@ -359,15 +505,15 @@ class bulkedit_page implements \renderable, \templatable {
             ]);
         }
 
-        // The cells after ID and Members, in the catalogue's order.
+        // The cells after ID and Members, in the catalogue's order; Group name has no cell of its own.
         $cells = [];
         $catalogue ??= array_map(fn(array $column): array => ['key' => $column['key'], 'core' => false], $columns);
         foreach ($catalogue as $column) {
-            if (in_array($column['key'], ['group', 'idnumber', 'members'], true)) {
+            if (in_array($column['key'], ['group', 'name', 'idnumber', 'members'], true)) {
                 continue;
             }
             if ($column['core']) {
-                $cell = self::core_cell($column['key'], $group, $members, $seats, $groupings, $messaging);
+                $cell = self::core_cell($column['key'], $group, $members, $seats, $groupings, $messaging, $editing);
             } else if (isset($fieldcells[$column['key']])) {
                 $cell = $fieldcells[$column['key']];
             } else {
@@ -379,11 +525,23 @@ class bulkedit_page implements \renderable, \templatable {
 
         $over = ($seats !== null && $members > $seats) ? $members - $seats : 0;
         $pictureurl = get_group_picture_url($group, $group->courseid, false);
-        $name = self::plain($group->name, \core\context\course::instance($group->courseid));
+        $nameeditable = in_array('name', $editable, true);
         return [
             'groupid' => (int) $group->id,
             'name' => $name,
+            // The row header's tooltip carries the internal id, which no column shows.
+            'rowtitle' => get_string('rowtitle', 'local_groupdist', ['name' => $name, 'id' => (int) $group->id]),
+            'nameeditable' => $nameeditable,
+            // The name editor holds the stored name, as core's form does: the plain one would drop multilang markup.
+            'rawname' => $nameeditable ? (string) $group->name : '',
+            'nameeditorlabel' => get_string('cellname', 'local_groupdist', [
+                'column' => get_string('columnname', 'local_groupdist'),
+                'group' => $name,
+            ]),
+            'namemaxlength' => group_rules::NAME_MAXLENGTH,
             'idnumber' => (string) $group->idnumber,
+            'visibility' => (int) $group->visibility,
+            'idcell' => self::core_cell('idnumber', $group, $members, $seats, $groupings, $messaging, $editing),
             'pictureurl' => $pictureurl ? $pictureurl->out(false) : '',
             'initial' => mb_strtoupper(mb_substr($name, 0, 1)),
             'members' => $members,
@@ -415,6 +573,7 @@ class bulkedit_page implements \renderable, \templatable {
         $groupings = self::read_groupings($groupids, $context);
         $offered = array_column($catalogue, 'key');
         $messaging = in_array('messaging', $offered, true) ? self::read_messaging($groupids, $context) : [];
+        $editable = group_rules::editable_fields($context);
 
         $rows = [];
         foreach ($groups as $group) {
@@ -427,10 +586,35 @@ class bulkedit_page implements \renderable, \templatable {
                 $catalogue,
                 $groupings[$id] ?? [],
                 isset($messaging[$id]),
-                $shown
+                $shown,
+                $editable
             );
         }
         return $rows;
+    }
+
+    /**
+     * The lock popover's options: core's four visibilities, each with what it
+     * lets course participants see. The popover marks the group's own one as
+     * current when it opens.
+     *
+     * @return array Key 'modes': list of value, label and description.
+     */
+    protected static function lock_popover_context(): array {
+        $modes = [];
+        foreach (group_rules::VISIBILITIES as $visibility) {
+            $modes[] = [
+                'value' => $visibility,
+                'label' => self::visibility_label($visibility),
+                'description' => match ($visibility) {
+                    GROUPS_VISIBILITY_ALL => get_string('lockmodeall', 'local_groupdist'),
+                    GROUPS_VISIBILITY_MEMBERS => get_string('lockmodemembers', 'local_groupdist'),
+                    GROUPS_VISIBILITY_OWN => get_string('lockmodeown', 'local_groupdist'),
+                    default => get_string('lockmodenone', 'local_groupdist'),
+                },
+            ];
+        }
+        return ['modes' => $modes];
     }
 
     /**
@@ -460,8 +644,9 @@ class bulkedit_page implements \renderable, \templatable {
                 'label' => $column['label'],
                 'checked' => in_array($column['key'], $shown, true),
                 'fixed' => $column['fixed'],
-                // Every core column is read-only in the table for now; the modal edits them.
-                'readonly' => !$column['fixed'] && ($column['core'] || !$column['editable']),
+                'readonly' => !$column['fixed'] && !$column['editable'],
+                // Group name adds no column: it makes the name in the first column editable.
+                'isname' => $column['key'] === 'name',
                 'isnew' => in_array($column['key'], $choice['new'], true),
             ];
             if ($column['core']) {
@@ -469,7 +654,7 @@ class bulkedit_page implements \renderable, \templatable {
             } else {
                 $menufields[] = $item;
             }
-            if (!in_array($column['key'], ['group', 'idnumber', 'members'], true)) {
+            if (!in_array($column['key'], ['group', 'name', 'idnumber', 'members'], true)) {
                 $headings[] = [
                     'key' => $column['key'],
                     'label' => $column['label'],
@@ -503,6 +688,9 @@ class bulkedit_page implements \renderable, \templatable {
             'knownids' => implode(',', $knownids),
             'seatslabel' => fields::get_seats_label(),
             'seatsshortname' => fields::SHORTNAME_SEATS,
+            'nameedit' => in_array('name', $shown, true),
+            'keysloaded' => in_array('enrolmentkey', $shown, true),
+            'lockpopover' => self::lock_popover_context(),
             'sesskey' => sesskey(),
         ];
     }

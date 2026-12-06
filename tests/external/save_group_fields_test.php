@@ -19,6 +19,7 @@ namespace local_groupdist\external;
 use core_external\external_api;
 use local_groupdist\local\fields;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -75,9 +76,9 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '12'],
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_LOCATION, 'value' => 'Room 101'],
-            ['groupid' => (int) $group2->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '8'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '12'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_LOCATION, 'value' => 'Room 101'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '8'],
         ]);
         $this->assertFalse($response['error']);
         $this->assertCount(3, $response['data']['saved']);
@@ -100,10 +101,10 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ]);
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => ''],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => ''],
         ]);
         $this->assertFalse($response['error']);
 
@@ -139,7 +140,7 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
 
         $changes = [];
         for ($i = 0; $i <= save_group_fields::MAX_CHANGES; $i++) {
-            $changes[] = ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '1'];
+            $changes[] = ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '1'];
         }
         $response = $this->call((int) $course->id, $changes);
         $this->assert_invalid_parameter($response, 'Too many changes in one call');
@@ -157,7 +158,7 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         [$course, $group1, , $teacher] = $this->make_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $changes = [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ];
 
         $this->setUser($student);
@@ -213,16 +214,16 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
     }
 
     /**
-     * Index a response's refused cells by "groupid:shortname".
+     * Index a response's refused cells by "groupid:field".
      *
      * @param array $response The raw response.
-     * @return array Map of "groupid:shortname" => message.
+     * @return array Map of "groupid:field" => message.
      */
     private function refused(array $response): array {
         $this->assertFalse($response['error'], $response['exception']->message ?? '');
         $refused = [];
         foreach ($response['data']['errors'] as $error) {
-            $refused[$error['groupid'] . ':' . $error['shortname']] = $error['message'];
+            $refused[$error['groupid'] . ':' . $error['field']] = $error['message'];
         }
         return $refused;
     }
@@ -239,14 +240,14 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $foreign->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $foreign->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ]);
         $this->assert_invalid_parameter($response, 'Group not in course: ' . $foreign->id);
         $this->assertNull($this->stored(fields::SHORTNAME_SEATS, (int) $foreign->id));
 
         // Control: the same cell for a group of the course is written.
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ]);
         $this->assertSame([], $this->refused($response));
         $this->assertSame(5.0, (float) $this->stored(fields::SHORTNAME_SEATS, (int) $group1->id)->decvalue);
@@ -279,7 +280,7 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
 
         \cache_helper::purge_by_definition('core', 'coursehiddengroups');
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $hidden->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $hidden->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ]);
         $this->assert_invalid_parameter($response, 'Group not in course: ' . $hidden->id);
         $this->assertNull($this->stored(fields::SHORTNAME_SEATS, (int) $hidden->id));
@@ -287,7 +288,7 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         // Control: the same caller writes a group every participant may see.
         \cache_helper::purge_by_definition('core', 'coursehiddengroups');
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '5'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '5'],
         ]);
         $this->assertSame([], $this->refused($response));
 
@@ -295,7 +296,7 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setAdminUser();
         \cache_helper::purge_by_definition('core', 'coursehiddengroups');
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $hidden->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '6'],
+            ['groupid' => (int) $hidden->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '6'],
         ]);
         $this->assertSame([], $this->refused($response));
         $this->assertSame(6.0, (float) $this->stored(fields::SHORTNAME_SEATS, (int) $hidden->id)->decvalue);
@@ -341,17 +342,17 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'temperature', 'value' => 'abc'],
-            ['groupid' => (int) $group2->id, 'shortname' => 'temperature', 'value' => '-3'],
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '-1'],
-            ['groupid' => (int) $group2->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '9'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_temperature', 'value' => 'abc'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_temperature', 'value' => '-3'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '-1'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '9'],
         ]);
 
         $refused = $this->refused($response);
-        $this->assertSame(get_string('err_numeric', 'form'), $refused[$group1->id . ':temperature'] ?? null);
+        $this->assertSame(get_string('err_numeric', 'form'), $refused[$group1->id . ':cf_temperature'] ?? null);
         $this->assertSame(
             get_string('minimumvalueerror', 'customfield_number', 0),
-            $refused[$group1->id . ':' . fields::SHORTNAME_SEATS] ?? null
+            $refused[$group1->id . ':cf_' . fields::SHORTNAME_SEATS] ?? null
         );
         $this->assertCount(2, $refused);
         $this->assertNull($this->stored('temperature', (int) $group1->id));
@@ -373,15 +374,15 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '2.5'],
-            ['groupid' => (int) $group2->id, 'shortname' => fields::SHORTNAME_SEATS, 'value' => '3'],
-            ['groupid' => (int) $group1->id, 'shortname' => 'weight', 'value' => '2.5'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '2.5'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '3'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_weight', 'value' => '2.5'],
         ]);
 
         $refused = $this->refused($response);
         $this->assertSame(
             get_string('errorseatswhole', 'local_groupdist'),
-            $refused[$group1->id . ':' . fields::SHORTNAME_SEATS] ?? null
+            $refused[$group1->id . ':cf_' . fields::SHORTNAME_SEATS] ?? null
         );
         $this->assertCount(1, $refused);
         $this->assertNull($this->stored(fields::SHORTNAME_SEATS, (int) $group1->id));
@@ -408,14 +409,14 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $ceiling = fields::number_ceiling();
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'budget', 'value' => (string) $ceiling],
-            ['groupid' => (int) $group2->id, 'shortname' => 'budget', 'value' => (string) ($ceiling - 1)],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_budget', 'value' => (string) $ceiling],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_budget', 'value' => (string) ($ceiling - 1)],
         ]);
 
         $refused = $this->refused($response);
         $this->assertSame(
             get_string('maximumvalueerror', 'customfield_number', $ceiling - 1),
-            $refused[$group1->id . ':budget'] ?? null
+            $refused[$group1->id . ':cf_budget'] ?? null
         );
         $this->assertCount(1, $refused);
         $this->assertNull($this->stored('budget', (int) $group1->id));
@@ -434,24 +435,24 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'quota', 'value' => '11'],
-            ['groupid' => (int) $group2->id, 'shortname' => 'quota', 'value' => '1'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_quota', 'value' => '11'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_quota', 'value' => '1'],
         ]);
         $refused = $this->refused($response);
         $this->assertSame(
             get_string('maximumvalueerror', 'customfield_number', format_float(10, 0)),
-            $refused[$group1->id . ':quota'] ?? null
+            $refused[$group1->id . ':cf_quota'] ?? null
         );
         $this->assertSame(
             get_string('minimumvalueerror', 'customfield_number', format_float(2, 0)),
-            $refused[$group2->id . ':quota'] ?? null
+            $refused[$group2->id . ':cf_quota'] ?? null
         );
         $this->assertNull($this->stored('quota', (int) $group1->id));
         $this->assertNull($this->stored('quota', (int) $group2->id));
 
         // Control: a value inside the range is written.
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'quota', 'value' => '10'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_quota', 'value' => '10'],
         ]);
         $this->assertSame([], $this->refused($response));
         $this->assertSame(10.0, (float) $this->stored('quota', (int) $group1->id)->decvalue);
@@ -468,12 +469,12 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'roomcode', 'value' => 'ABCDEFG'],
-            ['groupid' => (int) $group2->id, 'shortname' => 'roomcode', 'value' => 'ABC'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_roomcode', 'value' => 'ABCDEFG'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_roomcode', 'value' => 'ABC'],
         ]);
 
         $refused = $this->refused($response);
-        $this->assertSame(get_string('errormaxlength', 'customfield_text', 5), $refused[$group1->id . ':roomcode'] ?? null);
+        $this->assertSame(get_string('errormaxlength', 'customfield_text', 5), $refused[$group1->id . ':cf_roomcode'] ?? null);
         $this->assertCount(1, $refused);
         $this->assertNull($this->stored('roomcode', (int) $group1->id));
         // Control: the short value was written.
@@ -491,12 +492,12 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'tutor', 'value' => ''],
-            ['groupid' => (int) $group2->id, 'shortname' => 'tutor', 'value' => 'Ana'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_tutor', 'value' => ''],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_tutor', 'value' => 'Ana'],
         ]);
 
         $refused = $this->refused($response);
-        $this->assertSame(get_string('err_required', 'form'), $refused[$group1->id . ':tutor'] ?? null);
+        $this->assertSame(get_string('err_required', 'form'), $refused[$group1->id . ':cf_tutor'] ?? null);
         $this->assertCount(1, $refused);
         $this->assertNull($this->stored('tutor', (int) $group1->id));
         // Control: a value for the same required field was written.
@@ -514,12 +515,12 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'badge', 'value' => 'Blue'],
-            ['groupid' => (int) $group2->id, 'shortname' => 'badge', 'value' => 'Blue'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_badge', 'value' => 'Blue'],
+            ['groupid' => (int) $group2->id, 'field' => 'cf_badge', 'value' => 'Blue'],
         ]);
 
         $refused = $this->refused($response);
-        $this->assertSame(get_string('erroruniquevalues', 'core_customfield'), $refused[$group2->id . ':badge'] ?? null);
+        $this->assertSame(get_string('erroruniquevalues', 'core_customfield'), $refused[$group2->id . ':cf_badge'] ?? null);
         $this->assertCount(1, $refused);
         $this->assertSame('Blue', $this->stored('badge', (int) $group1->id)->charvalue);
         $this->assertNull($this->stored('badge', (int) $group2->id));
@@ -546,14 +547,14 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
 
         $this->setUser($teacher);
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'groupnotes', 'value' => 'nope'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_groupnotes', 'value' => 'nope'],
         ]);
-        $this->assert_invalid_parameter($response, 'Field not inline-editable: groupnotes');
+        $this->assert_invalid_parameter($response, 'Field not inline-editable: cf_groupnotes');
         $this->assertNull($this->stored('groupnotes', (int) $group1->id));
 
         // Control: an inline-editable field of the same group is written.
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => fields::SHORTNAME_LOCATION, 'value' => 'Lab 2'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_LOCATION, 'value' => 'Lab 2'],
         ]);
         $this->assertSame([], $this->refused($response));
         $this->assertSame('Lab 2', $this->stored(fields::SHORTNAME_LOCATION, (int) $group1->id)->charvalue);
@@ -580,16 +581,445 @@ final class save_group_fields_test extends \externallib_advanced_testcase {
         $this->setUser($teacher);
 
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'computed', 'value' => '4'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_computed', 'value' => '4'],
         ]);
-        $this->assert_invalid_parameter($response, 'Field not inline-editable: computed');
+        $this->assert_invalid_parameter($response, 'Field not inline-editable: cf_computed');
         $this->assertNull($this->stored('computed', (int) $group1->id));
 
         // Control: a number field typed by hand is written.
         $response = $this->call((int) $course->id, [
-            ['groupid' => (int) $group1->id, 'shortname' => 'typed', 'value' => '4'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_typed', 'value' => '4'],
         ]);
         $this->assertSame([], $this->refused($response));
         $this->assertSame(4.0, (float) $this->stored('typed', (int) $group1->id)->decvalue);
+    }
+
+    /**
+     * One cell of a group's own field.
+     *
+     * @param \stdClass $group The group.
+     * @param string $name The field, without the core_ prefix.
+     * @param string $value The posted value.
+     * @return array The change.
+     */
+    private function core(\stdClass $group, string $name, string $value): array {
+        return ['groupid' => (int) $group->id, 'field' => save_group_fields::CORE_PREFIX . $name, 'value' => $value];
+    }
+
+    /**
+     * The group row as it is stored now.
+     *
+     * @param \stdClass $group The group.
+     * @return \stdClass The row.
+     */
+    private function row(\stdClass $group): \stdClass {
+        global $DB;
+        return $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+    }
+
+    /**
+     * A group's own fields are saved, and the response carries the stored state.
+     */
+    public function test_core_fields_are_saved(): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', '  Ana & Bruno  '),
+            $this->core($group1, 'idnumber', 'G-1'),
+            $this->core($group1, 'visibility', (string) GROUPS_VISIBILITY_MEMBERS),
+            $this->core($group1, 'participation', '0'),
+        ]);
+
+        $this->assertSame([], $this->refused($response));
+        $row = $this->row($group1);
+        $this->assertSame('Ana & Bruno', $row->name);
+        $this->assertSame('G-1', $row->idnumber);
+        $this->assertSame(GROUPS_VISIBILITY_MEMBERS, (int) $row->visibility);
+        $this->assertSame(0, (int) $row->participation);
+        $this->assertCount(4, $response['data']['saved']);
+        $this->assertCount(1, $response['data']['groups']);
+        $state = $response['data']['groups'][0];
+        $this->assertSame((int) $group1->id, $state['groupid']);
+        $this->assertSame('Ana & Bruno', $state['name']);
+        $this->assertSame('Ana & Bruno', $state['displayname']);
+        $this->assertSame('G-1', $state['idnumber']);
+        $this->assertSame(GROUPS_VISIBILITY_MEMBERS, $state['visibility']);
+        $this->assertFalse($state['participation']);
+    }
+
+    /**
+     * Visibility and participation are locked once the group has members: a
+     * change is refused, and the other cells of the group are still saved.
+     */
+    public function test_a_locked_setting_refuses_a_change(): void {
+        $this->resetAfterTest();
+        [$course, $group1, $group2, $teacher] = $this->make_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'visibility', (string) GROUPS_VISIBILITY_NONE),
+            $this->core($group1, 'participation', '0'),
+            $this->core($group1, 'name', 'Renamed'),
+            // Control: the empty group's settings change.
+            $this->core($group2, 'visibility', (string) GROUPS_VISIBILITY_NONE),
+        ]);
+
+        $refused = $this->refused($response);
+        $locked = get_string('errorlockedmembers', 'local_groupdist');
+        $this->assertSame($locked, $refused[$group1->id . ':core_visibility'] ?? null);
+        $this->assertSame($locked, $refused[$group1->id . ':core_participation'] ?? null);
+        $this->assertCount(2, $refused);
+        $row = $this->row($group1);
+        $this->assertSame(GROUPS_VISIBILITY_ALL, (int) $row->visibility);
+        $this->assertSame(1, (int) $row->participation);
+        $this->assertSame('Renamed', $row->name);
+        $this->assertSame(GROUPS_VISIBILITY_NONE, (int) $this->row($group2)->visibility);
+    }
+
+    /**
+     * The lock refuses a change, not the stored value: a locked group's
+     * current settings travel back unrefused.
+     */
+    public function test_a_locked_setting_accepts_its_stored_value(): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'visibility', (string) GROUPS_VISIBILITY_ALL),
+            $this->core($group1, 'participation', '1'),
+        ]);
+
+        $this->assertSame([], $this->refused($response));
+    }
+
+    /**
+     * Participation and messaging cannot be switched on under a visibility
+     * that hides the membership, because core would turn them off; a save
+     * that also makes the group visible may.
+     */
+    public function test_participation_needs_a_visibility_that_shows_the_membership(): void {
+        $this->resetAfterTest();
+        [$course, , , $teacher] = $this->make_course();
+        $hidden = $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'visibility' => GROUPS_VISIBILITY_OWN,
+            'participation' => false,
+        ]);
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($hidden, 'participation', '1'),
+            $this->core($hidden, 'messaging', '1'),
+        ]);
+        $refused = $this->refused($response);
+        $message = get_string('errorhiddenvisibility', 'local_groupdist');
+        $this->assertSame($message, $refused[$hidden->id . ':core_participation'] ?? null);
+        $this->assertSame($message, $refused[$hidden->id . ':core_messaging'] ?? null);
+        $this->assertSame(0, (int) $this->row($hidden)->participation);
+
+        // Control: with the visibility shown in the same save, both are written.
+        $response = $this->call((int) $course->id, [
+            $this->core($hidden, 'visibility', (string) GROUPS_VISIBILITY_ALL),
+            $this->core($hidden, 'participation', '1'),
+            $this->core($hidden, 'messaging', '1'),
+        ]);
+        $this->assertSame([], $this->refused($response));
+        $this->assertSame(1, (int) $this->row($hidden)->participation);
+        $this->assertTrue($response['data']['groups'][0]['messaging']);
+        $this->assertTrue($response['data']['groups'][0]['conversationcreated']);
+    }
+
+    /**
+     * Without moodle/course:changeidnumber the ID number is not the caller's
+     * to send: the whole call is refused before anything is written.
+     */
+    public function test_the_idnumber_needs_its_capability(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $context = \core\context\course::instance($course->id);
+        $changes = [
+            $this->core($group1, 'name', 'Renamed'),
+            $this->core($group1, 'idnumber', 'G-1'),
+        ];
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:changeidnumber', CAP_PROHIBIT, $roleid, $context->id, true);
+        $this->setUser($teacher);
+        $this->assert_invalid_parameter($this->call((int) $course->id, $changes), 'Field not inline-editable: core_idnumber');
+        $this->assertSame($group1->name, $this->row($group1)->name);
+
+        // Control: with the capability the same call saves both.
+        assign_capability('moodle/course:changeidnumber', CAP_ALLOW, $roleid, $context->id, true);
+        $this->assertSame([], $this->refused($this->call((int) $course->id, $changes)));
+        $this->assertSame('G-1', $this->row($group1)->idnumber);
+    }
+
+    /**
+     * Group messaging is offered only where core lets the caller create group
+     * conversations.
+     */
+    public function test_messaging_needs_core_permission(): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $changes = [$this->core($group1, 'messaging', '1')];
+        $this->setUser($teacher);
+
+        set_config('messaging', 0);
+        $this->assert_invalid_parameter($this->call((int) $course->id, $changes), 'Field not inline-editable: core_messaging');
+
+        // Control: with messaging on, the conversation is created.
+        set_config('messaging', 1);
+        $response = $this->call((int) $course->id, $changes);
+        $this->assertSame([], $this->refused($response));
+        $this->assertTrue($response['data']['groups'][0]['conversationcreated']);
+        $context = \core\context\course::instance($course->id);
+        $this->assertTrue(\core_message\api::is_conversation_area_enabled('core_group', 'groups', $group1->id, $context->id));
+    }
+
+    /**
+     * A save that leaves messaging out keeps the group's conversation on:
+     * groups_update_group() reads enablemessaging unguarded.
+     */
+    public function test_a_partial_save_keeps_messaging_on(): void {
+        $this->resetAfterTest();
+        [$course, , , $teacher] = $this->make_course();
+        $this->setAdminUser();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'enablemessaging' => 1]);
+        $context = \core\context\course::instance($course->id);
+        $this->assertTrue(\core_message\api::is_conversation_area_enabled('core_group', 'groups', $group->id, $context->id));
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [$this->core($group, 'name', 'Renamed')]);
+
+        $this->assertSame([], $this->refused($response));
+        $this->assertTrue(\core_message\api::is_conversation_area_enabled('core_group', 'groups', $group->id, $context->id));
+        $this->assertTrue($response['data']['groups'][0]['messaging']);
+        $this->assertFalse($response['data']['groups'][0]['conversationcreated']);
+
+        // Control: a save that sends messaging off turns it off.
+        $this->call((int) $course->id, [$this->core($group, 'messaging', '0')]);
+        $this->assertFalse(\core_message\api::is_conversation_area_enabled('core_group', 'groups', $group->id, $context->id));
+    }
+
+    /**
+     * The name rules: required, bounded, unique; a name still held by a group
+     * this call renames is reported as a swap.
+     */
+    public function test_name_rules(): void {
+        $this->resetAfterTest();
+        [$course, $group1, $group2, $teacher] = $this->make_course();
+        $group3 = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Third']);
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', '   '),
+            $this->core($group2, 'name', str_repeat('x', 255)),
+            $this->core($group3, 'name', $group1->name),
+        ]);
+        $refused = $this->refused($response);
+        $this->assertSame(get_string('required'), $refused[$group1->id . ':core_name'] ?? null);
+        $this->assertSame(get_string('maximumchars', '', 254), $refused[$group2->id . ':core_name'] ?? null);
+        $this->assertSame(get_string('groupnameexists', 'group', $group1->name), $refused[$group3->id . ':core_name'] ?? null);
+        $this->assertSame('Third', $this->row($group3)->name);
+
+        // A swap: each name is still the other's when its group is checked, so both wait.
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', $group2->name),
+            $this->core($group2, 'name', $group1->name),
+        ]);
+        $refused = $this->refused($response);
+        $this->assertSame(
+            get_string('errornamepending', 'local_groupdist', $group2->name),
+            $refused[$group1->id . ':core_name'] ?? null
+        );
+        $this->assertSame(
+            get_string('errornamepending', 'local_groupdist', $group1->name),
+            $refused[$group2->id . ':core_name'] ?? null
+        );
+
+        // Control: a free name of the maximum length is saved.
+        $long = str_repeat('y', 254);
+        $this->assertSame([], $this->refused($this->call((int) $course->id, [$this->core($group1, 'name', $long)])));
+        $this->assertSame($long, $this->row($group1)->name);
+    }
+
+    /**
+     * The ID number rules: bounded and unique in the course; clearing it is allowed.
+     */
+    public function test_idnumber_rules(): void {
+        $this->resetAfterTest();
+        [$course, $group1, $group2, $teacher] = $this->make_course();
+        $this->setUser($teacher);
+        $this->assertSame([], $this->refused($this->call((int) $course->id, [$this->core($group1, 'idnumber', 'A')])));
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group2, 'idnumber', 'A'),
+        ]);
+        $this->assertSame(get_string('idnumbertaken'), $this->refused($response)[$group2->id . ':core_idnumber'] ?? null);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'idnumber', 'B'),
+            $this->core($group2, 'idnumber', 'A'),
+        ]);
+        $refused = $this->refused($response);
+        // Group 1 is saved first, so group 2 finds A free.
+        $this->assertSame([], $refused);
+        $this->assertSame('B', $this->row($group1)->idnumber);
+        $this->assertSame('A', $this->row($group2)->idnumber);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'idnumber', 'A'),
+            $this->core($group2, 'idnumber', 'B'),
+        ]);
+        $this->assertSame(
+            get_string('erroridnumberpending', 'local_groupdist'),
+            $this->refused($response)[$group1->id . ':core_idnumber'] ?? null
+        );
+
+        $response = $this->call((int) $course->id, [$this->core($group1, 'idnumber', str_repeat('z', 101))]);
+        $this->assertSame(get_string('maximumchars', '', 100), $this->refused($response)[$group1->id . ':core_idnumber'] ?? null);
+
+        // Control: clearing is allowed.
+        $this->assertSame([], $this->refused($this->call((int) $course->id, [$this->core($group1, 'idnumber', '')])));
+        $this->assertSame('', $this->row($group1)->idnumber);
+    }
+
+    /**
+     * The enrolment key rules: the column's width, the site's policy and
+     * uniqueness in the course.
+     */
+    public function test_enrolment_key_rules(): void {
+        $this->resetAfterTest();
+        [$course, $group1, $group2, $teacher] = $this->make_course();
+        set_config('groupenrolmentkeypolicy', 1);
+        $this->setUser($teacher);
+        $strong = 'Strong-Key-42!';
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'enrolmentkey', 'weak'),
+            $this->core($group2, 'enrolmentkey', str_repeat('A', 51)),
+        ]);
+        $refused = $this->refused($response);
+        $policy = $refused[$group1->id . ':core_enrolmentkey'] ?? '';
+        $this->assertNotEmpty($policy);
+        // Core builds the policy message as HTML; the client writes it as text.
+        $this->assertStringNotContainsString('<', $policy);
+        $this->assertSame(get_string('maximumchars', '', 50), $refused[$group2->id . ':core_enrolmentkey'] ?? null);
+        $this->assertSame('', (string) $this->row($group1)->enrolmentkey);
+
+        $this->assertSame([], $this->refused($this->call((int) $course->id, [$this->core($group1, 'enrolmentkey', $strong)])));
+        $this->assertSame($strong, $this->row($group1)->enrolmentkey);
+        $response = $this->call((int) $course->id, [$this->core($group2, 'enrolmentkey', $strong)]);
+        $this->assertSame(
+            get_string('enrolmentkeyalreadyinuse', 'group'),
+            $this->refused($response)[$group2->id . ':core_enrolmentkey'] ?? null
+        );
+
+        // Control: with the policy off, a short key is saved.
+        set_config('groupenrolmentkeypolicy', 0);
+        $this->assertSame([], $this->refused($this->call((int) $course->id, [$this->core($group2, 'enrolmentkey', 'weak')])));
+        $this->assertSame('weak', $this->row($group2)->enrolmentkey);
+    }
+
+    /**
+     * A visibility outside core's four fails the whole call before any write.
+     *
+     * @param string $value The posted visibility.
+     */
+    #[DataProvider('invalid_visibility_provider')]
+    public function test_an_invalid_visibility_fails_the_call(string $value): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', 'Renamed'),
+            $this->core($group1, 'visibility', $value),
+        ]);
+
+        $this->assert_invalid_parameter($response, 'Invalid option for core_visibility');
+        $this->assertSame($group1->name, $this->row($group1)->name);
+    }
+
+    /**
+     * Visibilities core does not know.
+     *
+     * @return array Cases.
+     */
+    public static function invalid_visibility_provider(): array {
+        return [
+            'above' => ['4'],
+            'negative' => ['-1'],
+            'padded' => ['01'],
+            'text' => ['all'],
+            'empty' => [''],
+        ];
+    }
+
+    /**
+     * A field name outside the two prefixes, or a group field the table does
+     * not edit, fails the whole call; a custom field whose shortname is "name"
+     * is a custom field.
+     */
+    public function test_the_field_vocabulary(): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $this->create_group_field('text', 'name', ['maxlength' => 20, 'displaysize' => 20]);
+        $this->setUser($teacher);
+
+        foreach (['name', 'core_description', 'core_picture', 'core_id', 'core_courseid', 'xx_name'] as $field) {
+            $response = $this->call((int) $course->id, [
+                ['groupid' => (int) $group1->id, 'field' => $field, 'value' => 'x'],
+            ]);
+            $this->assert_invalid_parameter($response, 'Field not inline-editable: ' . $field);
+        }
+        $this->assertSame($group1->name, $this->row($group1)->name);
+
+        // Control: cf_name is the custom field, and leaves the group's name alone.
+        $response = $this->call((int) $course->id, [
+            ['groupid' => (int) $group1->id, 'field' => 'cf_name', 'value' => 'Custom'],
+        ]);
+        $this->assertSame([], $this->refused($response));
+        $this->assertSame('Custom', $this->stored('name', (int) $group1->id)->charvalue);
+        $this->assertSame($group1->name, $this->row($group1)->name);
+        $this->assertSame([], $response['data']['groups']);
+    }
+
+    /**
+     * Custom fields sent with a group's own field are written by the same
+     * save, and a refused custom cell does not stop the core cell.
+     */
+    public function test_custom_fields_ride_with_a_core_field(): void {
+        $this->resetAfterTest();
+        [$course, $group1, , $teacher] = $this->make_course();
+        $this->setUser($teacher);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', 'Renamed'),
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '7'],
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_LOCATION, 'value' => 'Lab'],
+        ]);
+        $this->assertSame([], $this->refused($response));
+        $this->assertSame('Renamed', $this->row($group1)->name);
+        $this->assertSame(7.0, (float) $this->stored(fields::SHORTNAME_SEATS, (int) $group1->id)->decvalue);
+        $this->assertSame('Lab', $this->stored(fields::SHORTNAME_LOCATION, (int) $group1->id)->charvalue);
+
+        $response = $this->call((int) $course->id, [
+            $this->core($group1, 'name', 'Again'),
+            ['groupid' => (int) $group1->id, 'field' => 'cf_' . fields::SHORTNAME_SEATS, 'value' => '-1'],
+        ]);
+        $refused = $this->refused($response);
+        $this->assertArrayHasKey($group1->id . ':cf_' . fields::SHORTNAME_SEATS, $refused);
+        $this->assertCount(1, $refused);
+        $this->assertSame('Again', $this->row($group1)->name);
+        $this->assertSame(7.0, (float) $this->stored(fields::SHORTNAME_SEATS, (int) $group1->id)->decvalue);
     }
 }

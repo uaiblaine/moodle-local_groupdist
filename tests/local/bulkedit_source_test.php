@@ -67,6 +67,7 @@ final class bulkedit_source_test extends \basic_testcase {
      * the new one.
      *
      * Changes that must make it fail: clear every saved key; mark every refused key.
+     * The saved baseline itself moves for every saved cell (setSaved() in bulkedit.js), edited since or not.
      *
      * @return void
      */
@@ -77,7 +78,11 @@ final class bulkedit_source_test extends \basic_testcase {
             '/const unchanged = \(item\) => state\.dirty\.get\(keyOf\(item\)\) === sent\.get\(keyOf\(item\)\);/',
             $body
         );
-        $this->assertStringContainsString('response.saved.filter(unchanged).forEach(', $body);
+        // Every saved cell moves its baseline; only one still holding the value sent leaves the dirty set.
+        $this->assertMatchesRegularExpression(
+            '/const current = unchanged\(item\);\s*if \(current\) \{\s*state\.dirty\.delete\(keyOf\(item\)\);/',
+            $body
+        );
         $this->assertStringContainsString('response.errors.filter(unchanged).forEach(', $body);
         // The values compared are the ones the request carried, not the server's echo.
         $this->assertMatchesRegularExpression('/const sent = new Map\(sentchanges\.map\(/', $body);

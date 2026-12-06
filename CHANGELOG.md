@@ -46,6 +46,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   preference `local_groupdist_bulkedit_columns`, and a custom field created later arrives shown
   and marked *New* until the user next changes the columns. The upgrade moves every user's
   `local_groupdist_bulkedit_hiddencols` into it and removes the old preference (2024100712).
+- **Bulk edit: the group's own fields in place** (stage 2 of the bulk edit columns proposal, kept on the `main` branch). The table now edits
+  the group name (in the first column, while *Group name* is chosen in *Columns*, with a *Was:*
+  line under the editor), the ID number (for holders of `moodle/course:changeidnumber`; read-only
+  otherwise, and the internal id moves to the name's tooltip), the enrolment key (a password input
+  with a show/hide button, as password custom fields now have too), the membership visibility,
+  participation and group messaging (where core lets the user switch it). Each value is checked
+  by the rules of core's group form, shared with the settings modal: a unique name and ID number
+  (a swap in one save is refused, naming the reason), the enrolment key's length, policy and
+  uniqueness, visibility and participation locked once the group has members (a lock button opens
+  a popover saying why and how to change it anyway), participation and messaging off while the
+  visibility hides the membership. A group whose own fields change is written by one
+  `groups_update_group()` call, which keeps its messaging state; turning messaging on creates the
+  group conversation with every member, and the save says so. An unsaved cell is tinted with a
+  pencil mark, the row gets a pencil too, an editor set back to its saved value is no longer
+  unsaved, and *Edit* on a row with unsaved cells saves them first. The enrolment keys reach the
+  page only while their column is shown. The save web service names a cell by `field`,
+  `core_<name>` or `cf_<shortname>`, instead of `shortname` (2024100713).
 
 ### Changed
 

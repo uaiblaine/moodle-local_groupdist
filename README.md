@@ -28,7 +28,8 @@ changed since the preview. Large runs (> 500 memberships) apply in the
 background with a progress indicator.
 
 A **Bulk edit groups** action complements the flow: a table of the selected
-groups for editing seats, location and any other group custom field inline,
+groups for editing the group's name, ID number, enrolment key, visibility,
+participation, messaging, seats, location and any other group custom field inline,
 with mass-apply, overbooking indicators and a per-row modal carrying every
 setting of core's own group edit form.
 
@@ -120,12 +121,22 @@ a table of the selected groups (picture, name, ids, member count and every
 group custom field) with inline editing, a mass-apply control for the seats
 field, an empty-seats filter and a dynamic red indicator when a group's member
 count exceeds its seats. A **Columns** menu adds the other group fields as
-read-only columns (free seats, description, picture, visibility, participation,
-group messaging, groupings, created and modified), offers three sets
-(*Distribution*, *Access*, *Identity*) and *Default columns*, and remembers each
-user's choice; a custom field added later appears shown, marked *New*. Saves travel
-through a chunked web service — only changed cells are sent, at most 200 per
-request. The per-row **Edit** button opens the group's settings in a modal
+columns (group name, enrolment key, free seats, description, picture,
+visibility, participation, group messaging, groupings, created and modified),
+offers three sets (*Distribution*, *Access*, *Identity*) and *Default columns*,
+and remembers each user's choice; a custom field added later appears shown,
+marked *New*. The group's own fields are edited in place under the rules of
+core's group form: the name (required, unique in the course), the ID number
+(unique, and only with `moodle/course:changeidnumber`), the enrolment key (the
+site's key policy, unique in the course, and in the page only while its column
+is shown), the visibility, participation and group messaging (only where core
+lets the user create group conversations). Once a group has members, its
+visibility and participation are locked, as core locks them, and a lock button
+explains why and how to change them; participation and messaging are not
+available under a visibility that hides the membership. Saves travel through a
+chunked web service — only changed cells are sent, at most 200 per request,
+and a cell the rules refuse is marked and stays unsaved. The per-row **Edit**
+button saves the row's unsaved cells first, then opens the group's settings in a modal
 carrying every element of core's own group edit form: name, ID number,
 description, enrolment key, group membership visibility and participation,
 messaging, the current picture and a new-picture upload, plus all custom

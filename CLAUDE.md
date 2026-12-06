@@ -114,7 +114,11 @@ classes/
                              ARE enumerated; menu <= 25, search beyond)
   external/save_group_fields.php Chunked bulk-edit save (dirty cells only,
                              MAX_CHANGES=200 per call; client chunks at 100);
+                             cells named core_<field> or cf_<shortname>;
                              refused cells come back in an `errors` list
+  local/group_rules.php      The rules of core's group form for a group's own
+                             fields (name, ID number, key, lock, visibility),
+                             asked by the inline save AND the settings modal
   output/bulkedit_page.php   Table context builder (also refreshes one row
                              after the settings modal saves)
   form/group_settings_form.php Dynamic-form modal carrying every element of
@@ -539,6 +543,24 @@ reviews).
   absent from `known` is "new" and shown. Core cells are re-rendered after the
   settings modal through the `bulkedit_corecell` partial, the same one the page
   draws, so a cell looks the same either way.
+- **A group's own fields have one rule set, `group_rules`, for both doors.**
+  The inline save and the settings modal ask it; neither carries a copy.
+  `groups_update_group()` checks only the ID number, so a caller that skips the
+  rules writes what it is given. Traps it closes: the record must carry
+  `enablemessaging` (the current state when the save does not set it), or
+  `groups_update_group()` turns the conversation off; the visibility and
+  participation lock reads `{groups_members}` when the save runs, never the
+  count the page drew, and refuses a *change* only, so a locked group's stored
+  value round-trips; uniqueness is checked one group at a time against fresh
+  rows, and a holder whose own rename is still waiting in the same call gets
+  `errornamepending`/`erroridnumberpending` (a group leaves that set once
+  reached, unless refused for waiting on another, so both sides of a swap say
+  so). The enrolment keys reach the page only while their column is named in
+  the shown set (`keysloaded`, closed on `[]`); showing the column reloads the
+  page. Core builds the key policy message as HTML; `group_rules` returns it as
+  plain text, because the table writes messages with `textContent`.
+  The save's field vocabulary prefixes every cell (`core_name`, `cf_name`), so a
+  custom field whose shortname is a group column cannot be taken for it.
 - **Bulk edit saves are payload-bounded by design**: only dirty cells travel,
   the client slices sequential chunks of 100 and `save_group_fields` rejects
   calls above `MAX_CHANGES` (200). Partial cell saves are safe because

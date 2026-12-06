@@ -360,6 +360,40 @@ final class group_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The row the modal returns carries the enrolment key only while the user
+     * shows its column, as the page does.
+     *
+     * @return void
+     */
+    public function test_the_returned_row_carries_the_key_only_while_shown(): void {
+        [, $group] = $this->setup_course();
+        $submitted = [
+            'name' => $group->name,
+            'idnumber' => '',
+            'description_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => 0],
+            'enrolmentkey' => 'Str0ng!key',
+            'visibility' => GROUPS_VISIBILITY_ALL,
+            'participation' => 1,
+        ];
+        $key = function (array $row): ?array {
+            $cells = array_column(array_filter($row['cells'], fn(array $cell): bool => $cell['iscore']), null, 'key');
+            return $cells['enrolmentkey'] ?? null;
+        };
+
+        set_user_preference(\local_groupdist\local\bulkedit_columns::PREFERENCE, 'members;*');
+        $form = $this->make_form((int) $group->id, $submitted);
+        $this->assertTrue($form->is_validated(), 'Did not validate: ' . json_encode($this->mform($form)->_errors));
+        $row = $form->process_dynamic_submission();
+        $this->assertStringNotContainsString('Str0ng!key', json_encode($row));
+
+        // Control: with the column shown the key is the editor's value.
+        set_user_preference(\local_groupdist\local\bulkedit_columns::PREFERENCE, 'members,enrolmentkey;*');
+        $form = $this->make_form((int) $group->id, $submitted);
+        $this->assertTrue($form->is_validated());
+        $this->assertSame('Str0ng!key', $key($form->process_dynamic_submission())['value']);
+    }
+
+    /**
      * Opening the modal and saving it untouched must change nothing: an element
      * that renders empty where the record holds a value would wipe that value
      * on the next save.

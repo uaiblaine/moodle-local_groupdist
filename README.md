@@ -118,8 +118,12 @@ Usage
 Select groups under *Participants → Groups* and press **Bulk edit groups**:
 a table of the selected groups (picture, name, ids, member count and every
 group custom field) with inline editing, a mass-apply control for the seats
-field, an empty-seats filter, per-user collapsible columns and a dynamic
-red indicator when a group's member count exceeds its seats. Saves travel
+field, an empty-seats filter and a dynamic red indicator when a group's member
+count exceeds its seats. A **Columns** menu adds the other group fields as
+read-only columns (free seats, description, picture, visibility, participation,
+group messaging, groupings, created and modified), offers three sets
+(*Distribution*, *Access*, *Identity*) and *Default columns*, and remembers each
+user's choice; a custom field added later appears shown, marked *New*. Saves travel
 through a chunked web service — only changed cells are sent, at most 200 per
 request. The per-row **Edit** button opens the group's settings in a modal
 carrying every element of core's own group edit form: name, ID number,
@@ -241,8 +245,11 @@ The plugin keeps personal data in two tables, the audit log:
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group
 memberships of each run into core's `groups_members` table, stamped with its
-component, and stores one user preference (the columns collapsed on the bulk
-edit table).
+component, and stores one user preference, `local_groupdist_bulkedit_columns`
+(the columns the user shows on the bulk edit table and the custom fields the
+user has seen there), kept until the user changes it or is deleted. Upgrading
+from an earlier release moves the old `local_groupdist_bulkedit_hiddencols`
+preference into it and removes the old one.
 
 All of it is covered by the Privacy API: a data request exports the user's
 runs, participations and the memberships the plugin added; a deletion request

@@ -17,8 +17,8 @@
  * Bulk edit table behaviour: dirty tracking, chunked saves (only changed
  * cells travel, at most CHUNK_SIZE per request, sequentially) with per-cell
  * validation messages, mass apply for the seats field, empty-seats filter,
- * per-user column visibility and the dynamic overbooking indicator on the
- * members column.
+ * the Columns menu with its per-user preference, and the dynamic overbooking
+ * indicator and free seats.
  *
  * @module     local_groupdist/bulkedit
  * @copyright  2026 Anderson Blaine
@@ -29,6 +29,7 @@ import Ajax from 'core/ajax';
 import ModalForm from 'core_form/modalform';
 import Mustache from 'core/mustache';
 import Notification from 'core/notification';
+import Templates from 'core/templates';
 import Tooltip from 'theme_boost/bootstrap/tooltip';
 import {add as addToast} from 'core/toast';
 import {getString} from 'core/str';
@@ -43,21 +44,28 @@ const SELECTORS = {
     MASSVALUE: '[data-region="massvalue"]',
     MASSAPPLY: '[data-action="massapply"]',
     FILTER: '[data-action="filterempty"]',
+    MENUBUTTON: '[data-action="columnsmenu"]',
+    MENUITEM: '.local-groupdist-menu-item',
     TOGGLECOL: '[data-action="togglecol"]',
-    HIDDENCOUNT: '[data-region="hiddencount"]',
+    COLUMNSET: '[data-action="columnset"]',
+    DEFAULTCOLUMNS: '[data-action="defaultcolumns"]',
+    NEWHINT: '.local-groupdist-menu-hint-new',
+    TABLECELLS: 'th[data-colkey], td[data-colkey]',
     EDITGROUP: '[data-action="editgroup"]',
     SAVE: '[data-action="save"]',
     BACK: '[data-action="backtogroups"]',
     DIRTYCOUNT: '[data-region="dirtycount"]',
     TOOLTIPS: '[data-bs-toggle="tooltip"]',
-    IDCELL: 'td[data-colkey="id"]',
+    IDCELL: 'td[data-colkey="idnumber"]',
     IDBADGE: '.local-groupdist-idn',
     CELLERROR: '[data-region="cellerror"]',
     COLUMNMENU: '[data-region="columnmenu"]',
 };
 
 const CHUNK_SIZE = 100;
-const PREFERENCE = 'local_groupdist_bulkedit_hiddencols';
+const PREFERENCE = 'local_groupdist_bulkedit_columns';
+// The user_preferences value column's length ({@see bulkedit_columns::MAX_LENGTH} in PHP).
+const PREFERENCE_MAX = 1333;
 
 // The tooltips this module created, by element. Bootstrap 4 (Moodle 4.5) has
 // no Tooltip.getInstance(), so this is how one is found again to dispose of it.
@@ -77,7 +85,13 @@ const state = {
     seatsshortname: '',
     // Map of "groupid:shortname" => value, holding ONLY changed cells.
     dirty: new Map(),
-    hiddencols: new Set(),
+    // Keys of the columns shown, and of the default columns.
+    shown: new Set(),
+    defaultkeys: [],
+    // Ids of every group custom field: what the user has seen once they choose.
+    knownids: [],
+    // Columns a refused cell opened for this visit only, never stored.
+    opened: new Set(),
     // True while save() has requests in flight.
     saving: false,
 };
@@ -120,6 +134,13 @@ const syncRowIndicators = (row) => {
     const badge = memcell.querySelector(SELECTORS.OVERBADGE);
     badge.hidden = over === 0;
     badge.textContent = '+' + over;
+
+    // Free seats follow the seats being typed, as the overbooking badge does.
+    const free = row.querySelector('td[data-corecell="freeseats"] .local-groupdist-coretext');
+    if (free) {
+        free.textContent = seats === null ? '' : String(seats - members);
+        free.classList.toggle('local-groupdist-coretext-danger', seats !== null && seats < members);
+    }
 };
 
 /**
@@ -156,13 +177,10 @@ const showCellError = (cell, message) => {
     field.classList.add('is-invalid');
     field.setAttribute('aria-invalid', 'true');
     field.setAttribute('aria-describedby', feedback.id);
-    if (state.hiddencols.has(cell.dataset.colkey)) {
-        // A refused cell in a collapsed column could not be seen or corrected, so the column opens.
-        setColumnVisible(cell.dataset.colkey, true, false);
-        const toggle = document.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + CSS.escape(cell.dataset.colkey) + '"]');
-        if (toggle) {
-            toggle.checked = true;
-        }
+    if (!state.shown.has(cell.dataset.colkey)) {
+        // A refused cell in a hidden column could not be seen or corrected, so the column opens for this visit.
+        state.opened.add(cell.dataset.colkey);
+        drawColumns();
     }
 };
 
@@ -234,27 +252,158 @@ const applyFilter = () => {
 };
 
 /**
- * Show or hide one column and persist the preference.
+ * Encode the user's choice as the stored preference value.
  *
- * @param {String} key The column key.
- * @param {Boolean} visible Whether the column shows.
- * @param {Boolean} persist Whether to store the preference.
+ * The same format as local_groupdist\local\bulkedit_columns::encode(): the shown
+ * keys, or "default", then ";" and the ids of the custom fields the user has
+ * seen, or "*" when the list would not fit the column.
+ *
+ * @param {Boolean} isdefault Whether the default columns were chosen.
+ * @returns {String} The value.
  */
-const setColumnVisible = (key, visible, persist) => {
-    document.querySelectorAll('[data-colkey="' + CSS.escape(key) + '"]').forEach((el) => {
-        el.classList.toggle('local-groupdist-colhidden', !visible);
-    });
-    if (visible) {
-        state.hiddencols.delete(key);
-    } else {
-        state.hiddencols.add(key);
+const encodeChoice = (isdefault) => {
+    const head = isdefault ? 'default' : [...state.shown].join(',');
+    let value = head + ';' + state.knownids.join(',');
+    if (value.length > PREFERENCE_MAX) {
+        value = head + ';*';
     }
-    const badge = document.querySelector(SELECTORS.HIDDENCOUNT);
-    badge.hidden = state.hiddencols.size === 0;
-    badge.textContent = String(state.hiddencols.size);
-    if (persist) {
-        setUserPreference(PREFERENCE, [...state.hiddencols].join(','))
-            .catch(Notification.exception);
+    if (value.length > PREFERENCE_MAX) {
+        value = 'default;*';
+    }
+    return value;
+};
+
+/**
+ * Whether two lists hold the same keys.
+ *
+ * @param {Array|Set} a One list.
+ * @param {Array|Set} b The other.
+ * @returns {Boolean} True when equal as sets.
+ */
+const sameKeys = (a, b) => {
+    const left = new Set(a);
+    const right = new Set(b);
+    return left.size === right.size && [...left].every((key) => right.has(key));
+};
+
+/**
+ * Draw the table's columns and the menu's states from the shown set.
+ */
+const drawColumns = () => {
+    const region = document.querySelector(SELECTORS.REGION);
+    region.querySelectorAll(SELECTORS.TABLECELLS).forEach((cell) => {
+        const key = cell.dataset.colkey;
+        // The row action and the group column carry no choice.
+        const chosen = key === 'actions' || state.shown.has(key) || state.opened.has(key);
+        cell.classList.toggle('local-groupdist-colhidden', !chosen);
+    });
+    region.querySelectorAll(SELECTORS.TOGGLECOL).forEach((item) => {
+        item.setAttribute('aria-checked', state.shown.has(item.dataset.colkey) ? 'true' : 'false');
+    });
+    region.querySelectorAll(SELECTORS.COLUMNSET).forEach((item) => {
+        item.setAttribute('aria-checked', sameKeys(item.dataset.keys.split(','), state.shown) ? 'true' : 'false');
+    });
+    const reset = region.querySelector(SELECTORS.DEFAULTCOLUMNS);
+    if (reset) {
+        reset.setAttribute('aria-disabled', sameKeys(state.defaultkeys, state.shown) ? 'true' : 'false');
+    }
+};
+
+/**
+ * Apply a new choice of columns and store it.
+ *
+ * Once the user has chosen, every field that exists is known to them, so the
+ * "New" hints go.
+ *
+ * @param {Array} keys The keys to show.
+ * @param {Boolean} isdefault Whether this is the default columns, stored as such.
+ */
+const chooseColumns = (keys, isdefault) => {
+    state.shown = new Set(keys);
+    drawColumns();
+    document.querySelectorAll(SELECTORS.NEWHINT).forEach((hint) => hint.remove());
+    setUserPreference(PREFERENCE, encodeChoice(isdefault)).catch(Notification.exception);
+};
+
+/**
+ * Open or close the Columns menu.
+ *
+ * @param {Boolean} open Whether to open it.
+ * @param {Boolean} refocus Whether a closed menu gives the focus back to its button.
+ */
+const setMenuOpen = (open, refocus) => {
+    const button = document.querySelector(SELECTORS.MENUBUTTON);
+    const menu = document.querySelector(SELECTORS.COLUMNMENU);
+    if (!button || !menu || menu.hidden === !open) {
+        return;
+    }
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+        const first = menu.querySelector(SELECTORS.MENUITEM);
+        if (first) {
+            first.focus();
+        }
+    } else if (refocus) {
+        button.focus();
+    }
+};
+
+/**
+ * Keyboard inside the open menu: arrows, Home and End move between the items
+ * (disabled ones included, as the Design System's menu does); Escape closes and
+ * returns to the button; Tab closes and lets the focus move on.
+ *
+ * @param {KeyboardEvent} event The key event.
+ */
+const onMenuKey = (event) => {
+    const menu = document.querySelector(SELECTORS.COLUMNMENU);
+    const items = [...menu.querySelectorAll(SELECTORS.MENUITEM)];
+    const index = items.indexOf(document.activeElement);
+    let next = null;
+    if (event.key === 'ArrowDown') {
+        next = items[(index + 1) % items.length];
+    } else if (event.key === 'ArrowUp') {
+        next = items[(index - 1 + items.length) % items.length];
+    } else if (event.key === 'Home') {
+        next = items[0];
+    } else if (event.key === 'End') {
+        next = items[items.length - 1];
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false, true);
+        return;
+    } else if (event.key === 'Tab') {
+        setMenuOpen(false, false);
+        return;
+    }
+    if (next) {
+        event.preventDefault();
+        next.focus();
+    }
+};
+
+/**
+ * Act on a pressed menu item; the menu stays open, as a choice menu does.
+ *
+ * @param {Element} item The menu item.
+ */
+const onMenuItem = (item) => {
+    if (item.getAttribute('aria-disabled') === 'true') {
+        return;
+    }
+    if (item.matches(SELECTORS.TOGGLECOL)) {
+        const keys = new Set(state.shown);
+        if (keys.has(item.dataset.colkey)) {
+            keys.delete(item.dataset.colkey);
+        } else {
+            keys.add(item.dataset.colkey);
+        }
+        chooseColumns([...keys], false);
+    } else if (item.matches(SELECTORS.COLUMNSET)) {
+        chooseColumns(item.dataset.keys.split(','), false);
+    } else if (item.matches(SELECTORS.DEFAULTCOLUMNS)) {
+        chooseColumns(state.defaultkeys, true);
     }
 };
 
@@ -445,12 +594,20 @@ const updateIdnumber = (row, data) => {
  * @param {Element} row The tr element.
  * @param {Object} data The row context from the dynamic form.
  */
-const updateRow = (row, data) => {
+const updateRow = async(row, data) => {
     row.querySelector('.local-groupdist-gname').textContent = data.name;
     row.querySelector('.local-groupdist-gname').setAttribute('title', data.name);
     updateAvatar(row, data);
     updateIdnumber(row, data);
-    data.cells.forEach((cell) => {
+    const corecells = data.cells.filter((cell) => cell.iscore);
+    await Promise.all(corecells.map(async(cell) => {
+        const td = row.querySelector('td[data-corecell="' + cell.key + '"]');
+        if (td) {
+            const {html, js} = await Templates.renderForPromise('local_groupdist/bulkedit_corecell', cell);
+            Templates.replaceNodeContents(td, html, js);
+        }
+    }));
+    data.cells.filter((cell) => !cell.iscore).forEach((cell) => {
         const td = row.querySelector('td[data-shortname="' + cell.shortname + '"]');
         if (!td) {
             return;
@@ -491,9 +648,8 @@ const openSettings = async(button) => {
     });
     modal.addEventListener(modal.events.FORM_SUBMITTED, (event) => {
         const row = button.closest('tr');
-        updateRow(row, event.detail);
         button.dataset.groupname = event.detail.name;
-        refreshChrome().catch(Notification.exception);
+        updateRow(row, event.detail).then(refreshChrome).catch(Notification.exception);
     });
     modal.show();
 };
@@ -510,24 +666,21 @@ export const init = async() => {
     }
     state.courseid = parseInt(region.dataset.courseid, 10);
     state.seatsshortname = region.dataset.seatsshortname;
-    region.dataset.hiddencols.split(',').filter(Boolean).forEach((key) => {
-        setColumnVisible(key, false, false);
-        const checkbox = region.querySelector(SELECTORS.TOGGLECOL + '[data-colkey="' + CSS.escape(key) + '"]');
-        if (checkbox) {
-            checkbox.checked = false;
-        }
-    });
+    state.shown = new Set(region.dataset.shown.split(',').filter(Boolean));
+    state.defaultkeys = region.dataset.defaultkeys.split(',').filter(Boolean);
+    state.knownids = region.dataset.knownids.split(',').filter(Boolean);
 
     region.querySelectorAll(SELECTORS.TOOLTIPS).forEach(addTooltip);
 
-    // Keep the column menu open while its boxes are ticked. Bootstrap 5 reads
-    // data-bs-auto-close="outside"; Bootstrap 4 has no such option and closes
-    // the menu from a document click handler on any click that is not on the
-    // input itself, the label text included.
     const columnmenu = region.querySelector(SELECTORS.COLUMNMENU);
-    if (columnmenu) {
-        columnmenu.addEventListener('click', (event) => event.stopPropagation());
-    }
+    columnmenu.addEventListener('keydown', onMenuKey);
+    region.querySelector(SELECTORS.MENUBUTTON).addEventListener('click', () => setMenuOpen(columnmenu.hidden, false));
+    // A press outside the menu and its button closes it.
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest(SELECTORS.COLUMNMENU + ', ' + SELECTORS.MENUBUTTON)) {
+            setMenuOpen(false, false);
+        }
+    });
 
     region.addEventListener('input', (event) => {
         const cell = event.target.closest(SELECTORS.CELL);
@@ -539,9 +692,6 @@ export const init = async() => {
         const cell = event.target.closest(SELECTORS.CELL);
         if (cell && event.target.matches('select[data-fieldtype], input[data-fieldtype="checkbox"]')) {
             onCellEdit(cell).catch(Notification.exception);
-        }
-        if (event.target.matches(SELECTORS.TOGGLECOL)) {
-            setColumnVisible(event.target.dataset.colkey, event.target.checked, true);
         }
         if (event.target.matches(SELECTORS.FILTER)) {
             applyFilter();
@@ -566,6 +716,10 @@ export const init = async() => {
         const button = event.target.closest(SELECTORS.EDITGROUP);
         if (button) {
             openSettings(button).catch(Notification.exception);
+        }
+        const item = event.target.closest(SELECTORS.MENUITEM);
+        if (item) {
+            onMenuItem(item);
         }
     });
 

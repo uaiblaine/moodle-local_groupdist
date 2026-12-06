@@ -1419,6 +1419,41 @@ final class auditreader_test extends \advanced_testcase {
     }
 
     /**
+     * A group named twice in the snapshot is one section: the reader who sees
+     * every group gets the sections and the participant count of the snapshot
+     * without the duplicate.
+     *
+     * Control: the same reads before the snapshot is edited.
+     *
+     * @return void
+     */
+    public function test_a_duplicated_snapshot_entry_is_one_section(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run, , $groups] = $this->seed_visibility();
+        $this->setAdminUser();
+        $read = function () use ($DB, $run, $context): array {
+            $fresh = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+            $page = (new auditreader($fresh, $context))->get_sections('', '', 0, 8);
+            return [$page['total'], $page['matchingmembers'], array_column($page['sections'], 'id')];
+        };
+        $before = $read();
+        $this->assertSame(4, $before[0]);
+
+        $snapshot = json_decode($run->groupsjson, true);
+        foreach ($snapshot as $group) {
+            if ((int) $group['id'] === $groups['all']) {
+                $snapshot[] = $group;
+            }
+        }
+        $DB->set_field('local_groupdist_run', 'groupsjson', json_encode($snapshot), ['id' => $run->id]);
+
+        $after = $read();
+        $this->assertSame($before, $after);
+        $this->assertSame(array_unique($after[2]), $after[2]);
+    }
+
+    /**
      * A reader's recounted total counts the planned memberships, as the stored
      * total does, never the rows left without a group: otherwise this reader's
      * total would not equal the stored total minus the hidden groups' rows.

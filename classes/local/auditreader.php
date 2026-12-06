@@ -142,9 +142,16 @@ class auditreader {
             return is_array($group) && isset($group['id']);
         }));
         $this->hiddengroupids = $this->hidden_group_ids($snapshot);
-        $this->snapshotgroups = array_values(array_filter($snapshot, function (array $group): bool {
-            return !isset($this->hiddengroupids[(int) $group['id']]);
-        }));
+        // A snapshot naming one id twice (an edited backup) lists the group once, from its first
+        // entry; its visibility was decided over every entry ({@see hidden_group_ids()}).
+        $this->snapshotgroups = [];
+        foreach ($snapshot as $group) {
+            $groupid = (int) $group['id'];
+            if (!isset($this->hiddengroupids[$groupid]) && !isset($this->snapshotgroups[$groupid])) {
+                $this->snapshotgroups[$groupid] = $group;
+            }
+        }
+        $this->snapshotgroups = array_values($this->snapshotgroups);
 
         /* Reader-side masking: a rule whose source the VIEWER may not see
            keeps its label but never shows values or value-derived facts. A

@@ -17,21 +17,26 @@
 {{!
     @template local_groupdist/bulkedit
 
-    Bulk edit table: one row per selected group, the columns the user chose in
-    the Columns menu. Inline editors for number/text/select/checkbox custom
-    fields and for the group's own name (in the first column, while "Group
-    name" is chosen), ID number, enrolment key, visibility, participation and
-    group messaging, as far as this user may set them; the other columns are
-    read-only and edited through the settings modal. Every column is drawn, the
-    ones the user hides with local-groupdist-colhidden, so a choice takes effect
-    without a reload; the enrolment keys alone reach the page only while their
-    column is shown. Hydrated by the local_groupdist/bulkedit AMD module (dirty
-    tracking, chunked saves, mass apply, the Columns menu and its preference,
-    the lock popover, overbooking and free seats).
+    Bulk edit page shell. The rows are not here: bulkedit.js loads them per
+    scope through the local_groupdist_get_bulkedit_rows web service into a
+    model, runs the search, the filters, the sort and the paging over it, and
+    draws the current page through local_groupdist/bulkedit_rows. Unsaved
+    edits live in the model and are drawn again on every page. The shell holds
+    the bar (scope, count, Filters, Columns, search), the active filters'
+    chips, the Filters panel, the status line, the heading row (sortable
+    headings), the pager and the lock popover. Every column is drawn, the
+    ones the user hides with local-groupdist-colhidden, so a choice takes
+    effect without a reload; the enrolment keys alone travel only while their
+    stored choice shows their column.
 
     Context variables required for this template:
     * courseid - course id
-    * total - number of selected groups
+    * scope - the scope the page opens with: selected or all
+    * isall - whether that is "all"
+    * selectedids - comma-separated ids of the selected groups
+    * selectedcount, hasselected - how many groups are selected, and whether any
+    * allcount - how many groups "All groups" lists
+    * pagesize, pagesizes - the page size, and the offered ones (size, selected)
     * seatslabel - stored display name of the seats field
     * seatsshortname - shortname of the seats field
     * shown - comma-separated keys of the columns shown
@@ -41,26 +46,27 @@
     * sesskey - session key
     * idhidden, membershidden - whether ID number and Members are hidden
     * nameedit - whether the names are edited in the first column
-    * keysloaded - whether the enrolment keys are in the page
+    * keysloaded - whether the stored choice shows the enrolment keys
     * lockpopover - the lock popover's modes: value, label, description
-    * headings - array of key/label/hidden, the columns after Members
+    * headings - array of key/label/field/hidden/sortable/sorttype, the columns after Members
+    * facets - the Filters panel's facets: key, label, multi, searchable and
+      options (id, value, label, isany)
     * menugroups - the Columns menu's groups of check boxes, the core columns
       then the custom fields: id, heading and items (key, label, checked,
       fixed, readonly, isnew)
     * sets, hassets - array of key/label/keys/checked, the column sets
-    * rows - array of row contexts (groupid, name, rowtitle, nameeditable,
-      rawname, nameeditorlabel, namemaxlength, pictureurl, initial, idnumber,
-      visibility, idcell, members, over, isover, idhidden, membershidden,
-      cells); idcell and a core cell are local_groupdist/bulkedit_corecell
-      contexts (iscore, field when editable), a custom field cell carries key,
-      field, shortname, label, editorlabel, type flags and value; a text cell
-      whose field is a password field carries ispassword and the reveal
-      button's revealname, revealshow and revealhide
 
     Example context (json):
     {
         "courseid": 2,
-        "total": 1,
+        "scope": "selected",
+        "isall": false,
+        "selectedids": "5,6",
+        "selectedcount": 2,
+        "hasselected": true,
+        "allcount": 12,
+        "pagesize": 50,
+        "pagesizes": [{"size": 30, "selected": false}, {"size": 50, "selected": true}, {"size": 100, "selected": false}],
         "seatslabel": "Seats",
         "seatsshortname": "groupdist_seats",
         "shown": "group,idnumber,members,cf4",
@@ -76,15 +82,25 @@
             {"value": 0, "label": "Visible", "description": "All course participants can see who is in the group."}
         ]},
         "headings": [
-            {"key": "cf4", "label": "Seats", "hidden": false},
-            {"key": "visibility", "label": "Visibility", "hidden": true}
+            {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "hidden": false, "sortable": true,
+             "sorttype": "number"},
+            {"key": "picture", "label": "Picture", "field": "core_picture", "hidden": true, "sortable": false,
+             "sorttype": ""}
+        ],
+        "facets": [
+            {"key": "members", "label": "Members", "multi": false, "searchable": false, "options": [
+                {"id": "local-groupdist-facet-members-any", "value": "", "label": "Any", "isany": true},
+                {"id": "local-groupdist-facet-members-empty", "value": "empty", "label": "Empty", "isany": false}
+            ]},
+            {"key": "visibility", "label": "Visibility", "multi": true, "searchable": false, "options": [
+                {"id": "local-groupdist-facet-visibility-0", "value": "0", "label": "Visible", "isany": false}
+            ]}
         ],
         "menugroups": [
             {"id": "core", "heading": "Group", "items": [
                 {"key": "group", "label": "Group", "checked": true, "fixed": true, "readonly": false, "isnew": false},
                 {"key": "name", "label": "Group name", "checked": true, "fixed": false, "readonly": false, "isnew": false,
-                 "isname": true},
-                {"key": "visibility", "label": "Visibility", "checked": false, "fixed": false, "readonly": true, "isnew": false}
+                 "isname": true}
             ]},
             {"id": "fields", "heading": "Custom fields", "items": [
                 {"key": "cf4", "label": "Seats", "checked": true, "fixed": true, "readonly": false, "isnew": false},
@@ -94,82 +110,13 @@
         "sets": [
             {"key": "access", "label": "Access", "keys": "group,cf4,visibility", "checked": false}
         ],
-        "hassets": true,
-        "rows": [
-            {
-                "groupid": 5,
-                "name": "Group 01",
-                "rowtitle": "Group 01 (#5)",
-                "nameeditable": true,
-                "rawname": "Group 01",
-                "nameeditorlabel": "Group name, Group 01",
-                "namemaxlength": 254,
-                "pictureurl": "",
-                "initial": "G",
-                "idnumber": "G01",
-                "visibility": 0,
-                "idcell": {"key": "idnumber", "iscore": true, "field": "core_idnumber", "iseditor": true,
-                    "istextinput": true, "value": "G01", "maxlength": 100, "editorlabel": "ID number, Group 01"},
-                "members": 9,
-                "over": 0,
-                "isover": false,
-                "idhidden": false,
-                "membershidden": false,
-                "cells": [
-                    {
-                        "key": "cf4",
-                        "iscore": false,
-                        "hidden": false,
-                        "field": "cf_groupdist_seats",
-                        "shortname": "groupdist_seats",
-                        "label": "Seats",
-                        "editorlabel": "Seats, Group 01",
-                        "revealname": "",
-                        "revealshow": "Show Seats",
-                        "revealhide": "Hide Seats",
-                        "isseats": true,
-                        "isnumber": true,
-                        "istext": false,
-                        "ispassword": false,
-                        "isselect": false,
-                        "ischeckbox": false,
-                        "isreadonly": false,
-                        "hasmin": true,
-                        "min": "0",
-                        "step": "1",
-                        "value": "12",
-                        "displayvalue": "",
-                        "checked": false,
-                        "empty": false,
-                        "options": []
-                    },
-                    {
-                        "key": "visibility",
-                        "iscore": true,
-                        "hidden": true,
-                        "label": "Visibility",
-                        "field": "",
-                        "istext": true,
-                        "text": "Visible",
-                        "islocked": true,
-                        "lockkind": "visibility",
-                        "locklabel": "Why visibility is locked for Group 01",
-                        "title": "",
-                        "isdanger": false,
-                        "ismuted": false,
-                        "ispicture": false,
-                        "pictureurl": "",
-                        "islabels": false,
-                        "labels": []
-                    }
-                ]
-            }
-        ]
+        "hassets": true
     }
 }}
 <div class="local-groupdist-bulkedit{{#nameedit}} local-groupdist-nameedit{{/nameedit}}" data-region="local-groupdist-bulkedit"
      data-courseid="{{courseid}}" data-seatsshortname="{{seatsshortname}}" data-shown="{{shown}}"
-     data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}"
+     data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}" data-scope="{{scope}}"
+     data-selectedids="{{selectedids}}" data-pagesize="{{pagesize}}"
      data-keysloaded="{{#keysloaded}}1{{/keysloaded}}{{^keysloaded}}0{{/keysloaded}}">
 
     {{! Every editor with an unsaved value is described by this line (bulkedit.js adds it to aria-describedby). }}
@@ -190,25 +137,32 @@
         </div>
     </div>
 
-    <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
-        <span class="text-muted">{{#str}} selectedgroups, local_groupdist, {{total}} {{/str}}</span>
-        {{!
-            The unsaved-changes count is page status, not an action: the
-            sticky footer carries buttons only. The save button's own
-            enabled state and each row's dirty dot are the always-visible
-            half of the same signal.
-        }}
-        <span class="small fw-bold local-groupdist-dirtycount" data-region="dirtycount" role="status"></span>
-        <div class="form-check mb-0">
-            <input class="form-check-input" type="checkbox" id="local-groupdist-filterempty" data-action="filterempty">
-            <label class="form-check-label" for="local-groupdist-filterempty">
-                {{#str}} filternoseats, local_groupdist, {{seatslabel}} {{/str}}
-            </label>
+    {{!
+        The Design System's filter bar (filter-line): the scope as a segmented
+        control, the count, Filters with its counter, Columns, and the search
+        capsule; the chips of the active filters on the line below.
+    }}
+    <div class="local-groupdist-filterbar" data-region="filterbar">
+        <div class="local-groupdist-seg" role="radiogroup" aria-label="{{#str}} scopelabel, local_groupdist {{/str}}">
+            <button type="button" class="local-groupdist-seg-item" role="radio" data-action="scope" data-scope="selected"
+                    aria-checked="{{^isall}}true{{/isall}}{{#isall}}false{{/isall}}"
+                    tabindex="{{^isall}}0{{/isall}}{{#isall}}-1{{/isall}}"{{^hasselected}} aria-disabled="true"{{/hasselected}}>
+                {{#str}} scopeselected, local_groupdist, {{selectedcount}} {{/str}}
+            </button>
+            <button type="button" class="local-groupdist-seg-item" role="radio" data-action="scope" data-scope="all"
+                    aria-checked="{{#isall}}true{{/isall}}{{^isall}}false{{/isall}}"
+                    tabindex="{{#isall}}0{{/isall}}{{^isall}}-1{{/isall}}">
+                {{#str}} scopeall, local_groupdist, {{allcount}} {{/str}}
+            </button>
         </div>
-        {{!
-            The Design System's choice menu (menu.md, D113, D127, D183): check
-            boxes under two headings, the sets, then "Default columns".
-        }}
+        <span class="local-groupdist-count" data-region="count" aria-live="polite"></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm local-groupdist-filtersbutton" data-action="filters"
+                id="local-groupdist-filtersbutton" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="local-groupdist-filterpanel">
+            {{#pix}} i/filter, core {{/pix}}
+            {{#str}} filtersbutton, local_groupdist {{/str}}
+            <span class="local-groupdist-counter" data-region="filtercounter" hidden></span>
+        </button>
         <div class="local-groupdist-colmenu">
             <button type="button" class="btn btn-outline-secondary btn-sm local-groupdist-colbutton" data-action="columnsmenu"
                     id="local-groupdist-columnsbutton" aria-haspopup="menu" aria-expanded="false"
@@ -268,6 +222,69 @@
                 </button>
             </div>
         </div>
+        <div class="local-groupdist-search">
+            {{#pix}} a/search, core {{/pix}}
+            <input type="search" class="local-groupdist-search-input" data-region="search"
+                   aria-label="{{#str}} searchlabel, local_groupdist {{/str}}"
+                   placeholder="{{#str}} searchplaceholder, local_groupdist {{/str}}">
+            <button type="button" class="local-groupdist-search-clear" data-action="clearsearch" hidden
+                    aria-label="{{#str}} searchclear, local_groupdist {{/str}}">{{#pix}} e/cancel, core {{/pix}}</button>
+        </div>
+    </div>
+    <div class="local-groupdist-chips" data-region="chips" hidden></div>
+
+    {{!
+        The Design System's filter panel: a draft of the filters, each option
+        with how many groups it would keep; "Show N groups" applies the draft.
+    }}
+    <div class="local-groupdist-filterpanel" id="local-groupdist-filterpanel" role="dialog" data-region="filterpanel"
+         aria-labelledby="local-groupdist-filterpanel-title" hidden>
+        <h3 class="local-groupdist-pop-title" id="local-groupdist-filterpanel-title" tabindex="-1">
+            {{#str}} filtersbutton, local_groupdist {{/str}}
+        </h3>
+        <div class="local-groupdist-facets">
+            {{#facets}}
+            <fieldset class="local-groupdist-facet" data-facet="{{key}}" data-multi="{{#multi}}1{{/multi}}{{^multi}}0{{/multi}}">
+                <legend class="local-groupdist-facet-title">{{label}}</legend>
+                {{#searchable}}
+                <input type="search" class="form-control form-control-sm local-groupdist-facet-search" data-region="facetsearch"
+                       aria-label="{{#str}} facetsearch, local_groupdist, {{label}} {{/str}}">
+                {{/searchable}}
+                <div class="local-groupdist-facet-options">
+                    {{#options}}
+                    <div class="form-check local-groupdist-facet-option" data-value="{{value}}">
+                        <input class="form-check-input" type="{{#multi}}checkbox{{/multi}}{{^multi}}radio{{/multi}}"
+                               name="local-groupdist-facet-{{key}}" id="{{id}}" value="{{value}}" {{#isany}}checked{{/isany}}>
+                        <label class="form-check-label" for="{{id}}">
+                            <span data-region="optionlabel">{{label}}</span>
+                            <span class="local-groupdist-facet-count" data-region="facetcount"></span>
+                        </label>
+                    </div>
+                    {{/options}}
+                </div>
+            </fieldset>
+            {{/facets}}
+        </div>
+        <div class="local-groupdist-filterpanel-foot">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-action="clearfilters">
+                {{#str}} filtersclear, local_groupdist {{/str}}
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" data-action="applyfilters" data-region="applyfilters"></button>
+        </div>
+    </div>
+
+    <div class="local-groupdist-statusline" data-region="statusline">
+        {{!
+            The unsaved-changes line is page status, not an action: the sticky
+            footer carries buttons only. Its two buttons show what it counts.
+        }}
+        <span role="status" data-region="dirtycount" class="local-groupdist-dirtycount"></span>
+        <button type="button" class="local-groupdist-linkbutton" data-action="showhidden" hidden>
+            {{#str}} statusshow, local_groupdist {{/str}}
+        </button>
+        <button type="button" class="local-groupdist-linkbutton" data-action="showunsaved" hidden>
+            {{#str}} statusshowunsaved, local_groupdist {{/str}}
+        </button>
         <div class="ms-auto d-flex gap-3 small text-muted local-groupdist-legend">
             <span><span class="local-groupdist-swatch table-warning"></span> {{#str}} legendnoseats, local_groupdist, {{seatslabel}} {{/str}}</span>
             <span><span class="local-groupdist-swatch table-danger"></span> {{#str}} legendover, local_groupdist, {{seatslabel}} {{/str}}</span>
@@ -286,121 +303,56 @@
         <table class="table generaltable local-groupdist-bulktable mb-0">
             <thead>
                 <tr>
-                    <th scope="col">{{#str}} group, group {{/str}}</th>
-                    <th scope="col" data-colkey="idnumber"{{#idhidden}} class="local-groupdist-colhidden"{{/idhidden}}>
-                        {{#str}} idnumbercolumn, local_groupdist {{/str}}
+                    <th scope="col" data-colkey="group" data-sortkey="group" data-sorttype="text" aria-sort="ascending">
+                        <button type="button" class="local-groupdist-sort" data-action="sort">
+                            {{#str}} group, group {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
+                        </button>
                     </th>
-                    <th scope="col" data-colkey="members"{{#membershidden}} class="local-groupdist-colhidden"{{/membershidden}}>
-                        {{#str}} memberscolumn, local_groupdist {{/str}}
+                    <th scope="col" data-colkey="idnumber" data-sortkey="idnumber" data-sorttype="text"
+                        {{#idhidden}} class="local-groupdist-colhidden"{{/idhidden}}>
+                        <button type="button" class="local-groupdist-sort" data-action="sort">
+                            {{#str}} idnumbercolumn, local_groupdist {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
+                        </button>
+                    </th>
+                    <th scope="col" data-colkey="members" data-sortkey="members" data-sorttype="number"
+                        {{#membershidden}} class="local-groupdist-colhidden"{{/membershidden}}>
+                        <button type="button" class="local-groupdist-sort" data-action="sort">
+                            {{#str}} memberscolumn, local_groupdist {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
+                        </button>
                     </th>
                     {{#headings}}
-                    <th scope="col" data-colkey="{{key}}"{{#hidden}} class="local-groupdist-colhidden"{{/hidden}}>{{label}}</th>
+                    <th scope="col" data-colkey="{{key}}" data-field="{{field}}"
+                        {{#sortable}}data-sortkey="{{key}}" data-sorttype="{{sorttype}}"{{/sortable}}
+                        {{#hidden}} class="local-groupdist-colhidden"{{/hidden}}>
+                        {{#sortable}}
+                        <button type="button" class="local-groupdist-sort" data-action="sort">
+                            {{label}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
+                        </button>
+                        {{/sortable}}
+                        {{^sortable}}{{label}}{{/sortable}}
+                    </th>
                     {{/headings}}
                     <th scope="col" data-colkey="actions"><span class="visually-hidden">{{#str}} actions, core {{/str}}</span></th>
                 </tr>
             </thead>
-            <tbody>
-                {{#rows}}
-                <tr data-groupid="{{groupid}}" data-members="{{members}}" data-visibility="{{visibility}}">
-                    <td class="local-groupdist-groupcell"{{#nameeditable}} data-field="core_name"{{/nameeditable}}>
-                        <div class="d-flex align-items-center gap-2 local-groupdist-gcell">
-                            {{#pictureurl}}
-                            <img src="{{.}}" class="local-groupdist-gavatar rounded-circle" alt="">
-                            {{/pictureurl}}
-                            {{^pictureurl}}
-                            <span class="local-groupdist-gavatar local-groupdist-ginitial rounded-circle bg-secondary text-dark"
-                                  aria-hidden="true">{{initial}}</span>
-                            {{/pictureurl}}
-                            <span class="fw-bold text-truncate local-groupdist-gname" tabindex="0"
-                                  data-bs-toggle="tooltip" title="{{rowtitle}}">{{name}}</span>
-                            {{#nameeditable}}
-                            <div class="local-groupdist-nameeditor">
-                                <input type="text" class="form-control form-control-sm" data-fieldtype="text"
-                                       maxlength="{{namemaxlength}}" value="{{rawname}}" data-saved="{{rawname}}"
-                                       aria-label="{{nameeditorlabel}}">
-                                <div class="local-groupdist-was" data-region="was" hidden>{{#str}} wasname, local_groupdist, {{name}} {{/str}}</div>
-                            </div>
-                            {{/nameeditable}}
-                            <span class="local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
-                        </div>
-                    </td>
-                    <td data-colkey="idnumber" data-corecell="idnumber" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}"
-                        {{#idcell}}{{#field}}data-field="{{field}}"{{/field}}{{/idcell}}
-                        class="local-groupdist-corecell{{#idhidden}} local-groupdist-colhidden{{/idhidden}}">
-                        {{#idcell}}{{> local_groupdist/bulkedit_corecell }}{{/idcell}}
-                    </td>
-                    <td data-colkey="members" data-label="{{#str}} memberscolumn, local_groupdist {{/str}}"
-                        class="text-nowrap local-groupdist-memcell {{#isover}}table-danger{{/isover}}{{#membershidden}} local-groupdist-colhidden{{/membershidden}}"
-                        data-region="memcell">
-                        {{members}} <small class="text-muted">{{#str}} memberscolumnunit, local_groupdist {{/str}}</small>
-                        <span class="badge bg-light text-dark border local-groupdist-overbadge" data-region="overbadge"
-                              {{^isover}}hidden{{/isover}}>+{{over}}</span>
-                    </td>
-                    {{#cells}}
-                    {{#iscore}}
-                    <td data-colkey="{{key}}" data-corecell="{{key}}" data-label="{{label}}" {{#field}}data-field="{{field}}"{{/field}}
-                        class="local-groupdist-corecell{{#hidden}} local-groupdist-colhidden{{/hidden}}">
-                        {{> local_groupdist/bulkedit_corecell }}
-                    </td>
-                    {{/iscore}}
-                    {{^iscore}}
-                    <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
-                        {{^isreadonly}}data-field="{{field}}"{{/isreadonly}}
-                        class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
-                        {{#isnumber}}
-                        <input type="number" class="form-control form-control-sm local-groupdist-numinput"
-                               {{#hasmin}}min="{{min}}"{{/hasmin}} step="{{step}}"
-                               data-fieldtype="number" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
-                        {{/isnumber}}
-                        {{#istext}}
-                        <div class="local-groupdist-editor">
-                            <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
-                                   class="form-control form-control-sm" maxlength="255"
-                                   {{#ispassword}}autocomplete="new-password"{{/ispassword}}
-                                   data-fieldtype="text" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
-                            {{#ispassword}}
-                            <button type="button" class="local-groupdist-reveal local-groupdist-tip" data-action="reveal"
-                                    aria-pressed="false" aria-label="{{revealname}}" data-local-groupdist-tip="{{revealshow}}"
-                                    data-tipshow="{{revealshow}}" data-tiphide="{{revealhide}}">
-                                <span data-region="revealshow">{{#pix}} t/hide, core {{/pix}}</span>
-                                <span data-region="revealhide" hidden>{{#pix}} t/show, core {{/pix}}</span>
-                            </button>
-                            {{/ispassword}}
-                        </div>
-                        {{/istext}}
-                        {{#isselect}}
-                        <select class="form-select form-select-sm" data-fieldtype="select" data-saved="{{value}}"
-                                aria-label="{{editorlabel}}">
-                            <option value="0"></option>
-                            {{#options}}
-                            <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
-                            {{/options}}
-                        </select>
-                        {{/isselect}}
-                        {{#ischeckbox}}
-                        <input type="checkbox" class="form-check-input" data-fieldtype="checkbox"
-                               data-saved="{{#checked}}1{{/checked}}{{^checked}}0{{/checked}}"
-                               {{#checked}}checked{{/checked}} aria-label="{{editorlabel}}">
-                        {{/ischeckbox}}
-                        {{#isreadonly}}
-                        <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
-                        {{/isreadonly}}
-                        {{^isreadonly}}
-                        <span class="local-groupdist-editedmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
-                        {{/isreadonly}}
-                    </td>
-                    {{/iscore}}
-                    {{/cells}}
-                    <td data-colkey="actions" data-label="">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-action="editgroup"
-                                data-groupid="{{groupid}}" data-groupname="{{name}}">
-                            {{#str}} edit, core {{/str}}
-                        </button>
-                    </td>
-                </tr>
-                {{/rows}}
+            <tbody data-region="rows">
             </tbody>
         </table>
+        <p class="local-groupdist-tablenote" data-region="tablenote">{{#str}} loadingrows, local_groupdist {{/str}}</p>
+    </div>
+
+    <div class="local-groupdist-pager" data-region="pager" hidden>
+        <label class="mb-0 small" for="local-groupdist-pagesize">{{#str}} pagesize, local_groupdist {{/str}}</label>
+        <select class="form-select form-select-sm local-groupdist-pagesize" id="local-groupdist-pagesize" data-region="pagesize">
+            {{#pagesizes}}
+            <option value="{{size}}"{{#selected}} selected{{/selected}}>{{size}}</option>
+            {{/pagesizes}}
+        </select>
+        <span class="small local-groupdist-pagerrange" data-region="pagerrange"></span>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="prevpage"
+                aria-label="{{#str}} pagerprevious, local_groupdist {{/str}}">{{#pix}} t/left, core {{/pix}}</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-action="nextpage"
+                aria-label="{{#str}} pagernext, local_groupdist {{/str}}">{{#pix}} t/right, core {{/pix}}</button>
     </div>
 
     {{!

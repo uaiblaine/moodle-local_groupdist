@@ -19,7 +19,9 @@ namespace local_groupdist\local;
 use PHPUnit\Framework\Attributes\CoversNothing;
 
 /**
- * Pins the bulk edit save's handling of edits made while a save is running.
+ * Pins the bulk edit client's rules that PHPUnit cannot run: the save's
+ * handling of edits made while a save is running, "Apply to all" over the
+ * filtered rows only, the natural sort, and edits that leave rows in place.
  *
  * The save sends a snapshot of the dirty cells in chunks and leaves the editors
  * live. A cell edited again while its chunk is in flight must stay dirty, or the
@@ -105,6 +107,54 @@ final class bulkedit_source_test extends \basic_testcase {
         $this->assertStringContainsString(
             'save.disabled = state.saving || state.dirty.size === 0;',
             $this->function_body('refreshChrome')
+        );
+    }
+
+    /**
+     * "Apply to all" fills the seats of the rows the current filters and
+     * search keep, on every page, and never a row they leave out.
+     *
+     * Changes that must make it fail: walking every row of the model instead of the filtered ones.
+     *
+     * @return void
+     */
+    public function test_apply_to_all_fills_only_the_filtered_rows(): void {
+        $body = $this->function_body('massApply');
+
+        $this->assertStringContainsString('filtered().forEach(', $body);
+        $this->assertStringNotContainsString('state.rows', $body);
+        $this->assertStringNotContainsString('state.scopes', $body);
+    }
+
+    /**
+     * The sort compares names in natural order ("Group 2" before "Group 10"),
+     * case and accents ignored, as the server's first order does
+     * ({@see \local_groupdist\output\bulkedit_page::sort_groups()}).
+     *
+     * Changes that must make it fail: dropping numeric collation.
+     *
+     * @return void
+     */
+    public function test_the_sort_collates_naturally(): void {
+        $this->assertStringContainsString(
+            "new Intl.Collator(lang, {numeric: true, sensitivity: 'base'})",
+            $this->function_body('makeCollator')
+        );
+        $this->assertStringContainsString('state.collator.compare(', $this->function_body('compareRows'));
+    }
+
+    /**
+     * An edit leaves the row where it is: the filters and the sort read the
+     * saved values the model holds, and only a save, which reloads the rows it
+     * wrote, applies the view again.
+     *
+     * @return void
+     */
+    public function test_an_edit_does_not_move_its_row(): void {
+        $this->assertStringNotContainsString('render(', $this->function_body('onCellEdit'));
+        $this->assertMatchesRegularExpression(
+            '/await reloadRows\(\[\.\.\.written\]\);[\s\S]*await render\(\);/',
+            $this->function_body('save')
         );
     }
 

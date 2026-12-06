@@ -1,0 +1,217 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_groupdist/bulkedit_rows
+
+    The bulk edit table's rows: one row per group, the markup the page shell's
+    tbody receives a page at a time from bulkedit.js, rendered from the
+    local_groupdist_get_bulkedit_rows web service's rows (the same builder,
+    local_groupdist\output\bulkedit_page::build_rows(), the settings modal
+    refreshes a row with). The rows sit in a table of their own so the
+    template is valid markup alone; the client moves them into the page's.
+
+    Context variables required for this template:
+    * rows - array of row contexts (groupid, name, rowtitle, nameeditable,
+      rawname, nameeditorlabel, namemaxlength, wasname, pictureurl, initial,
+      idnumber, visibility, idcell, members, over, isover, seats, groupingids,
+      idhidden, membershidden, cells); idcell and a core cell are
+      local_groupdist/bulkedit_corecell contexts (iscore, field when editable),
+      a custom field cell carries key, field, shortname, label, editorlabel,
+      type flags and value; a text cell whose field is a password field
+      carries ispassword and the reveal button's revealname, revealshow and
+      revealhide
+
+    Example context (json):
+    {
+        "rows": [
+        {
+            "groupid": 5,
+            "name": "Group 01",
+            "rowtitle": "Group 01 (#5)",
+            "nameeditable": true,
+            "rawname": "Group 01",
+            "nameeditorlabel": "Group name, Group 01",
+            "namemaxlength": 254,
+            "pictureurl": "",
+            "initial": "G",
+            "idnumber": "G01",
+            "visibility": 0,
+            "seats": "12",
+            "groupingids": [3],
+            "wasname": "Was: Group 01",
+            "idcell": {"key": "idnumber", "iscore": true, "field": "core_idnumber", "iseditor": true,
+                "istextinput": true, "value": "G01", "maxlength": 100, "editorlabel": "ID number, Group 01"},
+            "members": 9,
+            "over": 0,
+            "isover": false,
+            "idhidden": false,
+            "membershidden": false,
+            "cells": [
+                {
+                    "key": "cf4",
+                    "iscore": false,
+                    "hidden": false,
+                    "field": "cf_groupdist_seats",
+                    "shortname": "groupdist_seats",
+                    "label": "Seats",
+                    "editorlabel": "Seats, Group 01",
+                    "revealname": "",
+                    "revealshow": "Show Seats",
+                    "revealhide": "Hide Seats",
+                    "isseats": true,
+                    "isnumber": true,
+                    "istext": false,
+                    "ispassword": false,
+                    "isselect": false,
+                    "ischeckbox": false,
+                    "isreadonly": false,
+                    "hasmin": true,
+                    "min": "0",
+                    "step": "1",
+                    "value": "12",
+                    "displayvalue": "",
+                    "checked": false,
+                    "empty": false,
+                    "options": []
+                },
+                {
+                    "key": "visibility",
+                    "iscore": true,
+                    "hidden": true,
+                    "label": "Visibility",
+                    "field": "",
+                    "istext": true,
+                    "text": "Visible",
+                    "islocked": true,
+                    "lockkind": "visibility",
+                    "locklabel": "Why visibility is locked for Group 01",
+                    "title": "",
+                    "isdanger": false,
+                    "ismuted": false,
+                    "ispicture": false,
+                    "pictureurl": "",
+                    "islabels": false,
+                    "labels": []
+                }
+            ]
+        }
+    ]
+    }
+}}
+<table class="local-groupdist-rowsource">
+    <tbody>
+        {{#rows}}
+        <tr data-groupid="{{groupid}}" data-members="{{members}}" data-visibility="{{visibility}}">
+            <td class="local-groupdist-groupcell"{{#nameeditable}} data-field="core_name"{{/nameeditable}}>
+                <div class="d-flex align-items-center gap-2 local-groupdist-gcell">
+                    {{#pictureurl}}
+                    <img src="{{.}}" class="local-groupdist-gavatar rounded-circle" alt="">
+                    {{/pictureurl}}
+                    {{^pictureurl}}
+                    <span class="local-groupdist-gavatar local-groupdist-ginitial rounded-circle bg-secondary text-dark"
+                          aria-hidden="true">{{initial}}</span>
+                    {{/pictureurl}}
+                    <span class="fw-bold text-truncate local-groupdist-gname" tabindex="0"
+                          data-bs-toggle="tooltip" title="{{rowtitle}}">{{name}}</span>
+                    {{#nameeditable}}
+                    <div class="local-groupdist-nameeditor">
+                        <input type="text" class="form-control form-control-sm" data-fieldtype="text"
+                               maxlength="{{namemaxlength}}" value="{{rawname}}" data-saved="{{rawname}}"
+                               aria-label="{{nameeditorlabel}}">
+                        <div class="local-groupdist-was" data-region="was" hidden>{{wasname}}</div>
+                    </div>
+                    {{/nameeditable}}
+                    <span class="local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
+                </div>
+            </td>
+            <td data-colkey="idnumber" data-corecell="idnumber" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}"
+                {{#idcell}}{{#field}}data-field="{{field}}"{{/field}}{{/idcell}}
+                class="local-groupdist-corecell{{#idhidden}} local-groupdist-colhidden{{/idhidden}}">
+                {{#idcell}}{{> local_groupdist/bulkedit_corecell }}{{/idcell}}
+            </td>
+            <td data-colkey="members" data-label="{{#str}} memberscolumn, local_groupdist {{/str}}"
+                class="text-nowrap local-groupdist-memcell {{#isover}}table-danger{{/isover}}{{#membershidden}} local-groupdist-colhidden{{/membershidden}}"
+                data-region="memcell">
+                {{members}} <small class="text-muted">{{#str}} memberscolumnunit, local_groupdist {{/str}}</small>
+                <span class="badge bg-light text-dark border local-groupdist-overbadge" data-region="overbadge"
+                      {{^isover}}hidden{{/isover}}>+{{over}}</span>
+            </td>
+            {{#cells}}
+            {{#iscore}}
+            <td data-colkey="{{key}}" data-corecell="{{key}}" data-label="{{label}}" {{#field}}data-field="{{field}}"{{/field}}
+                class="local-groupdist-corecell{{#hidden}} local-groupdist-colhidden{{/hidden}}">
+                {{> local_groupdist/bulkedit_corecell }}
+            </td>
+            {{/iscore}}
+            {{^iscore}}
+            <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
+                {{^isreadonly}}data-field="{{field}}"{{/isreadonly}}
+                class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
+                {{#isnumber}}
+                <input type="number" class="form-control form-control-sm local-groupdist-numinput"
+                       {{#hasmin}}min="{{min}}"{{/hasmin}} step="{{step}}"
+                       data-fieldtype="number" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
+                {{/isnumber}}
+                {{#istext}}
+                <div class="local-groupdist-editor">
+                    <input type="{{#ispassword}}password{{/ispassword}}{{^ispassword}}text{{/ispassword}}"
+                           class="form-control form-control-sm" maxlength="255"
+                           {{#ispassword}}autocomplete="new-password"{{/ispassword}}
+                           data-fieldtype="text" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
+                    {{#ispassword}}
+                    <button type="button" class="local-groupdist-reveal local-groupdist-tip" data-action="reveal"
+                            aria-pressed="false" aria-label="{{revealname}}" data-local-groupdist-tip="{{revealshow}}"
+                            data-tipshow="{{revealshow}}" data-tiphide="{{revealhide}}">
+                        <span data-region="revealshow">{{#pix}} t/hide, core {{/pix}}</span>
+                        <span data-region="revealhide" hidden>{{#pix}} t/show, core {{/pix}}</span>
+                    </button>
+                    {{/ispassword}}
+                </div>
+                {{/istext}}
+                {{#isselect}}
+                <select class="form-select form-select-sm" data-fieldtype="select" data-saved="{{value}}"
+                        aria-label="{{editorlabel}}">
+                    <option value="0"></option>
+                    {{#options}}
+                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                    {{/options}}
+                </select>
+                {{/isselect}}
+                {{#ischeckbox}}
+                <input type="checkbox" class="form-check-input" data-fieldtype="checkbox"
+                       data-saved="{{#checked}}1{{/checked}}{{^checked}}0{{/checked}}"
+                       {{#checked}}checked{{/checked}} aria-label="{{editorlabel}}">
+                {{/ischeckbox}}
+                {{#isreadonly}}
+                <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
+                {{/isreadonly}}
+                {{^isreadonly}}
+                <span class="local-groupdist-editedmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
+                {{/isreadonly}}
+            </td>
+            {{/iscore}}
+            {{/cells}}
+            <td data-colkey="actions" data-label="">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-action="editgroup"
+                        data-groupid="{{groupid}}" data-groupname="{{name}}">
+                    {{#str}} edit, core {{/str}}
+                </button>
+            </td>
+        </tr>
+        {{/rows}}
+    </tbody>
+</table>

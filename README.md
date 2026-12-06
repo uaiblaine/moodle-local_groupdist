@@ -119,8 +119,15 @@ Usage
 Select groups under *Participants → Groups* and press **Bulk edit groups**:
 a table of the selected groups (picture, name, ids, member count and every
 group custom field) with inline editing, a mass-apply control for the seats
-field, an empty-seats filter and a dynamic red indicator when a group's member
-count exceeds its seats. A **Columns** menu adds the other group fields as
+field and a dynamic red indicator when a group's member count exceeds its
+seats. The bar above the table switches between the selected groups and all
+groups of the course, searches them by name, and opens a *Filters* panel
+(seats, capacity, members, visibility, grouping, picture, unsaved changes and
+each custom select or check box field); the headings sort the table, which is
+paged 30, 50 or 100 groups at a time, and unsaved edits survive all of it. The
+rows come from the `local_groupdist_get_bulkedit_rows` web service, which
+reads only. *Apply to all* fills the seats of the groups the filters and the
+search keep. A **Columns** menu adds the other group fields as
 columns (group name, enrolment key, free seats, description, picture,
 visibility, participation, group messaging, groupings, created and modified),
 offers three sets (*Distribution*, *Access*, *Identity*) and *Default columns*,

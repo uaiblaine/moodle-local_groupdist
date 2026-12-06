@@ -17,11 +17,15 @@
 {{!
     @template local_groupdist/bulkedit_corecell
 
-    The content of one read-only core column's cell on the bulk edit table
-    (free seats, description, picture, visibility, participation, group
-    messaging, groupings, dates). The bulk edit page draws it inside its td,
-    and bulkedit.js renders it again from the row the settings modal returns.
-    Every value is plain text.
+    The content of one core column's cell on the bulk edit table: the text,
+    picture or labels of a read-only column (free seats, description, picture,
+    groupings, dates), the editor of a column the user edits in place (ID
+    number, enrolment key, visibility, participation, group messaging), or the
+    value with the lock button while the group's members lock it. The bulk edit
+    page draws it inside its td, and bulkedit.js renders it again from the row
+    the settings modal returns. Every value is plain text. The lock button's
+    aria-controls and the editors' descriptions are set by bulkedit.js, since
+    they name elements outside this partial.
 
     Context variables required for this template:
     * istext - whether the cell is a line of text
@@ -33,24 +37,64 @@
     * pictureurl - the picture's address
     * islabels - whether the cell lists labels
     * labels - array of name, one per grouping
+    * iseditor - whether the cell is an editor; then one of istextinput,
+      ispasswordinput, isselectinput, ischeckboxinput
+    * value - the stored value the editor starts from
+    * maxlength - the text editors' maximum length
+    * options - the select's options: value, label, selected
+    * checked, disabled - the check box's state
+    * isunavailable - the check box is off because of the visibility
+    * editorlabel - the editor's name: its column and its group
+    * revealname, revealshow, revealhide - the reveal button's name and tooltips
+    * islocked - the value is locked by the group's members
+    * lockkind - visibility or participation
+    * locklabel - the lock button's name
 
     Example context (json):
     {
         "istext": true,
-        "text": "Room 4 & lab",
-        "title": "Room 4 & lab, second floor",
+        "text": "Visible",
+        "title": "",
         "isdanger": false,
         "ismuted": false,
         "ispicture": false,
         "pictureurl": "",
         "islabels": true,
-        "labels": [{"name": "Morning"}]
+        "labels": [{"name": "Morning"}],
+        "iseditor": true,
+        "istextinput": false,
+        "ispasswordinput": true,
+        "isselectinput": true,
+        "ischeckboxinput": true,
+        "value": "1",
+        "maxlength": 50,
+        "options": [{"value": 0, "label": "Visible", "selected": true}],
+        "checked": true,
+        "disabled": false,
+        "isunavailable": false,
+        "editorlabel": "Enrolment key, Group 01",
+        "revealname": "Show enrolment key of Group 01",
+        "revealshow": "Show enrolment key",
+        "revealhide": "Hide enrolment key",
+        "islocked": true,
+        "lockkind": "visibility",
+        "locklabel": "Why visibility is locked for Group 01"
     }
 }}
+{{^islocked}}
 {{#istext}}
 <span class="local-groupdist-coretext{{#isdanger}} local-groupdist-coretext-danger{{/isdanger}}{{#ismuted}} text-muted{{/ismuted}}"
       {{#title}}title="{{title}}"{{/title}}>{{text}}</span>
 {{/istext}}
+{{/islocked}}
+{{#islocked}}
+<span class="local-groupdist-locked">
+    <span class="local-groupdist-coretext">{{text}}</span>
+    <button type="button" class="local-groupdist-lockbtn local-groupdist-tip" data-action="explainlock"
+            data-lockkind="{{lockkind}}" aria-expanded="false" aria-label="{{locklabel}}"
+            data-local-groupdist-tip="{{#str}} locktooltip, local_groupdist {{/str}}">{{#pix}} t/locked, core {{/pix}}</button>
+</span>
+{{/islocked}}
 {{#ispicture}}
 <img src="{{pictureurl}}" class="local-groupdist-corepicture" alt="">
 {{/ispicture}}
@@ -61,3 +105,36 @@
     {{/labels}}
 </span>
 {{/islabels}}
+{{#iseditor}}
+<div class="local-groupdist-editor">
+    {{#istextinput}}
+    <input type="text" class="form-control form-control-sm" data-fieldtype="text" maxlength="{{maxlength}}"
+           value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
+    {{/istextinput}}
+    {{#ispasswordinput}}
+    <input type="password" class="form-control form-control-sm" data-fieldtype="text" maxlength="{{maxlength}}"
+           autocomplete="new-password" value="{{value}}" data-saved="{{value}}" aria-label="{{editorlabel}}">
+    <button type="button" class="local-groupdist-reveal local-groupdist-tip" data-action="reveal" aria-pressed="false"
+            aria-label="{{revealname}}" data-local-groupdist-tip="{{revealshow}}"
+            data-tipshow="{{revealshow}}" data-tiphide="{{revealhide}}">
+        <span data-region="revealshow">{{#pix}} t/hide, core {{/pix}}</span>
+        <span data-region="revealhide" hidden>{{#pix}} t/show, core {{/pix}}</span>
+    </button>
+    {{/ispasswordinput}}
+    {{#isselectinput}}
+    <select class="form-select form-select-sm" data-fieldtype="select" data-saved="{{value}}" aria-label="{{editorlabel}}">
+        {{#options}}
+        <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+        {{/options}}
+    </select>
+    {{/isselectinput}}
+    {{#ischeckboxinput}}
+    <input type="checkbox" class="form-check-input" data-fieldtype="checkbox" data-saved="{{value}}"
+           {{#checked}}checked{{/checked}} {{#disabled}}disabled{{/disabled}} aria-label="{{editorlabel}}">
+    <span class="small text-muted" data-region="unavailable" {{^isunavailable}}hidden{{/isunavailable}}>
+        {{#str}} notavailable, local_groupdist {{/str}}
+    </span>
+    {{/ischeckboxinput}}
+</div>
+<span class="local-groupdist-editedmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
+{{/iseditor}}

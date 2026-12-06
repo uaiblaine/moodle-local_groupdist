@@ -55,7 +55,8 @@ final class bulkedit_columns_test extends \advanced_testcase {
 
     /**
      * The catalogue lists the core columns with the custom fields after Free
-     * seats; Group and Seats are the fixed ones, and the default set is ID,
+     * seats; Group and Seats are the fixed ones, the group's own fields are the
+     * editable core columns, and the default set is ID,
      * Members and every custom field.
      *
      * @return void
@@ -69,14 +70,20 @@ final class bulkedit_columns_test extends \advanced_testcase {
         $catalogue = bulkedit_columns::catalogue(\core\context\course::instance($course->id));
         $keys = array_column($catalogue, 'key');
 
-        $this->assertSame(['group', 'idnumber', 'members', 'freeseats'], array_slice($keys, 0, 4));
+        $this->assertSame(['group', 'name', 'idnumber', 'members', 'freeseats'], array_slice($keys, 0, 5));
         $this->assertEqualsCanonicalizing(
             array_map([bulkedit_columns::class, 'field_key'], array_values($ids)),
-            array_slice($keys, 4, 3)
+            array_slice($keys, 5, 3)
         );
         $this->assertSame(
-            ['description', 'picture', 'visibility', 'participation', 'messaging', 'groupings', 'created', 'modified'],
-            array_slice($keys, 7)
+            ['description', 'picture', 'enrolmentkey', 'visibility', 'participation', 'messaging', 'groupings', 'created',
+                'modified'],
+            array_slice($keys, 8)
+        );
+        $editable = array_filter($catalogue, fn(array $column): bool => $column['core'] && $column['editable']);
+        $this->assertSame(
+            ['name', 'idnumber', 'enrolmentkey', 'visibility', 'participation', 'messaging'],
+            array_values(array_column($editable, 'key'))
         );
         $this->assertSame(['group', bulkedit_columns::field_key($ids['seats'])], array_values($this->fixed_keys($catalogue)));
         $this->assertEqualsCanonicalizing(
@@ -103,7 +110,10 @@ final class bulkedit_columns_test extends \advanced_testcase {
         $catalogue = bulkedit_columns::catalogue($context);
         $this->assertNotContains('messaging', array_column($catalogue, 'key'));
         $access = array_column(bulkedit_columns::sets($catalogue), 'keys', 'key')['access'];
-        $this->assertSame(['visibility', 'participation'], array_values(array_diff($access, $this->fixed_keys($catalogue))));
+        $this->assertSame(
+            ['enrolmentkey', 'visibility', 'participation'],
+            array_values(array_diff($access, $this->fixed_keys($catalogue)))
+        );
     }
 
     /**
@@ -161,11 +171,15 @@ final class bulkedit_columns_test extends \advanced_testcase {
         $this->assertSame(['distribution', 'access', 'identity'], array_keys($sets));
         $this->assertSame('group,members,freeseats', implode(',', array_diff($sets['distribution'], [$seats, $location])));
         $this->assertContains($location, $sets['distribution']);
-        $this->assertSame(['group', 'idnumber', $seats, 'description', 'picture'], $sets['identity']);
+        $this->assertSame(['group', 'name', 'idnumber', $seats, 'description', 'picture'], $sets['identity']);
 
         $catalogue = array_values(array_filter(
             bulkedit_columns::catalogue($context),
-            fn(array $column): bool => !in_array($column['key'], ['visibility', 'participation', 'messaging'], true)
+            fn(array $column): bool => !in_array(
+                $column['key'],
+                ['enrolmentkey', 'visibility', 'participation', 'messaging'],
+                true
+            )
         ));
         $this->assertSame(['distribution', 'identity'], array_column(bulkedit_columns::sets($catalogue), 'key'));
     }

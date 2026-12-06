@@ -18,8 +18,10 @@ namespace local_groupdist\local;
 
 /**
  * Pins the bulk edit client's rules that PHPUnit cannot run: the save's
- * handling of edits made while a save is running, "Apply to all" over the
- * filtered rows only, the natural sort, and edits that leave rows in place.
+ * handling of edits made while a save is running, the selection bound to the
+ * page on screen, "Set a value..." staging on the selected editable cells
+ * only (and asking before turning messaging on for many groups), the natural
+ * sort, and edits that leave rows in place.
  *
  * The save sends a snapshot of the dirty cells in chunks and leaves the editors
  * live. A cell edited again while its chunk is in flight must stay dirty, or the
@@ -112,19 +114,122 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
-     * "Apply to all" fills the seats of the rows the current filters and
-     * search keep, on every page, and never a row they leave out.
+     * "Set a value..." stages the value into the model as unsaved edits on
+     * the selected rows only, and asks the server nothing: the save writes
+     * them like any other edit.
      *
-     * Changes that must make it fail: walking every row of the model instead of the filtered ones.
+     * Changes that must make it fail: walking the loaded rows, the filtered
+     * rows or the scope instead of the selection; a request from the dialog.
      *
      * @return void
      */
-    public function test_apply_to_all_fills_only_the_filtered_rows(): void {
-        $body = $this->function_body('massApply');
+    public function test_set_a_value_stages_on_the_selected_rows_only(): void {
+        $plan = $this->function_body('planStage');
+        $this->assertStringContainsString('state.picked.forEach((id) => {', $plan);
+        foreach (['filtered(', 'state.scopes', 'state.rows.keys', 'state.rows.values', 'state.rows.forEach'] as $wider) {
+            $this->assertStringNotContainsString($wider, $plan, "planStage() reads {$wider}");
+        }
 
-        $this->assertStringContainsString('filtered().forEach(', $body);
-        $this->assertStringNotContainsString('state.rows', $body);
-        $this->assertStringNotContainsString('state.scopes', $body);
+        $stage = $this->function_body('stageValue');
+        $this->assertMatchesRegularExpression(
+            '/if \(value === saved\) \{\s*state\.dirty\.delete\(key\);\s*\} else \{\s*state\.dirty\.set\(key, value\);/',
+            $stage
+        );
+        $this->assertStringContainsString('await render();', $stage);
+        $commit = $this->function_body('commitSetValue');
+        $this->assertStringContainsString('const plan = planStage(field);', $commit);
+        $this->assertStringContainsString('await stageValue(plan.targets, field, value);', $commit);
+        foreach ([$stage, $commit, $this->function_body('openSetValue'), $this->function_body('drawSetEditor')] as $body) {
+            $this->assertStringNotContainsString('Ajax.call', $body);
+            $this->assertStringNotContainsString('save(', $body);
+        }
+    }
+
+    /**
+     * The selection belongs to the page on screen: another scope, search,
+     * filter, sort, page or page size empties it, and a re-read of the same
+     * page keeps only the rows it still draws.
+     *
+     * Changes that must make it fail: dropping the clear on a view change;
+     * dropping the trim to the drawn rows; a view key that leaves one part out.
+     *
+     * @return void
+     */
+    public function test_the_selection_is_emptied_when_the_view_changes(): void {
+        $render = $this->function_body('render');
+        $this->assertMatchesRegularExpression(
+            '/const view = viewKey\(\);\s*if \(view !== state\.view\) \{\s*state\.picked\.clear\(\);\s*state\.view = view;/',
+            $render
+        );
+        $this->assertStringContainsString("state.pageids = page.map((row) => String(row.groupid));", $render);
+        $this->assertStringContainsString(
+            '[...state.picked].filter((id) => !state.pageids.includes(id)).forEach((id) => state.picked.delete(id));',
+            $render
+        );
+        $this->assertStringContainsString(
+            'JSON.stringify([state.scope, state.search, state.filters, state.sort, state.page, state.pagesize])',
+            $this->function_body('viewKey')
+        );
+        // A box can add only a row of the page drawn.
+        $this->assertStringContainsString('if (box.checked && state.pageids.includes(id)) {', $this->function_body('pickRow'));
+    }
+
+    /**
+     * A selected row whose cell is not an editor gets nothing staged, and the
+     * dialog says why: a locked visibility or participation, a setting the
+     * visibility turns off, a read-only or absent editor.
+     *
+     * Changes that must make it fail: staging a read-only or absent editor;
+     * staging participation or messaging under a hiding visibility; not
+     * telling a locked cell apart.
+     *
+     * @return void
+     */
+    public function test_set_a_value_skips_cells_that_are_not_editable(): void {
+        $target = $this->function_body('stageTarget');
+        $this->assertMatchesRegularExpression(
+            '/if \(cells\.some\(\(item\) => item\.iscore && item\.key === key && item\.islocked\)\) \{'
+                . '\s*return \{skip: \'locked\'\};/',
+            $target
+        );
+        $this->assertMatchesRegularExpression(
+            '/if \(!cell \|\| \(cell\.iscore \? !cell\.iseditor : cell\.isreadonly\)\) \{\s*return \{skip: \'other\'\};/',
+            $target
+        );
+        $this->assertMatchesRegularExpression(
+            '/if \(AVAILABILITY_FIELDS\.includes\(field\) && HIDING_VISIBILITIES\.includes\(effectiveVisibility\(row\)\)\) \{'
+                . '\s*return \{skip: \'unavailable\'\};/',
+            $target
+        );
+        $this->assertStringContainsString("return row.nameeditable ? {saved: row.rawname} : {skip: 'other'};", $target);
+        // A skipped row is counted, never a target.
+        $this->assertMatchesRegularExpression(
+            '/if \(target\.skip\) \{\s*plan\.skipped\.set\([^;]+;\s*\} else \{\s*plan\.targets\.push\(/',
+            $this->function_body('planStage')
+        );
+    }
+
+    /**
+     * Turning messaging on for more than ten groups asks first, naming the
+     * count of groups it would change (O5).
+     *
+     * Changes that must make it fail: another threshold; no question.
+     *
+     * @return void
+     */
+    public function test_turning_messaging_on_for_many_groups_asks_first(): void {
+        $this->assertStringContainsString('const MESSAGING_CONFIRM_ABOVE = 10;', $this->source());
+        $commit = $this->function_body('commitSetValue');
+        $this->assertMatchesRegularExpression(
+            "/if \(field === 'core_messaging' && value === '1' && changing > MESSAGING_CONFIRM_ABOVE\) \{"
+                . "[\s\S]*?if \(!await confirmChoice\(title, question, label\)\) \{\s*return;/",
+            $commit
+        );
+        $this->assertStringContainsString(
+            'const changing = plan.targets.filter((target) => target.saved !== value).length;',
+            $commit
+        );
+        $this->assertStringContainsString("getString('setmessagingconfirm', 'local_groupdist', changing)", $commit);
     }
 
     /**

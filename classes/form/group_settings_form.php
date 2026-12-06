@@ -19,8 +19,10 @@ namespace local_groupdist\form;
 use core_form\dynamic_form;
 use core_group\customfield\group_handler;
 use local_groupdist\local\access;
+use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\distribution;
 use local_groupdist\local\fields;
+use local_groupdist\local\group_rules;
 use local_groupdist\local\plaintext;
 use local_groupdist\output\bulkedit_page;
 
@@ -39,8 +41,8 @@ use local_groupdist\output\bulkedit_page;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class group_settings_form extends dynamic_form {
-    /** @var int Length of the {groups}.enrolmentkey column. */
-    public const ENROLMENTKEY_MAXLENGTH = 50;
+    /** @var int Length of the {groups}.enrolmentkey column ({@see group_rules::ENROLMENTKEY_MAXLENGTH}). */
+    public const ENROLMENTKEY_MAXLENGTH = group_rules::ENROLMENTKEY_MAXLENGTH;
 
     /** @var string[] Picture extensions process_new_icon() can decode. */
     public const PICTURE_TYPES = ['.gif', '.jpe', '.jpeg', '.jpg', '.png'];
@@ -111,21 +113,20 @@ class group_settings_form extends dynamic_form {
      * @return void
      */
     protected function definition(): void {
-        global $USER;
         $mform = $this->_form;
         $context = $this->get_context_for_dynamic_submission();
 
         $mform->addElement('hidden', 'groupid');
         $mform->setType('groupid', PARAM_INT);
 
-        $mform->addElement('text', 'name', get_string('groupname', 'group'), 'maxlength="254"');
+        $mform->addElement('text', 'name', get_string('groupname', 'group'), 'maxlength="' . group_rules::NAME_MAXLENGTH . '"');
         $mform->setType('name', PARAM_TEXT);
         $mform->addRule('name', get_string('required'), 'required', null, 'client');
 
-        $mform->addElement('text', 'idnumber', get_string('idnumbergroup'), 'maxlength="100"');
+        $mform->addElement('text', 'idnumber', get_string('idnumbergroup'), 'maxlength="' . group_rules::IDNUMBER_MAXLENGTH . '"');
         $mform->addHelpButton('idnumber', 'idnumbergroup');
         $mform->setType('idnumber', PARAM_RAW);
-        if (!has_capability('moodle/course:changeidnumber', $context)) {
+        if (!group_rules::may_change_idnumber($context)) {
             $mform->hardFreeze('idnumber');
         }
 
@@ -160,7 +161,7 @@ class group_settings_form extends dynamic_form {
         $mform->setDefault('participation', 1);
         $mform->hideIf('participation', 'visibility', 'in', $hiddenvisibilities);
 
-        if (\core_message\api::can_create_group_conversation($USER->id, $context)) {
+        if (group_rules::may_set_messaging($context)) {
             $mform->addElement('selectyesno', 'enablemessaging', get_string('enablemessaging', 'group'));
             $mform->addHelpButton('enablemessaging', 'enablemessaging', 'group');
             $mform->hideIf('enablemessaging', 'visibility', 'in', $hiddenvisibilities);
@@ -195,16 +196,13 @@ class group_settings_form extends dynamic_form {
      * @return void
      */
     public function definition_after_data(): void {
-        global $DB, $USER;
         $mform = $this->_form;
         $group = $this->get_group();
         $groupid = (int) $group->id;
         $context = $this->get_context_for_dynamic_submission();
 
-        if (\core_message\api::can_create_group_conversation($USER->id, $context)) {
-            if (\core_message\api::is_conversation_area_enabled('core_group', 'groups', $groupid, $context->id)) {
-                $mform->getElement('enablemessaging')->setSelected(1);
-            }
+        if (group_rules::may_set_messaging($context) && group_rules::messaging_enabled($groupid, $context)) {
+            $mform->getElement('enablemessaging')->setSelected(1);
         }
 
         $picture = $this->render_current_picture($group);
@@ -215,7 +213,7 @@ class group_settings_form extends dynamic_form {
         $mform->getElement('currentpicture')->setValue($picture);
 
         // Core forbids changing either one once the group has members.
-        if ($DB->record_exists('groups_members', ['groupid' => $groupid])) {
+        if (group_rules::is_locked($groupid)) {
             $mform->getElement('visibility')->freeze();
             $mform->getElement('participation')->freeze();
         }
@@ -301,9 +299,10 @@ class group_settings_form extends dynamic_form {
     }
 
     /**
-     * Core's group form validation: unique name, unique ID number, the
-     * enrolment key rules and the custom fields. The picture check, the seats
-     * rule and the number ceiling are this plugin's own.
+     * Core's group form validation: the name, ID number and enrolment key
+     * rules ({@see group_rules}, which the inline save asks too) and the
+     * custom fields. The picture check, the seats rule and the number ceiling
+     * are this plugin's own.
      *
      * @param array $data Submitted data.
      * @param array $files Submitted files.
@@ -312,23 +311,24 @@ class group_settings_form extends dynamic_form {
     public function validation($data, $files): array {
         $errors = parent::validation($data, $files);
         $group = $this->get_group();
-        $courseid = (int) $group->courseid;
 
-        $name = trim($data['name'] ?? '');
-        $existing = groups_get_group_by_name($courseid, $name);
-        if ($existing && (int) $existing !== (int) $group->id) {
-            // Core prints an element's error through a triple stash, so the posted name is escaped here.
-            $errors['name'] = get_string('groupnameexists', 'group', s($name));
+        // Core prints an element's error through a triple stash, so the posted name is escaped in the message.
+        $nameerror = group_rules::name_error($group, (string) ($data['name'] ?? ''), [], true);
+        if ($nameerror !== null) {
+            $errors['name'] = $nameerror;
         }
 
-        $idnumber = trim($data['idnumber'] ?? '');
-        if ($idnumber !== '' && $idnumber !== $group->idnumber && groups_get_group_by_idnumber($courseid, $idnumber)) {
-            $errors['idnumber'] = get_string('idnumbertaken');
+        // A frozen ID number posts nothing, and process_dynamic_submission() drops it anyway.
+        if (group_rules::may_change_idnumber($this->get_context_for_dynamic_submission())) {
+            $idnumbererror = group_rules::idnumber_error($group, (string) ($data['idnumber'] ?? ''));
+            if ($idnumbererror !== null) {
+                $errors['idnumber'] = $idnumbererror;
+            }
         }
 
-        $key = (string) ($data['enrolmentkey'] ?? '');
-        if ($key !== '') {
-            $errors += $this->validate_enrolment_key($key, $group);
+        $keyerror = group_rules::enrolment_key_error($group, (string) ($data['enrolmentkey'] ?? ''));
+        if ($keyerror !== null) {
+            $errors['enrolmentkey'] = $keyerror;
         }
 
         $errors += $this->validate_picture((int) ($data['imagefile'] ?? 0));
@@ -387,39 +387,6 @@ class group_settings_form extends dynamic_form {
     }
 
     /**
-     * Core's enrolment key rules: the site key policy when the key changes,
-     * and uniqueness across the course's groups. The length check is this
-     * plugin's own — the modal is a web service endpoint, so the maxlength
-     * attribute is trivially bypassed, and an over-long key would otherwise
-     * reach the 50-character column as a raw DML failure.
-     *
-     * @param string $key The submitted key, known to be non-empty.
-     * @param \stdClass $group The group being edited.
-     * @return array Errors keyed by element name, empty when the key is fine.
-     */
-    protected function validate_enrolment_key(string $key, \stdClass $group): array {
-        global $CFG, $DB;
-
-        if (\core_text::strlen($key) > self::ENROLMENTKEY_MAXLENGTH) {
-            return ['enrolmentkey' => get_string('maximumchars', '', self::ENROLMENTKEY_MAXLENGTH)];
-        }
-
-        $errmsg = '';
-        $changed = (string) $group->enrolmentkey !== $key;
-        if ($changed && !empty($CFG->groupenrolmentkeypolicy) && !check_password_policy($key, $errmsg)) {
-            return ['enrolmentkey' => $errmsg];
-        }
-
-        $sql = "SELECT id FROM {groups} WHERE id <> :groupid AND courseid = :courseid AND enrolmentkey = :key";
-        $params = ['groupid' => (int) $group->id, 'courseid' => (int) $group->courseid, 'key' => $key];
-        if ($DB->record_exists_sql($sql, $params)) {
-            return ['enrolmentkey' => get_string('enrolmentkeyalreadyinuse', 'group')];
-        }
-
-        return [];
-    }
-
-    /**
      * Reject an upload process_new_icon() cannot decode, by reading the file
      * rather than trusting its name. The filepicker's own allowlist is
      * extension-only, and a file GD cannot read reaches
@@ -474,7 +441,7 @@ class group_settings_form extends dynamic_form {
             'description',
             $group->id
         );
-        if (!has_capability('moodle/course:changeidnumber', $context)) {
+        if (!group_rules::may_change_idnumber($context)) {
             // Belt and braces, exactly as group/group.php does it.
             unset($data->idnumber);
         }
@@ -485,9 +452,12 @@ class group_settings_form extends dynamic_form {
            The call also saves the group custom fields, so this method must not. */
         groups_update_group($data, $this);
 
-        // Refreshed row for the client-side table update.
+        /* The refreshed row for the client-side table update, drawn for the
+           columns the page shows, so an enrolment key reaches the page only
+           while its column is shown there too. */
         $fresh = groups_get_group($group->id, '*', MUST_EXIST);
-        return bulkedit_page::build_rows($context, [$fresh])[0];
+        $shown = bulkedit_columns::read(bulkedit_columns::catalogue($context))['shown'];
+        return bulkedit_page::build_rows($context, [$fresh], $shown)[0];
     }
 
     /**

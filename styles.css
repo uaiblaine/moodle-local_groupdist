@@ -153,12 +153,194 @@
     color: var(--bs-warning-text-emphasis, #b25e09);
 }
 
-.local-groupdist-colhidden {
+/* Qualified by the table so it also wins over the narrow layout's `td { display: block; }`. */
+.local-groupdist-bulktable .local-groupdist-colhidden {
     display: none;
 }
 
-.local-groupdist-colmenu .dropdown-menu {
-    min-width: 15rem;
+/* The fleet Design System's tokens for the bulk edit page (moodle-dev docs/design-system/tokens.md),
+   each read through the theme_dimensions chain, then Bootstrap's own variable, then a literal. */
+.local-groupdist-bulkedit {
+    --lgd-surface: var(--dimensions-surface, var(--bs-body-bg, #fff));
+    --lgd-line: var(--dimensions-line, var(--bs-border-color, #dee2e6));
+    --lgd-control-line: var(--dimensions-control-line, var(--bs-gray-500, #8f959e));
+    --lgd-ink: var(--dimensions-ink, var(--bs-body-color, #1d2125));
+    --lgd-ink-muted: var(--dimensions-ink-muted, var(--bs-secondary-color, #6a737b));
+    --lgd-ink-faint: var(--dimensions-ink-faint, var(--bs-tertiary-color, #8f959e));
+    --lgd-hover: var(--dimensions-hover, var(--bs-tertiary-bg, #f8f9fa));
+    --lgd-brand-fill: var(--dimensions-brand-fill, var(--bs-primary, var(--primary, #0f6cbf)));
+    --lgd-on-brand-fill: var(--dimensions-on-brand-fill, #fff);
+    --lgd-brand-ink: var(--dimensions-brand-ink, var(--bs-primary-text-emphasis, #063056));
+    --lgd-danger-ink: var(--dimensions-danger-ink, var(--bs-danger-text-emphasis, #58151c));
+    --lgd-focus-ring: var(--dimensions-focus-ring, var(--bs-emphasis-color, #000));
+    --lgd-focus-width: var(--dimensions-focus-width, 2px);
+    --lgd-radius-xs: var(--dimensions-radius-xs, 4px);
+    --lgd-radius-md: var(--dimensions-radius-md, 8px);
+    --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, 0.1));
+}
+
+/* The Columns menu: the Design System's choice menu (menu.md, D113, D127, D183). */
+.local-groupdist-colmenu {
+    position: relative;
+}
+
+.local-groupdist-colmenu .local-groupdist-colbutton .icon {
+    width: 0.75rem;
+    height: 0.75rem;
+    font-size: 0.75rem;
+    margin: 0 0 0 0.25rem;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 20;
+    min-width: 16rem;
+    max-height: 70vh;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-md);
+    background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-md);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu[hidden] {
+    display: none;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-head {
+    padding: 6px 8px 2px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--lgd-ink-muted);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-sep {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--lgd-line);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: var(--lgd-radius-xs);
+    background: transparent;
+    color: var(--lgd-ink);
+    font-size: 0.875rem;
+    text-align: start;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item:hover {
+    background: var(--lgd-hover);
+    color: var(--lgd-brand-ink);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item:focus-visible {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: -2px;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item[aria-checked="true"] {
+    font-weight: 600;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item[aria-disabled="true"],
+.local-groupdist-colmenu .local-groupdist-menu-item[aria-disabled="true"]:hover {
+    background: transparent;
+    color: var(--lgd-ink-faint);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-item > .icon {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    color: var(--lgd-ink-muted);
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-hint {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--lgd-ink-muted);
+    white-space: nowrap;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-hint-new {
+    color: var(--lgd-brand-ink);
+    font-weight: 600;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-box {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--lgd-control-line);
+    border-radius: var(--lgd-radius-xs);
+    background: transparent;
+}
+
+.local-groupdist-colmenu .local-groupdist-menu-box .icon {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    font-size: 12px;
+    visibility: hidden;
+}
+
+.local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box {
+    border-color: var(--lgd-brand-fill);
+    background: var(--lgd-brand-fill);
+    color: var(--lgd-on-brand-fill);
+}
+
+.local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box .icon {
+    visibility: visible;
+    color: var(--lgd-on-brand-fill);
+}
+
+/* Read-only core columns. */
+.local-groupdist-corecell {
+    max-width: 16rem;
+}
+
+.local-groupdist-coretext {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.local-groupdist-bulkedit .local-groupdist-coretext-danger {
+    color: var(--lgd-danger-ink);
+    font-weight: 600;
+}
+
+.local-groupdist-corepicture {
+    width: 2.5rem;
+    height: 2.5rem;
+    object-fit: cover;
+    border-radius: var(--lgd-radius-xs);
+}
+
+.local-groupdist-corelabels {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
 }
 
 /* Bulk edit on narrow screens: rows become stacked cards. */

@@ -1,0 +1,1982 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: bulk edit groups at scale (columns, filters, sort)</title>
+<style>
+/* Boost's own variables, as core declares them (light, then dark). The plugin never reads these directly:
+   it reads its own tokens below, each a chain theme_dimensions -> Bootstrap -> literal (tokens.md). */
+:root {
+    --bs-body-bg: #fff; --bs-tertiary-bg: #f8f9fa; --bs-secondary-bg: #e9ecef; --bs-border-color: #dee2e6;
+    --bs-body-color: #1d2125; --bs-emphasis-color: #000; --bs-secondary-color: rgba(29, 33, 37, .75);
+    --bs-tertiary-color: rgba(29, 33, 37, .5); --bs-primary: #0f6cbf; --bs-link-color: #0f6cbf;
+    --bs-primary-text-emphasis: #062b4c; --bs-primary-bg-subtle: #cfe2f2; --bs-primary-border-subtle: #9fc4e5;
+    --bs-warning-text-emphasis: #664d03; --bs-warning-bg-subtle: #fff3cd; --bs-warning-border-subtle: #ffe69c;
+    --bs-danger-text-emphasis: #58151c; --bs-danger-bg-subtle: #f8d7da; --bs-danger-border-subtle: #f1aeb5;
+    --bs-success-text-emphasis: #0a3622; --bs-success-bg-subtle: #d1e7dd; --bs-success-border-subtle: #a3cfbb;
+    --bs-secondary-text-emphasis: #2b2f32; --bs-secondary-bg-subtle: #e2e3e5; --bs-secondary-border-subtle: #c4c8cb;
+    --bs-info-text-emphasis: #003a3c; --bs-info-bg-subtle: #cce6ea; --bs-info-border-subtle: #99cdd5;
+    --bs-gray-500: #8f959e; --page: #f4f5f7;
+}
+:root[data-bs-theme="dark"] {
+    --bs-body-bg: #1d2125; --bs-tertiary-bg: #24292e; --bs-secondary-bg: #343a40; --bs-border-color: #495057;
+    --bs-body-color: #dee2e6; --bs-emphasis-color: #fff; --bs-secondary-color: rgba(222, 226, 230, .75);
+    --bs-tertiary-color: rgba(222, 226, 230, .5); --bs-primary: #0f6cbf; --bs-link-color: #6fa7d9;
+    --bs-primary-text-emphasis: #6fa7d9; --bs-primary-bg-subtle: #031526; --bs-primary-border-subtle: #094172;
+    --bs-warning-text-emphasis: #ffda6a; --bs-warning-bg-subtle: #332701; --bs-warning-border-subtle: #997404;
+    --bs-danger-text-emphasis: #ea868f; --bs-danger-bg-subtle: #2c0b0e; --bs-danger-border-subtle: #842029;
+    --bs-success-text-emphasis: #75b798; --bs-success-bg-subtle: #051b11; --bs-success-border-subtle: #0f5132;
+    --bs-secondary-text-emphasis: #a7acb1; --bs-secondary-bg-subtle: #161719; --bs-secondary-border-subtle: #41464b;
+    --bs-info-text-emphasis: #66b3c0; --bs-info-bg-subtle: #001a1e; --bs-info-border-subtle: #004d5a;
+    --page: #15181b;
+}
+
+/* The plugin's tokens (in the plugin: --local-groupdist-*, declared on body and on .modal). */
+.lgd, .lgd-modalroot, .lgd-pop {
+    --lgd-surface: var(--dimensions-surface, var(--bs-body-bg, #fff));
+    --lgd-surface-alt: var(--dimensions-surface-alt, var(--bs-tertiary-bg, #f8f9fa));
+    --lgd-surface-inset: var(--dimensions-surface-inset, var(--bs-secondary-bg, #e9ecef));
+    --lgd-line: var(--dimensions-line, var(--bs-border-color, #dee2e6));
+    --lgd-control-line: var(--dimensions-control-line, var(--bs-gray-500, #8f959e));
+    --lgd-ink: var(--dimensions-ink, var(--bs-body-color, #1d2125));
+    --lgd-ink-muted: var(--dimensions-ink-muted, var(--bs-secondary-color, #5f6770));
+    --lgd-ink-faint: var(--dimensions-ink-faint, var(--bs-tertiary-color, #8f959e));
+    --lgd-brand-fill: var(--dimensions-brand-fill, var(--bs-primary, #0f6cbf));
+    --lgd-on-brand-fill: var(--dimensions-on-brand-fill, #fff);
+    --lgd-brand-ink: var(--dimensions-brand-ink, var(--bs-primary-text-emphasis, #062b4c));
+    --lgd-brand-tint: var(--dimensions-brand-tint, var(--bs-primary-bg-subtle, #cfe2f2));
+    --lgd-brand-edge: var(--dimensions-brand-edge, var(--bs-primary-border-subtle, #9fc4e5));
+    --lgd-warning-ink: var(--dimensions-warning-ink, var(--bs-warning-text-emphasis, #664d03));
+    --lgd-warning-tint: var(--dimensions-warning-tint, var(--bs-warning-bg-subtle, #fff3cd));
+    --lgd-warning-edge: var(--dimensions-warning-edge, var(--bs-warning-border-subtle, #ffe69c));
+    --lgd-danger-ink: var(--dimensions-danger-ink, var(--bs-danger-text-emphasis, #58151c));
+    --lgd-danger-tint: var(--dimensions-danger-tint, var(--bs-danger-bg-subtle, #f8d7da));
+    --lgd-danger-edge: var(--dimensions-danger-edge, var(--bs-danger-border-subtle, #f1aeb5));
+    --lgd-success-ink: var(--dimensions-success-ink, var(--bs-success-text-emphasis, #0a3622));
+    --lgd-success-tint: var(--dimensions-success-tint, var(--bs-success-bg-subtle, #d1e7dd));
+    --lgd-info-ink: var(--dimensions-info-ink, var(--bs-info-text-emphasis, #003a3c));
+    --lgd-info-tint: var(--dimensions-info-tint, var(--bs-info-bg-subtle, #cce6ea));
+    --lgd-info-edge: var(--dimensions-info-edge, var(--bs-info-border-subtle, #99cdd5));
+    --lgd-neutral-ink: var(--dimensions-neutral-ink, var(--bs-secondary-text-emphasis, #2b2f32));
+    --lgd-neutral-tint: var(--dimensions-neutral-tint, var(--bs-secondary-bg-subtle, #e2e3e5));
+    --lgd-neutral-edge: var(--dimensions-neutral-edge, var(--bs-secondary-border-subtle, #c4c8cb));
+    --lgd-hover: var(--dimensions-hover, color-mix(in srgb, var(--lgd-brand-tint) 55%, var(--lgd-surface)));
+    --lgd-focus-ring: var(--dimensions-focus-ring, var(--bs-emphasis-color, #000));
+    --lgd-focus-width: var(--dimensions-focus-width, 2px);
+    --lgd-shadow: rgb(0 0 0 / 10%);
+    --lgd-radius-xs: var(--dimensions-radius-xs, 4px); --lgd-radius-sm: var(--dimensions-radius-sm, 6px);
+    --lgd-radius-md: var(--dimensions-radius-md, 8px); --lgd-radius-lg: var(--dimensions-radius-lg, 12px);
+    --lgd-elevation-sm: var(--dimensions-elevation-sm, 0 1px 2px rgba(7, 0, 147, .08), 0 1px 3px rgba(7, 0, 147, .06));
+    --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, .10));
+    --lgd-elevation-lg: var(--dimensions-elevation-lg, 0 12px 32px rgba(7, 0, 147, .14));
+    --lgd-motion-fast: 150ms; --lgd-motion-base: 250ms; --lgd-motion-ease: cubic-bezier(.4, 0, .2, 1);
+    --lgd-bar-inner: 2rem;
+    --lgd-footer-h: 4rem;
+}
+:root[data-bs-theme="dark"] .lgd, :root[data-bs-theme="dark"] .lgd-modalroot, :root[data-bs-theme="dark"] .lgd-pop {
+    --lgd-shadow: rgb(0 0 0 / 45%);
+    --lgd-elevation-sm: 0 1px 2px rgba(0, 0, 0, .5); --lgd-elevation-md: 0 4px 12px rgba(0, 0, 0, .55);
+    --lgd-elevation-lg: 0 12px 32px rgba(0, 0, 0, .6);
+    --lgd-hover: color-mix(in srgb, var(--lgd-brand-ink) 14%, var(--lgd-surface));
+}
+@media (pointer: coarse) { .lgd { --lgd-bar-inner: 2.25rem; } }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--bs-body-color);
+    font: 400 .9375rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round; }
+svg.i-12 { width: 12px; height: 12px; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* ---------- Prototype controls: not part of the page ---------- */
+.proto { position: sticky; top: 0; z-index: 60; background: #22262b; color: #e9ecef; font-size: .8125rem;
+    padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .375rem .75rem; align-items: center; }
+.proto b { font-weight: 600; color: #fff; margin-right: .25rem; }
+.proto .pg { display: inline-flex; gap: .25rem; align-items: center; flex-wrap: wrap; }
+.proto button { border: 1px solid #555c63; background: #2f343a; color: #e9ecef; border-radius: 6px;
+    padding: .125rem .5rem; cursor: pointer; }
+.proto button[aria-pressed="true"] { background: #e9ecef; color: #1d2125; border-color: #e9ecef; }
+.proto .sep { width: 1px; height: 1.25rem; background: #555c63; }
+
+/* ---------- Moodle chrome (Boost, simplified) ---------- */
+.navbar { height: 3.75rem; background: var(--bs-body-bg); border-bottom: 1px solid var(--bs-border-color);
+    display: flex; align-items: center; padding: 0 1.25rem; gap: 1.25rem; font-size: .875rem; }
+.navbar .logo { font-weight: 700; font-size: 1.125rem; color: var(--bs-link-color); }
+.navbar a { color: var(--bs-body-color); text-decoration: none; }
+.page { max-width: 1320px; margin: 0 auto; padding: 1.25rem 1.25rem 0; }
+.stage { transition: max-width 250ms; }
+.stage.is-narrow { max-width: 420px; margin: 0 auto; }
+.pagehead h1 { font-size: 1.75rem; margin: 0 0 .25rem; font-weight: 700; }
+.crumbs { font-size: .875rem; color: var(--bs-secondary-color); margin-bottom: 1rem; }
+.crumbs a { color: var(--bs-link-color); text-decoration: none; }
+.region-main { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: .5rem;
+    padding: 1.25rem; }
+.region-main h2 { font-size: 1.5rem; margin: 0 0 .5rem; font-weight: 700; }
+.lead-note { font-size: .875rem; color: var(--bs-secondary-color); margin: 0 0 1rem; }
+
+/* Core-like buttons (core's .btn classes, action-button.md). */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 2.375rem;
+    padding: .375rem .75rem; border: 1px solid transparent; border-radius: .5rem; font-size: .9375rem;
+    font-weight: 400; cursor: pointer; text-decoration: none; background: transparent; white-space: nowrap; }
+.btn-sm { min-height: 2rem; padding: .25rem .5rem; font-size: .875rem; }
+.btn-primary { background: var(--bs-primary); border-color: var(--bs-primary); color: #fff; }
+.btn-primary:disabled { opacity: .65; cursor: default; }
+.btn-secondary { background: var(--bs-secondary-bg); border-color: var(--bs-secondary-bg); color: var(--bs-body-color); }
+.btn-outline-secondary { border-color: var(--lgd-control-line, #8f959e); color: var(--bs-body-color); background: transparent; }
+.btn-outline-secondary:hover { background: var(--bs-secondary-bg); }
+.btn-link { color: var(--bs-link-color); border: 0; padding: 0 .25rem; min-height: 0; }
+.btn-link:hover { color: var(--lgd-brand-ink); }
+.form-control-sm, .form-select-sm { width: 100%; height: 2rem; padding: .125rem .5rem; font-size: .875rem;
+    border: 1px solid var(--bs-border-color); border-radius: .375rem; background: var(--bs-body-bg);
+    color: var(--bs-body-color); }
+.form-select-sm { padding-right: 1.5rem; }
+.form-control-sm:focus, .form-select-sm:focus { outline: 0; border-color: #86b7fe; box-shadow: 0 0 0 .25rem rgba(13, 110, 253, .25); }
+.form-control-sm:disabled, .form-select-sm:disabled { background: var(--bs-secondary-bg); opacity: .8; }
+.form-check-input { width: 1rem; height: 1rem; accent-color: var(--lgd-brand-fill, #0f6cbf); margin: 0; }
+.is-invalid { border-color: #dc3545 !important; }
+
+/* ---------- The filter bar (filter-bar.md) ---------- */
+.lgd :focus-visible { outline: var(--lgd-focus-width) solid var(--lgd-focus-ring); outline-offset: 2px; }
+.lgd-bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.lgd-bar-spacer { flex: 1 1 0; }
+.lgd-seg { display: inline-flex; gap: .125rem; padding: .1875rem; border: 1px solid transparent;
+    border-radius: var(--lgd-radius-lg); background: var(--lgd-surface-inset); }
+.lgd-cell { display: inline-flex; align-items: center; gap: .375rem; height: var(--lgd-bar-inner); padding: 0 .75rem;
+    border: 0; border-radius: var(--lgd-radius-md); background: transparent; color: var(--lgd-ink-muted);
+    font-size: .875rem; font-weight: 500; cursor: pointer; }
+.lgd-cell[aria-checked="true"] { background: var(--lgd-surface); color: var(--lgd-ink); font-weight: 600;
+    box-shadow: var(--lgd-elevation-sm); }
+.lgd-cell small { font-size: .75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--lgd-ink-muted); }
+.lgd-cluster { display: inline-flex; align-items: center; border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface-inset); }
+.lgd-count { padding: 0 .5rem 0 .75rem; font-size: .875rem; font-weight: 600; color: var(--lgd-ink-muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lgd-capsule { position: relative; display: inline-flex; align-items: center; gap: .125rem; padding: .1875rem;
+    border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-lg); background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-sm); }
+.lgd-iconbtn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .125rem;
+    min-width: var(--lgd-bar-inner); height: var(--lgd-bar-inner); padding: 0 .375rem; border: 0;
+    border-radius: var(--lgd-radius-md); background: transparent; color: var(--lgd-ink-muted); cursor: pointer; }
+.lgd-iconbtn:hover { background: var(--lgd-surface-alt); color: var(--lgd-ink); }
+.lgd-iconbtn[aria-expanded="true"] { background: var(--lgd-brand-tint); color: var(--lgd-brand-ink); }
+.lgd-badge { position: absolute; top: -.25rem; right: -.25rem; min-width: 1rem; height: 1rem; padding: 0 .25rem;
+    border-radius: 50rem; background: var(--lgd-brand-fill); color: var(--lgd-on-brand-fill); font-size: .75rem;
+    font-weight: 700; line-height: 1rem; text-align: center; font-variant-numeric: tabular-nums; }
+.lgd-badge[hidden] { display: none; }
+/* CSS-only tooltip (tooltip.md), after 100 ms of rest; hidden while the control's layer is open. */
+.lgd-tip[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + .375rem); left: 50%;
+    transform: translateX(-50%); z-index: 30; padding: .25rem .5rem; border-radius: var(--lgd-radius-sm);
+    background: var(--lgd-ink); color: var(--lgd-surface); font-size: .75rem; font-weight: 500; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity var(--lgd-motion-fast) 100ms; }
+.lgd-tip[data-tip]:hover::after, .lgd-tip[data-tip]:focus-visible::after { opacity: 1; }
+.lgd-tip[aria-expanded="true"]::after { display: none; }
+.lgd-search-field { display: inline-flex; align-items: center; gap: .375rem; height: var(--lgd-bar-inner);
+    padding: 0 .5rem; border-radius: var(--lgd-radius-md); background: var(--lgd-surface-inset); color: var(--lgd-ink-muted); }
+.lgd-search-field:focus-within { outline: var(--lgd-focus-width) solid var(--lgd-focus-ring); outline-offset: 2px; }
+.lgd-search-input { width: 190px; min-width: 60px; border: 0; background: transparent; font-size: .875rem; outline: 0; color: var(--lgd-ink); }
+.lgd-search-input::-webkit-search-cancel-button { display: none; }
+.lgd-eraser { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem;
+    padding: 0; border: 0; border-radius: var(--lgd-radius-xs); background: transparent; color: var(--lgd-ink-muted); cursor: pointer; }
+.lgd-eraser:hover { background: var(--lgd-surface-alt); color: var(--lgd-ink); }
+.lgd-eraser[hidden] { display: none; }
+.lgd-search:not(.is-open) .lgd-search-field { display: none; }
+.lgd-search.is-open [data-act="search"] { display: none; }
+.lgd-chips { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+.lgd-chips[hidden] { display: none; }
+.lgd-chip { display: inline-flex; align-items: center; gap: .375rem; height: 1.75rem; padding: 0 .375rem 0 .5rem;
+    border: 1px solid var(--lgd-brand-edge); border-radius: var(--lgd-radius-sm); background: var(--lgd-brand-tint);
+    color: var(--lgd-brand-ink); font-size: .8125rem; font-weight: 500; cursor: pointer; }
+.lgd-clearall { border: 0; background: none; padding: 0 .25rem; font-size: .8125rem; font-weight: 600;
+    color: var(--lgd-ink); cursor: pointer; }
+.lgd-clearall:hover { color: var(--lgd-brand-ink); }
+.lgd-bar.is-narrow .lgd-seg { order: 2; flex: 1 0 100%; }
+.lgd-bar.is-narrow .lgd-cell { flex: 1 1 0; justify-content: center; }
+.lgd-bar.is-narrow .lgd-chips { order: 3; }
+.lgd-bar.is-narrow .lgd-search.is-open { flex: 1 1 0; }
+.lgd-bar.is-narrow .lgd-search.is-open .lgd-search-field { flex: 1 1 0; }
+.lgd-bar.is-narrow .lgd-search-input { width: 100%; }
+.lgd-bar.is-narrow .lgd-count-word { display: none; }
+
+/* Menus (menu.md) and the Filters panel (filter-panel.md). */
+.lgd-menu { position: absolute; top: calc(100% + .375rem); right: 0; z-index: 20; min-width: 15rem; padding: .25rem;
+    border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-md); background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-md); max-height: 70vh; overflow: auto; }
+.lgd-menu[hidden], .lgd-fpanel[hidden] { display: none; }
+.lgd-menu-head { padding: .375rem .5rem .125rem; font-size: .75rem; font-weight: 600; color: var(--lgd-ink-muted); }
+.lgd-menu-sep { height: 1px; margin: .25rem 0; background: var(--lgd-line); }
+.lgd-menu-item { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 2rem; padding: .25rem .5rem;
+    border: 0; border-radius: var(--lgd-radius-xs); background: transparent; font-size: .875rem; text-align: start;
+    color: var(--lgd-ink); cursor: pointer; }
+.lgd-menu-item:focus-visible { outline-offset: -2px; }
+.lgd-menu-item:hover { background: var(--lgd-hover); color: var(--lgd-brand-ink); }
+.lgd-menu-item[aria-checked="true"] { font-weight: 600; }
+.lgd-menu-item[aria-disabled="true"], .lgd-menu-item[aria-disabled="true"]:hover { background: transparent;
+    color: var(--lgd-ink-faint); cursor: default; }
+.lgd-menu-label { flex: 1 1 auto; min-width: 0; }
+.lgd-menu-hint { font-size: .75rem; font-weight: 400; color: var(--lgd-ink-muted); white-space: nowrap; }
+.lgd-menu-hint--dirty { color: var(--lgd-warning-ink); font-weight: 600; }
+.lgd-menu-box { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1rem; height: 1rem;
+    border: 1px solid var(--lgd-control-line); border-radius: var(--lgd-radius-xs); }
+.lgd-menu-box svg { width: .75rem; height: .75rem; visibility: hidden; }
+[aria-checked="true"] > .lgd-menu-box { border-color: var(--lgd-brand-fill); background: var(--lgd-brand-fill);
+    color: var(--lgd-on-brand-fill); }
+[aria-checked="true"] > .lgd-menu-box svg { visibility: visible; }
+.lgd-wrap { position: relative; display: inline-flex; }
+.lgd-fpanel { position: absolute; top: calc(100% + .375rem); right: 0; z-index: 20; width: 22rem; max-height: 70vh;
+    display: flex; flex-direction: column; border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface); box-shadow: var(--lgd-elevation-md); }
+.lgd-fpanel-body { padding: .75rem; overflow: auto; }
+.lgd-fpanel-head { padding: 0 0 .375rem; font-size: .75rem; font-weight: 600; color: var(--lgd-ink-muted); }
+.lgd-fpanel-opts { display: flex; flex-wrap: wrap; gap: .375rem; margin-bottom: .75rem; }
+.lgd-fpanel-opt { display: inline-flex; align-items: center; gap: .375rem; min-height: 1.75rem; padding: .125rem .5rem;
+    line-height: 1.25; border: 1px solid var(--lgd-control-line); border-radius: var(--lgd-radius-sm);
+    background: var(--lgd-surface); font-size: .8125rem; font-weight: 500; color: var(--lgd-ink); cursor: pointer; }
+.lgd-fpanel-opt small { font-size: .75rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--lgd-ink-muted); }
+.lgd-fpanel-opt[aria-checked="true"], .lgd-fpanel-opt[aria-pressed="true"] { border-color: var(--lgd-brand-edge);
+    background: var(--lgd-brand-tint); color: var(--lgd-brand-ink); }
+.lgd-fpanel-cf { font-size: .75rem; color: var(--lgd-ink-faint); font-weight: 400; }
+.lgd-slist-search { margin-bottom: .375rem; }
+.lgd-slist { display: flex; flex-direction: column; gap: .125rem; max-height: 15rem; overflow: auto; padding: .25rem;
+    border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-md); margin-bottom: .75rem; }
+.lgd-slist-row { display: flex; align-items: center; gap: .5rem; min-height: 2rem; padding: 0 .5rem; border: 0;
+    border-radius: var(--lgd-radius-xs); background: transparent; font-size: .8125rem; text-align: start; cursor: pointer; }
+.lgd-slist-row:hover { background: var(--lgd-hover); }
+.lgd-slist-row[aria-pressed="true"] { font-weight: 600; }
+.lgd-slist-row small { margin-left: auto; font-size: .75rem; color: var(--lgd-ink-muted); font-variant-numeric: tabular-nums; }
+.lgd-slist-row .lgd-menu-box svg { visibility: hidden; }
+.lgd-slist-row[aria-pressed="true"] .lgd-menu-box { border-color: var(--lgd-brand-fill); background: var(--lgd-brand-fill); color: var(--lgd-on-brand-fill); }
+.lgd-slist-row[aria-pressed="true"] .lgd-menu-box svg { visibility: visible; }
+.lgd-fpanel-foot { display: flex; justify-content: space-between; gap: .5rem; padding: .75rem; border-top: 1px solid var(--lgd-line); }
+
+/* Status line: page status, not an action (no counter in the sticky footer). */
+.lgd-status { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; min-height: 1.75rem;
+    margin-bottom: .5rem; font-size: .875rem; }
+.lgd-status-main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
+.lgd-status-main strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lgd-status-sep { color: var(--lgd-ink-faint); }
+.lgd-status-refused { color: var(--lgd-danger-ink); font-weight: 600; }
+.lgd-legend { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: .25rem .875rem; font-size: .8125rem;
+    color: var(--lgd-ink-muted); }
+.lgd-legend span { display: inline-flex; align-items: center; gap: .375rem; }
+.lgd-swatch { width: .875rem; height: .875rem; border-radius: var(--lgd-radius-xs); border: 1px solid; }
+.lgd-swatch--warn { background: var(--lgd-warning-tint); border-color: var(--lgd-warning-edge); }
+.lgd-swatch--danger { background: var(--lgd-danger-tint); border-color: var(--lgd-danger-edge); }
+.lgd-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--lgd-warning-ink); flex: none; }
+
+/* The grid (data-report.md, "Grid"): a frame that scrolls both ways, never the page. */
+.lgd-gridframe { position: relative; max-height: 34rem; overflow: auto; overscroll-behavior-x: contain;
+    border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-lg); background: var(--lgd-surface); }
+.lgd-gridframe.is-tall { max-height: 34rem; }
+table.lgd-grid { margin: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: .875rem; width: max-content; min-width: 100%; }
+.lgd-grid caption { caption-side: top; text-align: start; padding: 0; }
+.lgd-grid th, .lgd-grid td { padding: .375rem .5rem; border-bottom: 1px solid var(--lgd-line); vertical-align: middle;
+    background: var(--lgd-surface); color: var(--lgd-ink); }
+.lgd-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--lgd-surface-alt); color: var(--lgd-ink-muted);
+    font-size: .8125rem; font-weight: 600; text-align: start; white-space: nowrap; height: 2.5rem; }
+.lgd-grid .lgd-fixed { position: sticky; left: 0; z-index: 1; }
+.lgd-grid thead th.lgd-fixed { z-index: 4; }
+.lgd-gridframe.is-scrolled .lgd-fixed { box-shadow: 6px 0 8px -6px var(--lgd-shadow); }
+.lgd-sortbtn { display: inline-flex; align-items: center; gap: .25rem; max-width: 100%; padding: 0; border: 0;
+    background: none; color: inherit; font-weight: 600; cursor: pointer; }
+.lgd-sortbtn span { overflow: hidden; text-overflow: ellipsis; }
+.lgd-sortbtn svg { opacity: .35; }
+th[aria-sort="ascending"] .lgd-sortbtn svg, th[aria-sort="descending"] .lgd-sortbtn svg { opacity: 1; color: var(--lgd-brand-ink); }
+th[aria-sort="descending"] .lgd-sortbtn svg { transform: rotate(180deg); }
+.lgd-sortbtn:hover { color: var(--lgd-ink); }
+.lgd-th-cf { font-weight: 400; color: var(--lgd-ink-faint); }
+.lgd-resize { position: absolute; top: 0; right: -4px; z-index: 3; width: 9px; height: 100%; cursor: col-resize; }
+.lgd-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 4px; width: 1px; background: var(--lgd-line); }
+.lgd-resize:hover::after { top: 0; bottom: 0; left: 3px; width: 3px; background: var(--lgd-brand-fill); }
+.lgd-grid tbody tr:hover > * { background: var(--lgd-hover); }
+.lgd-idcell { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.lgd-pick { display: inline-flex; flex: none; width: 1rem; margin: 0; }
+.lgd-avatar { width: 1.75rem; height: 1.75rem; flex: none; border-radius: 50%; display: inline-flex; align-items: center;
+    justify-content: center; font-size: .75rem; font-weight: 700; background: var(--lgd-neutral-tint); color: var(--lgd-neutral-ink);
+    border: 1px solid var(--lgd-neutral-edge); }
+.lgd-avatar--pic { border: 0; color: #fff; }
+.lgd-gname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lgd-gname small { display: block; font-weight: 400; font-size: .75rem; color: var(--lgd-ink-muted); overflow: hidden; text-overflow: ellipsis; }
+.lgd-rowmark { display: none; flex: none; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;
+    border-radius: var(--lgd-radius-xs); background: var(--lgd-info-ink); color: var(--lgd-info-tint); }
+.lgd-rowmark svg { width: .75rem; height: .75rem; stroke-width: 2.25; }
+tr.is-dirty .lgd-rowmark { display: inline-flex; }
+.lgd-grid tbody th { text-align: start; font-weight: 400; }
+.lgd-namewrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
+.lgd-nameinput { font-weight: 600; }
+.lgd-was { font-size: .75rem; color: var(--lgd-info-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgd-was[hidden] { display: none; }
+.lgd-keywrap { display: flex; align-items: center; gap: .25rem; }
+.lgd-reveal { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2rem;
+    height: 2rem; padding: 0; border: 1px solid var(--lgd-control-line); border-radius: var(--lgd-radius-md);
+    background: var(--lgd-surface); color: var(--lgd-ink-muted); cursor: pointer; }
+.lgd-reveal:hover { background: var(--lgd-surface-alt); color: var(--lgd-ink); }
+.lgd-reveal[aria-pressed="true"] { border-color: var(--lgd-brand-edge); background: var(--lgd-brand-tint); color: var(--lgd-brand-ink); }
+.lgd-reveal.lgd-tip[data-tip]::after { top: auto; bottom: calc(100% + .375rem); }
+.lgd-menu-hint--new { color: var(--lgd-brand-ink); font-weight: 600; }
+.lgd-editbtn { flex: none; }
+tr.is-selected > * { background: var(--lgd-brand-tint) !important; color: var(--lgd-ink); }
+/* A changed cell: a 3 px warning stroke at its start, besides the row's dot (never colour alone: the row dot
+   and the status line say it in words). */
+td.is-noseats { background: var(--lgd-warning-tint) !important; }
+/* An unsaved cell: the whole cell in the info tone with its edge, and a pencil mark in its corner; the editor is
+   described as "Unsaved change" for a screen reader. Declared after the selected row's rule, so it wins there. */
+.lgd-grid td.is-dirty, .lgd-grid th.is-dirty { background: var(--lgd-info-tint) !important;
+    box-shadow: inset 0 0 0 1px var(--lgd-info-edge); }
+.lgd-grid td.is-dirty { position: relative; }
+.lgd-editedmark { position: absolute; top: .125rem; right: .125rem; display: inline-flex; align-items: center;
+    justify-content: center; width: 1rem; height: 1rem; border-radius: var(--lgd-radius-xs); background: var(--lgd-info-ink);
+    color: var(--lgd-info-tint); pointer-events: none; }
+.lgd-editedmark svg { width: .625rem; height: .625rem; stroke-width: 2.5; }
+.lgd-swatch--info { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem;
+    background: var(--lgd-info-ink); border-color: var(--lgd-info-ink); color: var(--lgd-info-tint); }
+.lgd-swatch--info svg { width: .625rem; height: .625rem; stroke-width: 2.5; }
+td.is-over { background: var(--lgd-danger-tint) !important; }
+.lgd-over { display: inline-flex; align-items: center; height: 1.25rem; padding: 0 .375rem; margin-left: .25rem;
+    border-radius: var(--lgd-radius-sm); border: 1px solid var(--lgd-danger-edge); background: var(--lgd-surface);
+    color: var(--lgd-danger-ink); font-size: .75rem; font-weight: 600; }
+.lgd-muted { color: var(--lgd-ink-muted); }
+.lgd-faint { color: var(--lgd-ink-faint); font-style: italic; }
+.lgd-num { font-variant-numeric: tabular-nums; }
+.lgd-neg { color: var(--lgd-danger-ink); font-weight: 600; }
+.lgd-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lgd-lockwrap { display: flex; align-items: center; gap: .375rem; }
+.lgd-lockwrap svg { color: var(--lgd-ink-muted); }
+.lgd-label { display: inline-flex; align-items: center; height: 1.375rem; padding: 0 .375rem; margin: 0 .25rem .125rem 0;
+    border-radius: var(--lgd-radius-sm); border: 1px solid var(--lgd-neutral-edge); background: var(--lgd-neutral-tint);
+    color: var(--lgd-neutral-ink); font-size: .75rem; font-weight: 500; white-space: nowrap; }
+.lgd-thumb { width: 2.5rem; height: 2.5rem; border-radius: var(--lgd-radius-sm); display: inline-flex; align-items: center;
+    justify-content: center; color: #fff; font-weight: 700; vertical-align: middle; margin-right: .375rem; }
+.lgd-thumb--none { background: var(--lgd-surface-inset); color: var(--lgd-ink-faint); font-weight: 400; font-size: .75rem; }
+.lgd-cellerror { margin-top: .25rem; font-size: .75rem; color: var(--lgd-danger-ink); white-space: normal; line-height: 1.3; }
+.lgd-empty { padding: 2rem 1rem; text-align: center; }
+.lgd-empty h3 { font-size: 1rem; margin: 0 0 .25rem; }
+.lgd-empty p { margin: 0 0 .75rem; color: var(--lgd-ink-muted); font-size: .875rem; }
+.lgd-variant-note { margin: .5rem 0 0; font-size: .8125rem; color: var(--lgd-ink-muted); }
+
+/* Bulk dock (data-report.md, "Bulk dock"): sticky above core's sticky footer, never fixed. */
+.lgd-dock { position: sticky; bottom: calc(var(--lgd-footer-h) + .75rem); z-index: 5; display: flex; flex-wrap: wrap;
+    align-items: center; gap: .5rem 1rem; margin-top: .75rem; padding: .5rem .75rem; border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-lg); background: var(--lgd-surface); color: var(--lgd-ink); box-shadow: var(--lgd-elevation-md); }
+.lgd-dock[hidden] { display: none; }
+.lgd-dock-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lgd-dock-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
+
+/* Pager. */
+.lgd-pager { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .75rem; font-size: .875rem; }
+.lgd-pager[hidden] { display: none; }
+.lgd-pager-range { color: var(--lgd-ink-muted); font-variant-numeric: tabular-nums; }
+.lgd-pages { display: inline-flex; gap: .125rem; margin-left: auto; }
+.lgd-pagebtn { min-width: 2rem; height: 2rem; padding: 0 .5rem; border: 1px solid transparent; border-radius: var(--lgd-radius-md);
+    background: transparent; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--lgd-ink); }
+.lgd-pagebtn:hover:not(:disabled) { background: var(--lgd-surface-alt); }
+.lgd-pagebtn[aria-current="page"] { background: var(--lgd-brand-tint); color: var(--lgd-brand-ink); border-color: var(--lgd-brand-edge); font-weight: 600; }
+.lgd-pagebtn:disabled { color: var(--lgd-ink-faint); cursor: default; }
+.lgd-pagesize { display: inline-flex; align-items: center; gap: .375rem; color: var(--lgd-ink-muted); }
+.lgd-pagesize select { width: auto; }
+
+/* Core's sticky footer: action buttons only. */
+.sticky-footer { position: sticky; bottom: 0; z-index: 10; margin: 1.25rem -1.25rem 0; height: var(--lgd-footer-h, 4rem);
+    display: flex; align-items: center; gap: .5rem; padding: 0 1.25rem; background: var(--bs-body-bg);
+    border-top: 1px solid var(--bs-border-color); box-shadow: 0 -2px 4px rgba(0, 0, 0, .05); }
+
+
+/* The lock: an icon button that opens the explanation (panel-popover-sheet.md, popover fixed over the page). */
+.lgd-lockbtn { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.75rem;
+    height: 1.75rem; padding: 0; border: 0; border-radius: var(--lgd-radius-sm); background: none; color: var(--lgd-ink-muted); cursor: pointer; }
+.lgd-lockbtn:hover { background: var(--lgd-hover); color: var(--lgd-ink); }
+.lgd-lockbtn[aria-expanded="true"] { background: var(--lgd-brand-tint); color: var(--lgd-brand-ink); }
+.lgd-qhelp { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;
+    padding: 0; border: 0; border-radius: var(--lgd-radius-xs); background: none; color: var(--lgd-brand-ink); cursor: pointer; flex: none; }
+.lgd-qhelp:hover { background: var(--lgd-hover); }
+.lgd-qhelp[aria-expanded="true"] { background: var(--lgd-brand-tint); }
+.lgd-pop { position: fixed; z-index: 1040; width: 22rem; max-width: calc(100vw - 1rem); max-height: 70vh; overflow: auto;
+    border: 1px solid var(--lgd-line); border-radius: var(--lgd-radius-lg); background: var(--lgd-surface); color: var(--lgd-ink);
+    box-shadow: var(--lgd-elevation-md); font-size: .875rem; line-height: 1.45; }
+.lgd-pop[hidden] { display: none; }
+.lgd-pop-head { display: flex; align-items: flex-start; gap: .5rem; padding: .75rem .75rem .25rem 1rem; }
+.lgd-pop-title { margin: 0; font-size: 1rem; font-weight: 600; flex: 1; }
+.lgd-pop-title:focus { outline: 0; }
+.lgd-pop-close { flex: none; display: inline-flex; width: 1.75rem; height: 1.75rem; align-items: center; justify-content: center;
+    border: 0; border-radius: var(--lgd-radius-sm); background: none; color: var(--lgd-ink-muted); cursor: pointer; }
+.lgd-pop-close:hover { background: var(--lgd-hover); color: var(--lgd-ink); }
+.lgd-pop-body { padding: 0 1rem 1rem; }
+.lgd-pop-body p { margin: 0 0 .5rem; }
+.lgd-pop-body h4 { margin: .875rem 0 .25rem; font-size: .875rem; font-weight: 600; }
+.lgd-pop-body ul { margin: 0 0 .5rem; padding-left: 1.125rem; }
+.lgd-pop-body li { margin-bottom: .25rem; }
+.lgd-pop-lead { display: flex; gap: .5rem; align-items: flex-start; padding: .5rem .625rem; border: 1px solid var(--lgd-warning-edge);
+    border-radius: var(--lgd-radius-md); background: var(--lgd-warning-tint); color: var(--lgd-warning-ink); }
+.lgd-pop-lead svg { flex: none; margin-top: .125rem; }
+.lgd-pop-modes { list-style: none; padding: 0 !important; }
+.lgd-pop-modes li { padding: .375rem .5rem; border-radius: var(--lgd-radius-md); }
+.lgd-pop-modes li.is-current { background: var(--lgd-surface-alt); box-shadow: inset 0 0 0 1px var(--lgd-line); }
+.lgd-pop-modes strong { display: block; }
+.lgd-pop-current { display: inline-flex; align-items: center; gap: .25rem; margin-left: .375rem; font-size: .75rem; font-weight: 600;
+    color: var(--lgd-brand-ink); }
+.lgd-pop-muted { color: var(--lgd-ink-muted); }
+
+/* The settings form in the modal, drawn as core's moodleform (label column, help icons, collapsible sections). */
+.lgd-modal--form { max-width: 50rem; }
+.lgd-modal--form .lgd-modal-body { max-height: calc(100vh - 12rem); overflow: auto; }
+.lgd-mform fieldset { border: 0; margin: 0 0 .75rem; padding: 0; min-width: 0; }
+.lgd-mform legend { display: flex; align-items: center; gap: .375rem; width: 100%; margin: 0 0 .75rem; padding: .25rem 0 .5rem;
+    border-bottom: 1px solid var(--lgd-line); font-size: 1.125rem; font-weight: 600; }
+.lgd-mform legend svg { transform: rotate(0); }
+.lgd-fitem { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: .25rem 1rem; align-items: start; margin-bottom: .875rem; }
+.lgd-fitem[hidden] { display: none; }
+.lgd-flabel { display: flex; align-items: center; gap: .25rem; min-height: 2rem; font-size: .9375rem; }
+.lgd-flabel label, .lgd-flabel > span:first-child { margin: 0; }
+.lgd-req { color: var(--bs-danger, #ca3120); display: inline-flex; }
+.lgd-fctl { min-width: 0; }
+.lgd-fctl .form-control-sm, .lgd-fctl .form-select-sm { max-width: 24rem; height: 2.25rem; font-size: .9375rem; }
+.lgd-fctl textarea.form-control-sm { height: auto; max-width: none; }
+.lgd-fstatic { display: flex; align-items: center; gap: .375rem; min-height: 2rem; }
+.lgd-fcheck { display: flex; align-items: center; gap: .5rem; min-height: 2rem; }
+.lgd-ferr { color: var(--bs-danger, #ca3120); font-size: .8125rem; margin-top: .25rem; }
+.lgd-ferr[hidden] { display: none; }
+.lgd-editor { max-width: 100%; border: 1px solid var(--lgd-control-line); border-radius: var(--lgd-radius-sm); overflow: hidden; }
+.lgd-editor-menu { display: flex; gap: .75rem; overflow: hidden; white-space: nowrap; padding: .25rem .5rem; font-size: .8125rem; color: var(--lgd-ink-muted);
+    border-bottom: 1px solid var(--lgd-line); }
+.lgd-editor-bar { display: flex; flex-wrap: wrap; gap: .125rem; padding: .25rem .375rem; border-bottom: 1px solid var(--lgd-line);
+    background: var(--lgd-surface-alt); }
+.lgd-editor-bar span { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.75rem;
+    font-size: .8125rem; color: var(--lgd-ink-muted); border-radius: var(--lgd-radius-xs); }
+.lgd-editor textarea { display: block; width: 100%; min-height: 6rem; border: 0; padding: .5rem; font: inherit; font-size: .9375rem;
+    background: var(--lgd-surface); color: var(--lgd-ink); resize: vertical; }
+.lgd-editor textarea:focus { outline: 0; }
+.lgd-editor-foot { padding: .125rem .5rem; font-size: .75rem; color: var(--lgd-ink-muted); border-top: 1px solid var(--lgd-line); text-align: right; }
+.lgd-fp-top { display: flex; align-items: center; gap: .5rem; margin-bottom: .375rem; font-size: .8125rem; color: var(--lgd-ink-muted); }
+.lgd-fp-drop { display: flex; align-items: center; justify-content: center; min-height: 4.5rem; border: 2px dashed var(--lgd-line);
+    border-radius: var(--lgd-radius-md); color: var(--lgd-ink-muted); font-size: .875rem; text-align: center; padding: .5rem; }
+.lgd-fp-drop.has-file { border-style: solid; color: var(--lgd-ink); }
+.lgd-fp-types { font-size: .8125rem; color: var(--lgd-ink-muted); margin-top: .25rem; }
+.lgd-date { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; }
+.lgd-date .form-select-sm { width: auto; }
+.lgd-mform .lgd-keywrap .form-control-sm { max-width: 20rem; }
+.lgd-mform .lgd-tip[data-tip]::after { left: auto; right: 0; transform: none; }
+@media (max-width: 575.98px) { .lgd-fitem { grid-template-columns: 1fr; } }
+
+/* Dialogs (core's modal look) and toasts. */
+.lgd-modalroot { position: fixed; inset: 0; z-index: 1050; display: flex; align-items: flex-start; justify-content: center;
+    padding: 4rem 1rem; background: rgb(0 0 0 / 50%); }
+.lgd-modalroot[hidden] { display: none; }
+.lgd-modal { width: 100%; max-width: 32rem; border-radius: .5rem; background: var(--bs-body-bg); color: var(--bs-body-color);
+    box-shadow: var(--lgd-elevation-lg); }
+.lgd-modal--wide { max-width: 44rem; }
+.lgd-modal-head { display: flex; align-items: center; padding: 1rem; border-bottom: 1px solid var(--bs-border-color); }
+.lgd-modal-head h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.lgd-modal-head button { margin-left: auto; border: 0; background: none; cursor: pointer; color: var(--bs-secondary-color); }
+.lgd-modal-body { padding: 1rem; font-size: .9375rem; }
+.lgd-modal-body p { margin: 0 0 .75rem; }
+.lgd-modal-foot { display: flex; justify-content: flex-end; gap: .5rem; padding: .75rem 1rem; border-top: 1px solid var(--bs-border-color); }
+.lgd-frow { display: grid; grid-template-columns: 11rem 1fr; gap: .5rem; align-items: center; margin-bottom: .625rem; }
+.lgd-frow label { font-size: .875rem; }
+.lgd-help { font-size: .8125rem; color: var(--bs-secondary-color); margin: .25rem 0 0; }
+.lgd-alert { padding: .625rem .75rem; border-radius: .5rem; font-size: .875rem; margin-bottom: .75rem; border: 1px solid; }
+.lgd-alert--info { background: var(--lgd-brand-tint); border-color: var(--lgd-brand-edge); color: var(--lgd-brand-ink); }
+.lgd-alert--warn { background: var(--lgd-warning-tint); border-color: var(--lgd-warning-edge); color: var(--lgd-warning-ink); }
+.lgd-formfake { border: 1px dashed var(--bs-border-color); border-radius: .5rem; padding: .75rem; font-size: .875rem; color: var(--bs-secondary-color); }
+.lgd-formfake li { margin-bottom: .125rem; }
+.toasts { position: fixed; right: 1rem; bottom: 5rem; z-index: 1100; display: flex; flex-direction: column; gap: .5rem; }
+.toast { min-width: 18rem; max-width: 26rem; padding: .625rem .875rem; border-radius: .5rem; border: 1px solid;
+    font-size: .875rem; box-shadow: 0 4px 12px rgba(0, 0, 0, .15); }
+.toast--ok { background: var(--bs-success-bg-subtle); border-color: var(--bs-success-border-subtle); color: var(--bs-success-text-emphasis); }
+.toast--bad { background: var(--bs-danger-bg-subtle); border-color: var(--bs-danger-border-subtle); color: var(--bs-danger-text-emphasis); }
+
+/* Notes for the owner, under the page. */
+.notes { max-width: 1320px; margin: 2rem auto 4rem; padding: 0 1.25rem; font-size: .875rem; color: var(--bs-body-color); }
+.notes section { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.notes h2 { font-size: 1.125rem; margin: 0 0 .5rem; }
+.notes h3 { font-size: .9375rem; margin: .75rem 0 .25rem; }
+.notes p, .notes li { max-width: 92ch; }
+.notes table { border-collapse: collapse; width: 100%; }
+.notes td, .notes th { border-bottom: 1px solid var(--bs-border-color); padding: .375rem .5rem; text-align: left; vertical-align: top; }
+.notes th { font-weight: 600; }
+.notes code { font-size: .8125rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6.2 7.5V19l-3.6-1.8v-4.7z"/></symbol>
+<symbol id="i-columns" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.2 4.5v15M14.8 4.5v15"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8.5 19H20M4.8 14.6l8.9-8.9a2 2 0 012.8 0l2.3 2.3a2 2 0 010 2.8L11 18.6a2 2 0 01-1.4.6H8.3a2 2 0 01-1.4-.6l-2.1-2.1a1.4 1.4 0 010-1.9zM9 10.4l5.6 5.6"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.2-2.4 3.8M12 17h.01"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8 8.2 8.2 0 00-5.7 2.3L4 8.5M4 4v4.5h4.5"/></symbol>
+<symbol id="i-width" viewBox="0 0 24 24"><path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3M4 5v14M20 5v14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+</svg>
+
+<div class="proto" role="region" aria-label="Prototype controls">
+    <span class="pg"><b>Prototype</b></span>
+    <span class="pg">Theme <button type="button" data-proto="theme" aria-pressed="false">Dark</button></span>
+    <span class="sep"></span>
+    <span class="pg">Arrived with
+        <button type="button" data-proto="arrive" data-v="selected" aria-pressed="true">24 selected groups</button>
+        <button type="button" data-proto="arrive" data-v="all" aria-pressed="false">no selection (O1)</button></span>
+    <span class="sep"></span>
+    <span class="pg">Rows
+        <button type="button" data-proto="variant" data-v="pages" aria-pressed="true">Pages (recommended)</button>
+        <button type="button" data-proto="variant" data-v="scroll" aria-pressed="false">Continuous scroll (rejected D)</button></span>
+    <span class="sep"></span>
+    <span class="pg">Site <button type="button" data-proto="newfield">Admin adds 2 group custom fields</button></span>
+    <span class="sep"></span>
+    <span class="pg">Scenarios
+        <button type="button" data-scn="reset">Reset</button>
+        <button type="button" data-scn="columns">Columns menu</button>
+        <button type="button" data-scn="filters">Filters panel</button>
+        <button type="button" data-scn="search">Search open</button>
+        <button type="button" data-scn="access">Access set, locks</button>
+        <button type="button" data-scn="hidden">Unsaved in a hidden column</button>
+        <button type="button" data-scn="refused">Refused cells</button>
+        <button type="button" data-scn="dock">Selection and dock</button>
+        <button type="button" data-scn="empty">No match</button>
+        <button type="button" data-scn="narrow" aria-pressed="false">Narrow (420 px)</button></span>
+</div>
+
+<nav class="navbar" aria-label="Site"><span class="logo">moodle</span><a href="#">Home</a><a href="#">Dashboard</a><a href="#">My courses</a></nav>
+
+<div class="page">
+<div class="stage" id="stage">
+    <div class="pagehead">
+        <h1>Project management 2026.1</h1>
+        <div class="crumbs"><a href="#">My courses</a> / <a href="#">PM-2026.1</a> / <a href="#">Groups</a> / Bulk edit groups</div>
+    </div>
+    <div class="region-main">
+        <h2>Bulk edit groups</h2>
+        <p class="lead-note">Changes are kept on this page until you save. Every field can also be edited in the group's settings, under "Edit".</p>
+
+        <div class="lgd" data-region="local-groupdist-bulkedit" id="lgd">
+            <!-- The filter bar -->
+            <div class="lgd-bar" id="bar">
+                <div class="lgd-seg" role="radiogroup" aria-label="Groups to list" id="scope"></div>
+                <span class="lgd-bar-spacer"></span>
+                <div class="lgd-cluster">
+                    <span class="lgd-count" id="count" aria-live="polite"></span>
+                    <div class="lgd-capsule">
+                        <div class="lgd-wrap">
+                            <button type="button" class="lgd-iconbtn lgd-tip" id="filtersbtn" aria-expanded="false"
+                                    aria-controls="fpanel" aria-label="Filters" data-tip="Filters">
+                                <svg class="i"><use href="#i-filter"/></svg>
+                                <span class="lgd-badge" id="filtersbadge" hidden></span>
+                            </button>
+                        </div>
+                        <div class="lgd-wrap">
+                            <button type="button" class="lgd-iconbtn lgd-tip" id="columnsbtn" aria-expanded="false"
+                                    aria-controls="colmenu" aria-label="Columns" data-tip="Columns">
+                                <svg class="i"><use href="#i-columns"/></svg><svg class="i i-12"><use href="#i-chev"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="lgd-capsule lgd-search" id="search">
+                    <button type="button" class="lgd-iconbtn lgd-tip" data-act="search" aria-label="Search groups by name"
+                            data-tip="Search groups by name"><svg class="i"><use href="#i-search"/></svg></button>
+                    <span class="lgd-search-field">
+                        <svg class="i"><use href="#i-search"/></svg>
+                        <input type="search" class="lgd-search-input" id="searchinput" aria-label="Search groups by name"
+                               placeholder="Search groups by name" autocomplete="off">
+                        <button type="button" class="lgd-eraser lgd-tip" id="eraser" aria-label="Clear text" data-tip="Clear text" hidden>
+                            <svg class="i i-12"><use href="#i-eraser"/></svg></button>
+                    </span>
+                </div>
+                <div class="lgd-menu" id="colmenu" role="menu" aria-label="Columns" hidden></div>
+                <div class="lgd-fpanel" id="fpanel" role="dialog" aria-label="Filters" hidden></div>
+                <div class="lgd-chips" id="chips" hidden></div>
+            </div>
+
+            <!-- Status line -->
+            <div class="lgd-status">
+                <span class="lgd-status-main" id="status" role="status"></span>
+                <span class="lgd-legend">
+                    <span><span class="lgd-swatch lgd-swatch--warn"></span>"Seats" not set</span>
+                    <span><span class="lgd-swatch lgd-swatch--danger"></span>members above "Seats"</span>
+                    <span><span class="lgd-swatch lgd-swatch--info"><svg class="i"><use href="#i-pencil"/></svg></span>unsaved change</span>
+                    <span><svg class="i i-12"><use href="#i-lock"/></svg>locked: the group has members (press the lock for why)</span>
+                </span>
+            </div>
+
+            <!-- The grid -->
+            <div class="lgd-gridframe" id="frame">
+                <table class="lgd-grid" id="grid">
+                    <caption class="visually-hidden">Groups and their fields. Edit a cell, then save.</caption>
+                    <colgroup id="cols"></colgroup>
+                    <thead id="thead"></thead>
+                    <tbody id="tbody"></tbody>
+                </table>
+                <div id="emptystate" hidden></div>
+            </div>
+            <p class="lgd-variant-note" id="variantnote" hidden></p>
+
+            <div class="lgd-dock" id="dock" hidden>
+                <span class="lgd-dock-count" id="dockcount" aria-live="polite"></span>
+                <span class="lgd-dock-actions">
+                    <button type="button" class="btn btn-outline-secondary" id="dockclear">Clear selection</button>
+                    <button type="button" class="btn btn-primary" id="dockset">Set a value…</button>
+                </span>
+            </div>
+
+            <nav class="lgd-pager" id="pager" aria-label="Pages of groups"></nav>
+        </div>
+
+        <div class="sticky-footer">
+            <button type="button" class="btn btn-primary" id="save" disabled>Save changes</button>
+            <a href="#" class="btn btn-secondary" id="back">Back to groups</a>
+        </div>
+    </div>
+</div>
+</div>
+
+<div class="notes">
+    <section>
+        <h2>What this prototype shows</h2>
+        <p>The recommended design of <code>docs/bulk-edit-columns-proposal.md</code>, live over 312 generated groups.
+        Everything is client-side, as proposed: one read loads every group of the scope, search, filters, sort and
+        paging run over that model, and only one page of rows is in the table. Use the bar above to switch theme,
+        arrival (selected groups or all), the rejected continuous-scroll variant, and to jump to each state.</p>
+        <h3>Try</h3>
+        <ul>
+            <li><strong>Columns</strong>: tick "Group name" to edit names in the first column (a renamed group shows
+            "Was: …" under it), or press a set (Distribution, Access, Identity). Hide a column that holds an edit: the
+            edit stays, the menu item says "1 unsaved", the status line offers "Show them".</li>
+            <li><strong>New custom fields</strong>: "Admin adds 2 group custom fields" in the bar above. Both appear
+            at once, marked "New" in Columns; the date field is read-only in the table and edited under "Edit".</li>
+            <li><strong>Unsaved look</strong>: an edited cell turns to the info tone with a pencil mark in its corner,
+            and the row header shows a pencil too; a screen reader hears "Unsaved change" with the field. Every state
+            has a sign besides its colour: "Not set" in an empty Seats, "+n" over capacity, a lock, the error text.</li>
+            <li><strong>Filters</strong>: counts are faceted; "Show {n}" applies. "Grouping" has 11 options, so it
+            is a searched list. "Changes: unsaved" finds edits on other pages.</li>
+            <li><strong>Sort</strong>: press a heading; names sort naturally ("Team 2" before "Team 10"). Rows hold
+            their place while edited: filters and sort read saved values.</li>
+            <li><strong>Edit</strong> a cell: Enter moves down the column, Shift+Enter up, Escape restores the saved
+            value, "/" opens the search. Seats updates the over-capacity marker at once.</li>
+            <li><strong>Enrolment key</strong> (Access set): the eye button beside each key shows or hides it.</li>
+            <li><strong>Save</strong>: renaming a group to an existing name, or an enrolment key under 8 characters, is
+            refused and marked on the cell; the rest is saved.</li>
+            <li><strong>Selection</strong>: tick rows, then "Set a value…" stages one value on all of them.</li>
+            <li><strong>Edit</strong> (the row action) opens the full settings form, core's group form field for field
+            (General, then the custom fields' section), filled with the group's values; the help icons open core's help
+            texts. Saving it refreshes the row. On a row with unsaved cells it asks to save them first.</li>
+            <li><strong>The lock</strong> (Access set, a group with members): pressing it opens a popover that explains the
+            four visibility modes, marks the current one, says why Moodle locks the setting once the group has members
+            and how to change it anyway. Participation's lock does the same for its setting. The same lock appears in the
+            settings form.</li>
+        </ul>
+    </section>
+    <section>
+        <h2>Decisions (owner, 2026-12-06)</h2>
+        <table>
+            <tr><th>#</th><th>Decision</th></tr>
+            <tr><td>Modal</td><td>"Edit" keeps every field editable, as today: two ways to edit, the table and the settings form.</td></tr>
+            <tr><td>O1</td><td>"All groups" scope beside "Selected".</td></tr>
+            <tr><td>O2</td><td>No column of its own for the name: "Group name" in Columns makes the name editable in the first column.
+                The unsaved look is the whole cell in the info tone plus a pencil mark (not colour alone).</td></tr>
+            <tr><td>O3</td><td>"ID number" editable (read-only without <code>changeidnumber</code>).</td></tr>
+            <tr><td>O4</td><td>Enrolment key inline as a password input, with a show/hide button beside each one.</td></tr>
+            <tr><td>O5</td><td>Group messaging inline, confirmed above 10 groups.</td></tr>
+            <tr><td>O6</td><td>Selection and dock replace the "Seats" apply-to-all card.</td></tr>
+            <tr><td>O7</td><td>Page sizes 30/50/100, default 50.</td></tr>
+            <tr><td>O8</td><td>Groupings as a read-only column and a filter.</td></tr>
+            <tr><td>O9</td><td>Search by name only.</td></tr>
+            <tr><td>O10</td><td>Resizable columns, widths kept per user.</td></tr>
+            <tr><td>O11</td><td>No swaps in one save: refused, saved in two steps.</td></tr>
+            <tr><td>O12</td><td>Card layout below 576 px kept, default columns first.</td></tr>
+            <tr><td>O13</td><td>"Edit" on a row with unsaved cells saves them first.</td></tr>
+        </table>
+    </section>
+</div>
+
+<div class="lgd-pop" id="pop" role="dialog" aria-labelledby="poptitle" data-region="lgd-pop" hidden>
+    <div class="lgd-pop-head"><h3 class="lgd-pop-title" id="poptitle" tabindex="-1"></h3>
+        <button type="button" class="lgd-pop-close" aria-label="Close" data-pop="close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="lgd-pop-body" id="popbody"></div>
+</div>
+<div class="lgd-modalroot" id="modal" hidden>
+    <div class="lgd-modal" role="dialog" aria-modal="true" aria-labelledby="modaltitle" id="modalbox">
+        <div class="lgd-modal-head"><h2 id="modaltitle" tabindex="-1"></h2>
+            <button type="button" aria-label="Close" data-modal="close"><svg class="i"><use href="#i-x"/></svg></button></div>
+        <div class="lgd-modal-body" id="modalbody"></div>
+        <div class="lgd-modal-foot" id="modalfoot"></div>
+    </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* ====================================================================== data */
+let seed = 20261206;
+const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const pick = (list) => list[Math.floor(rnd() * list.length)];
+const GROUPINGS = ['Morning', 'Afternoon', 'Evening', 'Lab week 1', 'Lab week 2', 'Exam board A', 'Exam board B',
+    'Field trip', 'Mentoring', 'Capstone', 'Repeat students'];
+const LOCATIONS = ['Room 101', 'Room 102', 'Room 204', 'Lab 3', 'Lab 4', 'Auditorium', 'Online', ''];
+const SHIFTS = ['Morning', 'Afternoon', 'Evening'];
+const COLOURS = ['#2f6f9f', '#7a4ea3', '#2c7a5b', '#a05a2c', '#9a3b5b', '#4b5d8a'];
+const DESCS = ['', '', 'Weekly meetings on Tuesdays. Bring the project charter draft.',
+    'Students repeating the module; reduced load in the first month.',
+    'Practical sessions in the lab; safety briefing required before the first session.',
+    'Capstone teams supervised by the department.'];
+const PREFIXES = [['Team', 180], ['Lab', 60], ['Tutorial', 40], ['Mentoring', 32]];
+const GROUPS = [];
+let gid = 2001;
+for (const [prefix, n] of PREFIXES) {
+    for (let i = 1; i <= n; i++) {
+        const members = rnd() < 0.12 ? 0 : 3 + Math.floor(rnd() * 34);
+        const seatsroll = rnd();
+        const seats = seatsroll < 0.18 ? '' : String(Math.max(4, members + Math.floor(rnd() * 9) - (rnd() < 0.15 ? 6 : 0)));
+        const vis = rnd();
+        const visibility = vis < 0.78 ? 0 : vis < 0.9 ? 1 : vis < 0.96 ? 2 : 3;
+        const groupings = [];
+        GROUPINGS.forEach((g) => { if (rnd() < 0.13) { groupings.push(g); } });
+        GROUPS.push({
+            id: gid++,
+            name: prefix + ' ' + i,
+            idnumber: rnd() < 0.7 ? prefix.slice(0, 3).toUpperCase() + '-' + String(i).padStart(3, '0') : '',
+            members,
+            seats,
+            location: pick(LOCATIONS),
+            shift: rnd() < 0.15 ? '' : pick(SHIFTS),
+            lab: rnd() < 0.4,
+            notes: rnd() < 0.3 ? 'Agreed with the coordinator: ' + pick(['no overbooking', 'one place kept for transfers', 'mixed shifts allowed']) : '',
+            description: pick(DESCS),
+            picture: rnd() < 0.35 ? pick(COLOURS) : '',
+            enrolmentkey: rnd() < 0.25 ? 'key' + Math.floor(100000 + rnd() * 899999) : '',
+            visibility,
+            participation: visibility < 2 ? (rnd() < 0.9) : false,
+            messaging: visibility < 2 ? (rnd() < 0.3) : false,
+            groupings,
+            created: Date.UTC(2026, 1, 2 + Math.floor(rnd() * 20)),
+            modified: Date.UTC(2026, 2, 1 + Math.floor(rnd() * 200)),
+        });
+    }
+}
+// One name with an ampersand: the plain spelling, never "Ana &amp; Bruno" (plaintext::format()).
+GROUPS[7].name = 'Ana & Bruno study pair';
+const SELECTED = new Set(GROUPS.filter((g, i) => i % 13 === 3).slice(0, 24).map((g) => g.id));
+
+/* =================================================================== columns */
+const VIS = ['Visible', 'Only visible to members', 'Only see own membership', 'Hidden'];
+const COLS = [
+    {key: 'name', label: 'Group name', sec: 'group', kind: 'namein', max: 254},
+    {key: 'idnumber', label: 'ID number', sec: 'group', kind: 'text', max: 100, sortable: true, def: true, w: 130},
+    {key: 'members', label: 'Members', sec: 'group', kind: 'members', sortable: true, def: true, w: 130},
+    {key: 'seats', label: 'Seats', sec: 'cf', kind: 'number', fixed: true, sortable: true, def: true, w: 100},
+    {key: 'freeseats', label: 'Free seats', sec: 'group', kind: 'free', sortable: true, w: 110},
+    {key: 'location', label: 'Location', sec: 'cf', kind: 'text', max: 255, sortable: true, def: true, w: 160},
+    {key: 'shift', label: 'Shift', sec: 'cf', kind: 'select', options: SHIFTS, sortable: true, def: true, w: 140},
+    {key: 'lab', label: 'Lab access', sec: 'cf', kind: 'checkbox', sortable: true, def: true, w: 110},
+    {key: 'notes', label: 'Notes', sec: 'cf', kind: 'textarea', def: true, w: 210},
+    {key: 'visibility', label: 'Visibility', sec: 'group', kind: 'visibility', sortable: true, w: 220},
+    {key: 'participation', label: 'Participation', sec: 'group', kind: 'participation', sortable: true, w: 140},
+    {key: 'messaging', label: 'Group messaging', sec: 'group', kind: 'messaging', sortable: true, w: 150},
+    {key: 'enrolmentkey', label: 'Enrolment key', sec: 'group', kind: 'password', max: 50, w: 210},
+    {key: 'groupings', label: 'Groupings', sec: 'group', kind: 'groupings', w: 220},
+    {key: 'description', label: 'Description', sec: 'group', kind: 'desc', w: 240},
+    {key: 'picture', label: 'Picture', sec: 'group', kind: 'picture', w: 140},
+    {key: 'created', label: 'Created', sec: 'group', kind: 'date', sortable: true, w: 120},
+    {key: 'modified', label: 'Last modified', sec: 'group', kind: 'date', sortable: true, w: 130},
+];
+const COL = Object.fromEntries(COLS.map((c) => [c.key, c]));
+const EDITABLE = new Set(['namein', 'text', 'number', 'select', 'checkbox', 'password', 'visibility', 'participation', 'messaging']);
+// Today's defaults: ID number, Members and every group custom field, whatever fields the site has now.
+const defaultCols = () => COLS.filter((c) => c.def || c.sec === 'cf').map((c) => c.key);
+const SETS = [
+    {key: 'distribution', label: 'Distribution', cols: ['members', 'seats', 'freeseats', 'location']},
+    {key: 'access', label: 'Access', cols: ['visibility', 'participation', 'messaging', 'enrolmentkey']},
+    {key: 'identity', label: 'Identity', cols: ['name', 'idnumber', 'description', 'picture']},
+];
+
+/* ===================================================================== state */
+const S = {
+    arrived: 'selected', scope: 'selected', variant: 'pages',
+    shown: new Set(defaultCols()), known: new Set(COLS.map((c) => c.key)), isnew: new Set(), revealed: new Set(),
+    search: '', searchopen: false,
+    filters: {}, draft: {},
+    sort: {key: 'group', dir: 1},
+    page: 1, pagesize: 50,
+    dirty: new Map(), refused: new Map(),
+    selected: new Set(),
+    open: null, narrow: false, gfilter: '',
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const collator = new Intl.Collator('en', {numeric: true, sensitivity: 'base'});
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const fmtdate = (t) => new Date(t).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'});
+const byId = new Map(GROUPS.map((g) => [g.id, g]));
+const dk = (id, key) => id + ':' + key;
+const val = (g, key) => S.dirty.has(dk(g.id, key)) ? S.dirty.get(dk(g.id, key)) : g[key];
+const saved = (g, key) => g[key];
+const locked = (g) => g.members > 0;
+const hiddenvis = (v) => Number(v) >= 2;
+
+/* ================================================================== filters */
+const FACETS = [
+    {key: 'seats', label: '"Seats"', single: true, opts: [['notset', 'Not set'], ['set', 'Set']],
+        test: (g, v) => v === 'notset' ? g.seats === '' : g.seats !== ''},
+    {key: 'capacity', label: 'Capacity', single: true, opts: [['over', 'Over capacity'], ['full', 'Full'], ['room', 'Has free seats']],
+        test: (g, v) => g.seats !== '' && (v === 'over' ? g.members > +g.seats : v === 'full' ? g.members === +g.seats : g.members < +g.seats)},
+    {key: 'members', label: 'Members', single: true, opts: [['empty', 'Empty'], ['with', 'With members']],
+        test: (g, v) => v === 'empty' ? g.members === 0 : g.members > 0},
+    {key: 'visibility', label: 'Visibility', single: false, opts: VIS.map((l, i) => [String(i), l]),
+        test: (g, vals) => vals.includes(String(g.visibility))},
+    {key: 'grouping', label: 'Grouping', single: true, searched: true,
+        opts: [['__none', 'No grouping']].concat(GROUPINGS.map((x) => [x, x])),
+        test: (g, v) => v === '__none' ? g.groupings.length === 0 : g.groupings.includes(v)},
+    {key: 'picture', label: 'Picture', single: true, opts: [['with', 'With picture'], ['without', 'Without picture']],
+        test: (g, v) => v === 'with' ? g.picture !== '' : g.picture === ''},
+    {key: 'shift', label: 'Shift', cf: true, single: false, opts: SHIFTS.map((x) => [x, x]).concat([['', 'Not set']]),
+        test: (g, vals) => vals.includes(g.shift)},
+    {key: 'lab', label: 'Lab access', cf: true, single: true, opts: [['1', 'Yes'], ['0', 'No']],
+        test: (g, v) => (g.lab ? '1' : '0') === v},
+    {key: 'changes', label: 'Changes', single: true, opts: [['unsaved', 'Unsaved'], ['refused', 'Not saved']],
+        test: (g, v) => v === 'unsaved' ? rowDirty(g.id) : rowRefused(g.id)},
+];
+const FACET = Object.fromEntries(FACETS.map((f) => [f.key, f]));
+const active = (crit, key) => crit[key] !== undefined && !(Array.isArray(crit[key]) && crit[key].length === 0);
+const rowDirty = (id) => [...S.dirty.keys()].some((k) => k.startsWith(id + ':'));
+const rowRefused = (id) => [...S.refused.keys()].some((k) => k.startsWith(id + ':'));
+const inScope = () => GROUPS.filter((g) => S.scope === 'all' || SELECTED.has(g.id));
+const matches = (g, crit, except) => {
+    if (S.search && !fold(g.name).includes(fold(S.search))) {
+        return false;
+    }
+    return FACETS.every((f) => f.key === except || !active(crit, f.key) || f.test(g, crit[f.key]));
+};
+const filtered = (crit = S.filters) => inScope().filter((g) => matches(g, crit, null));
+const sortval = (g, key) => {
+    switch (key) {
+        case 'group': return saved(g, 'name');
+        case 'freeseats': return g.seats === '' ? null : +g.seats - g.members;
+        case 'seats': return g.seats === '' ? null : +g.seats;
+        case 'lab': case 'participation': case 'messaging': return g[key] ? 1 : 0;
+        default: return g[key];
+    }
+};
+const sorted = (rows) => {
+    const {key, dir} = S.sort;
+    return rows.slice().sort((a, b) => {
+        const x = sortval(a, key), y = sortval(b, key);
+        if (x === y) { return collator.compare(a.name, b.name); }
+        if (x === null || x === '') { return 1; }
+        if (y === null || y === '') { return -1; }
+        return (typeof x === 'number' ? x - y : collator.compare(String(x), String(y))) * dir;
+    });
+};
+
+/* ===================================================================== bar */
+function renderScope() {
+    const seg = $('scope');
+    if (S.arrived !== 'selected') {
+        seg.hidden = true;
+        return;
+    }
+    seg.hidden = false;
+    const cells = [['selected', 'Selected', SELECTED.size], ['all', 'All groups', GROUPS.length]];
+    seg.innerHTML = cells.map(([v, l, n]) => `<button type="button" class="lgd-cell" role="radio" data-scope="${v}"
+        aria-checked="${S.scope === v}" tabindex="${S.scope === v ? 0 : -1}">${l} <small>${n}</small></button>`).join('');
+}
+function renderChips() {
+    const chips = [];
+    FACETS.forEach((f) => {
+        if (!active(S.filters, f.key)) { return; }
+        const vals = f.single ? [S.filters[f.key]] : S.filters[f.key];
+        vals.forEach((v) => {
+            const label = f.label.replace(/"/g, '') + ': ' + f.opts.find((o) => o[0] === v)[1];
+            chips.push(`<button type="button" class="lgd-chip" data-chip="${f.key}" data-v="${esc(v)}"
+                aria-label="Remove filter ${esc(label)}">${esc(label)}<svg class="i i-12"><use href="#i-x"/></svg></button>`);
+        });
+    });
+    if (S.search && !S.searchopen) {
+        chips.push(`<button type="button" class="lgd-chip" data-chip="__search" aria-label="Remove filter Name: ${esc(S.search)}">
+            Name: ${esc(S.search)}<svg class="i i-12"><use href="#i-x"/></svg></button>`);
+    }
+    if (chips.length > 1) {
+        chips.push('<button type="button" class="lgd-clearall" data-chip="__all">Clear all</button>');
+    }
+    $('chips').innerHTML = chips.join('');
+    $('chips').hidden = chips.length === 0;
+    const n = FACETS.reduce((t, f) => t + (active(S.filters, f.key) ? (f.single ? 1 : S.filters[f.key].length) : 0), 0);
+    $('filtersbadge').hidden = n === 0;
+    $('filtersbadge').textContent = n;
+    $('filtersbtn').setAttribute('aria-label', n ? `Filters (${n} in force)` : 'Filters');
+}
+function renderColumnsMenu() {
+    const dirtyIn = (key) => [...S.dirty.keys()].filter((k) => k.endsWith(':' + key)).length;
+    const item = (c) => {
+        const on = c.fixed || S.shown.has(c.key);
+        const hidden = !S.shown.has(c.key) && dirtyIn(c.key);
+        const hint = c.fixed ? '<span class="lgd-menu-hint">Always shown</span>'
+            : hidden ? `<span class="lgd-menu-hint lgd-menu-hint--dirty">${hidden} unsaved</span>`
+            : c.kind === 'namein' ? '<span class="lgd-menu-hint">Edit in the first column</span>'
+            : (!EDITABLE.has(c.kind) ? '<span class="lgd-menu-hint">Read-only</span>' : '');
+        const fresh = S.isnew.has(c.key) ? '<span class="lgd-menu-hint lgd-menu-hint--new">New</span>' : '';
+        return `<button type="button" class="lgd-menu-item" role="menuitemcheckbox" tabindex="-1" data-col="${c.key}"
+            aria-checked="${on}" ${c.fixed ? 'aria-disabled="true"' : ''}>
+            <span class="lgd-menu-box" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span>
+            <span class="lgd-menu-label">${esc(c.label)}</span>${fresh}${hint}</button>`;
+    };
+    const isset = (s) => {
+        const want = new Set(s.cols.concat(['seats']));
+        return want.size === S.shown.size && [...want].every((k) => S.shown.has(k));
+    };
+    const defs = defaultCols();
+    const isdefault = defs.length === S.shown.size && defs.every((k) => S.shown.has(k));
+    $('colmenu').innerHTML = `
+        <div class="lgd-menu-head" id="mh-g">Group</div>
+        <div role="group" aria-labelledby="mh-g">
+            <button type="button" class="lgd-menu-item" role="menuitemcheckbox" tabindex="0" aria-checked="true" aria-disabled="true">
+                <span class="lgd-menu-box" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span>
+                <span class="lgd-menu-label">Group</span><span class="lgd-menu-hint">Always shown</span></button>
+            ${COLS.filter((c) => c.sec === 'group').map(item).join('')}
+        </div>
+        <div class="lgd-menu-sep" role="separator"></div>
+        <div class="lgd-menu-head" id="mh-cf">Custom fields</div>
+        <div role="group" aria-labelledby="mh-cf">${COLS.filter((c) => c.sec === 'cf').map(item).join('')}</div>
+        <div class="lgd-menu-sep" role="separator"></div>
+        <div class="lgd-menu-head" id="mh-s">Sets</div>
+        <div role="group" aria-labelledby="mh-s">${SETS.map((s) => `<button type="button" class="lgd-menu-item" role="menuitemcheckbox"
+            tabindex="-1" data-set="${s.key}" aria-checked="${isset(s)}"><span class="lgd-menu-box" aria-hidden="true">
+            <svg class="i"><use href="#i-check"/></svg></span><span class="lgd-menu-label">${s.label}</span>
+            <span class="lgd-menu-hint">${s.cols.map((k) => COL[k].label).join(', ')}</span></button>`).join('')}</div>
+        <div class="lgd-menu-sep" role="separator"></div>
+        <button type="button" class="lgd-menu-item" role="menuitem" tabindex="-1" data-act="defaultcols" aria-disabled="${isdefault}">
+            <svg class="i"><use href="#i-reset"/></svg><span class="lgd-menu-label">Default columns</span></button>
+        <button type="button" class="lgd-menu-item" role="menuitem" tabindex="-1" aria-disabled="true">
+            <svg class="i"><use href="#i-width"/></svg><span class="lgd-menu-label">Reset column widths</span></button>`;
+}
+function renderFilterPanel() {
+    const crit = S.draft;
+    const base = inScope().filter((g) => !S.search || fold(g.name).includes(fold(S.search)));
+    const count = (f, v) => base.filter((g) => matches(g, crit, f.key) && f.test(g, f.single ? v : [v])).length;
+    const body = FACETS.map((f) => {
+        const cfnote = f.cf ? ' <span class="lgd-fpanel-cf">custom field</span>' : '';
+        const head = `<div class="lgd-fpanel-head" id="fh-${f.key}">${esc(f.label.replace(/"/g, ''))}${cfnote}</div>`;
+        const chosen = (v) => f.single ? crit[f.key] === v : (crit[f.key] || []).includes(v);
+        if (f.searched) {
+            const q = fold(S.gfilter);
+            let rows = f.opts.filter((o) => chosen(o[0]) || fold(o[1]).includes(q));
+            rows.sort((a, b) => (chosen(b[0]) ? 1 : 0) - (chosen(a[0]) ? 1 : 0));
+            return head + `<input type="search" class="form-control-sm lgd-slist-search" id="gsearch" value="${esc(S.gfilter)}"
+                aria-label="Search ${f.opts.length} groupings" placeholder="Search ${f.opts.length} groupings">
+                <div class="lgd-slist" role="group" aria-labelledby="fh-${f.key}">${rows.map((o) => {
+                    const n = count(f, o[0]);
+                    return `<button type="button" class="lgd-slist-row" data-facet="${f.key}" data-v="${esc(o[0])}"
+                        aria-pressed="${chosen(o[0])}"><span class="lgd-menu-box" aria-hidden="true"><svg class="i"><use href="#i-check"/></svg></span>
+                        ${esc(o[1])}<small>${n}</small></button>`;
+                }).join('') || '<span class="lgd-muted" style="padding:.25rem .5rem">No grouping matches.</span>'}</div>`;
+        }
+        const opts = (f.single ? [['', 'Any']] : []).concat(f.opts).map((o) => {
+            const n = o[0] === '' && f.single ? null : count(f, o[0]);
+            const isChosen = f.single ? (o[0] === '' ? !active(crit, f.key) : chosen(o[0])) : chosen(o[0]);
+            if (n === 0 && !isChosen) { return ''; }
+            const role = f.single ? `role="radio" aria-checked="${isChosen}"` : `aria-pressed="${isChosen}"`;
+            return `<button type="button" class="lgd-fpanel-opt" ${role} data-facet="${f.key}" data-v="${esc(o[0])}">
+                ${esc(o[1])}${n === null ? '' : ` <small>${n}</small>`}</button>`;
+        }).join('');
+        return head + `<div class="lgd-fpanel-opts" role="${f.single ? 'radiogroup' : 'group'}" aria-labelledby="fh-${f.key}">${opts}</div>`;
+    }).join('');
+    const total = base.filter((g) => matches(g, crit, null)).length;
+    $('fpanel').innerHTML = `<div class="lgd-fpanel-body">${body}</div>
+        <div class="lgd-fpanel-foot"><button type="button" class="btn btn-sm btn-outline-secondary" data-act="fclear">Clear filters</button>
+        <button type="button" class="btn btn-sm btn-primary" data-act="fshow">Show ${total}</button></div>`;
+}
+
+/* ==================================================================== grid */
+const shownCols = () => COLS.filter((c) => c.kind !== 'namein' && (c.fixed || S.shown.has(c.key)));
+function renderHead() {
+    const cols = shownCols();
+    $('cols').innerHTML = `<col style="width:${S.shown.has('name') ? 340 : 280}px">` + cols.map((c) => `<col style="width:${c.w}px">`).join('');
+    const sortattr = (key) => S.sort.key === key ? (S.sort.dir === 1 ? 'ascending' : 'descending') : 'none';
+    const sortbtn = (key, label, extra = '') => `<button type="button" class="lgd-sortbtn" data-sort="${key}">
+        <span>${label}</span>${extra}<svg class="i i-12"><use href="#i-sort"/></svg></button>`;
+    $('thead').innerHTML = `<tr><th scope="col" class="lgd-fixed" id="h-group" aria-sort="${sortattr('group')}">
+        <div class="lgd-idcell"><label class="lgd-pick"><input type="checkbox" class="form-check-input" id="pagebox">
+        <span class="visually-hidden">Select all on this page</span></label>${sortbtn('group', 'Group')}</div></th>
+        ${cols.map((c) => `<th scope="col" id="h-${c.key}" ${c.sortable ? `aria-sort="${sortattr(c.key)}"` : ''} style="position:sticky">
+            ${c.sortable ? sortbtn(c.key, esc(c.label)) : `<span>${esc(c.label)}</span>`}
+            ${c.sec === 'cf' ? '<span class="visually-hidden">(custom field)</span>' : ''}
+            <span class="lgd-resize" role="separator" aria-orientation="vertical" aria-label="Resize ${esc(c.label)}"
+                  aria-valuenow="${c.w}" aria-valuemin="80" aria-valuemax="800" tabindex="-1"></span></th>`).join('')}</tr>`;
+}
+function editorFor(g, c) {
+    const v = val(g, c.key);
+    const lab = `aria-labelledby="h-${c.key} r-${g.id}"`;
+    const data = `data-g="${g.id}" data-k="${c.key}"`;
+    const err = S.refused.get(dk(g.id, c.key));
+    const desc = [err ? `e-${g.id}-${c.key}` : '', S.dirty.has(dk(g.id, c.key)) ? 'unsavedreason' : ''].filter(Boolean).join(' ');
+    const errattr = (err ? 'aria-invalid="true" ' : '') + (desc ? `aria-describedby="${desc}"` : '');
+    const ctl = 'form-control-sm' + (err ? ' is-invalid' : '');
+    const errline = err ? `<div class="lgd-cellerror" id="e-${g.id}-${c.key}">${esc(err)}</div>` : '';
+    const curvis = Number(val(g, 'visibility'));
+    switch (c.kind) {
+        case 'text':
+            return `<input type="text" class="${ctl}" ${errattr} maxlength="${c.max}" value="${esc(v)}" ${lab} ${data}>${errline}`;
+        case 'password': {
+            // Core's passwordunmask, per row: a toggle button beside the input reveals or hides the key.
+            const open = S.revealed.has(g.id);
+            return `<span class="lgd-keywrap"><input type="${open ? 'text' : 'password'}" class="${ctl}" ${errattr} maxlength="${c.max}"
+                autocomplete="new-password" value="${esc(v)}" ${lab} ${data}>
+                <button type="button" class="lgd-reveal lgd-tip" data-reveal="${g.id}" aria-pressed="${open}"
+                    aria-label="Show enrolment key of ${esc(g.name)}" data-tip="${open ? 'Hide' : 'Show'} enrolment key">
+                    <svg class="i"><use href="#i-${open ? 'eye-off' : 'eye'}"/></svg></button></span>${errline}`;
+        }
+        case 'number':
+            return `<input type="number" class="${ctl} lgd-num" ${errattr} min="0" step="1" placeholder="Not set" value="${esc(v)}" ${lab} ${data}>${errline}`;
+        case 'select':
+            return `<select class="form-select-sm" ${lab} ${data}><option value=""></option>${c.options.map((o) =>
+                `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        case 'checkbox':
+            return `<input type="checkbox" class="form-check-input" ${v ? 'checked' : ''} ${lab} ${data}>`;
+        case 'visibility':
+            if (locked(g)) {
+                return `<span class="lgd-lockwrap"><select class="form-select-sm" disabled ${lab} aria-describedby="lockreason">
+                    <option>${VIS[g.visibility]}</option></select>${lockBtn(g, 'visibility')}</span>`;
+            }
+            return `<select class="form-select-sm" ${lab} ${data}>${VIS.map((l, i) =>
+                `<option value="${i}" ${String(i) === String(v) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+        case 'participation':
+            if (hiddenvis(curvis)) { return '<span class="lgd-faint">Not available</span>'; }
+            if (locked(g)) {
+                return `<span class="lgd-lockwrap"><input type="checkbox" class="form-check-input" disabled ${v ? 'checked' : ''} ${lab}
+                    aria-describedby="lockreason">${lockBtn(g, 'participation')}</span>`;
+            }
+            return `<input type="checkbox" class="form-check-input" ${v ? 'checked' : ''} ${lab} ${data}>`;
+        case 'messaging':
+            if (hiddenvis(curvis)) { return '<span class="lgd-faint">Not available</span>'; }
+            return `<input type="checkbox" class="form-check-input" ${v ? 'checked' : ''} ${lab} ${data}>`;
+        case 'members': {
+            const over = g.seats !== '' && g.members > +val(g, 'seats') && val(g, 'seats') !== '' ? g.members - +val(g, 'seats') : 0;
+            return `<span class="lgd-num">${g.members}</span> <small class="lgd-muted">members</small>${over ? `<span class="lgd-over">+${over}</span>` : ''}`;
+        }
+        case 'free': {
+            const s = val(g, 'seats');
+            if (s === '') { return '<span class="lgd-faint">–</span>'; }
+            const f = +s - g.members;
+            return `<span class="lgd-num ${f < 0 ? 'lgd-neg' : ''}">${f}</span>`;
+        }
+        case 'textarea':
+            return g.notes ? `<span class="lgd-ell" title="${esc(g.notes)}">${esc(g.notes)}</span>` : '<span class="lgd-faint">–</span>';
+        case 'desc':
+            return g.description ? `<span class="lgd-ell" title="${esc(g.description)}">${esc(g.description)}</span>` : '<span class="lgd-faint">–</span>';
+        case 'picture':
+            return (g.picture ? `<span class="lgd-thumb" style="background:${g.picture}" aria-hidden="true">${esc(g.name[0])}</span>`
+                : '<span class="lgd-thumb lgd-thumb--none" aria-hidden="true">None</span>')
+                + `<button type="button" class="btn btn-link btn-sm" data-edit="${g.id}" aria-label="Change picture of ${esc(g.name)}">Change</button>`;
+        case 'groupings':
+            return g.groupings.length ? g.groupings.map((x) => `<span class="lgd-label">${esc(x)}</span>`).join('') : '<span class="lgd-faint">–</span>';
+        case 'date':
+            return `<span class="lgd-num">${fmtdate(g[c.key])}</span>`;
+        case 'cfdate':
+            return g[c.key] ? `<span class="lgd-num" title="Edited under &quot;Edit&quot;">${fmtdate(g[c.key])}</span>` : '<span class="lgd-faint">–</span>';
+    }
+    return '';
+}
+function cellClass(g, c) {
+    const cls = [];
+    if (S.dirty.has(dk(g.id, c.key))) { cls.push('is-dirty'); }
+    if (c.key === 'seats' && val(g, 'seats') === '') { cls.push('is-noseats'); }
+    if (c.key === 'members' && val(g, 'seats') !== '' && g.members > +val(g, 'seats')) { cls.push('is-over'); }
+    return cls.join(' ');
+}
+const MARK = '<span class="lgd-editedmark" aria-hidden="true"><svg class="i"><use href="#i-pencil"/></svg></span>';
+// The group's name: text, or an input when "Group name" is chosen in Columns. The saved name stays in the row
+// header (visually hidden while editing) so every other cell keeps naming the group it belongs to.
+function nameCell(g) {
+    if (!S.shown.has('name')) {
+        return `<span class="lgd-gname" id="r-${g.id}" title="${esc(g.name)} (#${g.id})">${esc(g.name)}</span>`;
+    }
+    const err = S.refused.get(dk(g.id, 'name'));
+    const dirty = S.dirty.has(dk(g.id, 'name'));
+    const desc = [err ? `e-${g.id}-name` : '', dirty ? `was-${g.id} unsavedreason` : ''].filter(Boolean).join(' ');
+    return `<span class="lgd-namewrap"><span class="visually-hidden" id="r-${g.id}">${esc(g.name)}</span>
+        <input type="text" class="form-control-sm lgd-nameinput${err ? ' is-invalid' : ''}" maxlength="254" value="${esc(val(g, 'name'))}"
+            aria-label="Group name" ${desc ? `aria-describedby="${desc}"` : ''} ${err ? 'aria-invalid="true"' : ''} data-g="${g.id}" data-k="name">
+        <small class="lgd-was" id="was-${g.id}" ${dirty ? '' : 'hidden'}>Was: ${esc(g.name)}</small>
+        ${err ? `<span class="lgd-cellerror" id="e-${g.id}-name">${esc(err)}</span>` : ''}</span>`;
+}
+function rowHtml(g) {
+    const cols = shownCols();
+    const avatar = g.picture ? `<span class="lgd-avatar lgd-avatar--pic" style="background:${g.picture}" aria-hidden="true">${esc(g.name[0])}</span>`
+        : `<span class="lgd-avatar" aria-hidden="true">${esc(g.name[0].toUpperCase())}</span>`;
+    const sel = S.selected.has(g.id);
+    return `<tr data-g="${g.id}" class="${rowDirty(g.id) ? 'is-dirty' : ''} ${sel ? 'is-selected' : ''}">
+        <th scope="row" class="lgd-fixed ${S.dirty.has(dk(g.id, 'name')) ? 'is-dirty' : ''}">${S.dirty.has(dk(g.id, 'name')) ? MARK : ''}<div class="lgd-idcell">
+            <label class="lgd-pick"><input type="checkbox" class="form-check-input" data-pick="${g.id}" ${sel ? 'checked' : ''}>
+            <span class="visually-hidden">Select ${esc(g.name)}</span></label>${avatar}
+            ${nameCell(g)}
+            <span class="lgd-rowmark" title="Unsaved changes"><svg class="i"><use href="#i-pencil"/></svg><span class="visually-hidden">Unsaved changes</span></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary lgd-editbtn" data-edit="${g.id}"
+                aria-label="Edit ${esc(g.name)}">Edit</button></div></th>
+        ${cols.map((c) => `<td class="${cellClass(g, c)}" data-k="${c.key}">${editorFor(g, c)}${S.dirty.has(dk(g.id, c.key)) ? MARK : ''}</td>`).join('')}</tr>`;
+}
+let viewRows = [];
+function render() {
+    renderScope();
+    renderChips();
+    renderHead();
+    const rows = sorted(filtered());
+    const total = rows.length;
+    $('count').innerHTML = `${total} <span class="lgd-count-word">group${total === 1 ? '' : 's'}</span>`;
+    const pages = Math.max(1, Math.ceil(total / S.pagesize));
+    S.page = Math.min(S.page, pages);
+    viewRows = S.variant === 'pages' ? rows.slice((S.page - 1) * S.pagesize, S.page * S.pagesize) : rows;
+    $('tbody').innerHTML = viewRows.map(rowHtml).join('');
+    $('grid').hidden = total === 0;
+    $('emptystate').hidden = total !== 0;
+    if (total === 0) {
+        const narrowed = S.search || FACETS.some((f) => active(S.filters, f.key));
+        $('emptystate').innerHTML = `<div class="lgd-empty"><h3>No group matches</h3>
+            <p>${narrowed ? 'Clear a filter or the search to see more.' : 'This course has no groups you may edit.'}</p>
+            ${narrowed ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-chip="__all">Clear all</button>' : ''}</div>`;
+    }
+    renderPager(total, pages);
+    renderStatus();
+    renderDock();
+    syncPageBox();
+    $('variantnote').hidden = S.variant === 'pages';
+    $('variantnote').textContent = `Rejected variant D: all ${total} rows in one scrolling frame (a real build would window them, `
+        + 'and a screen reader, the browser\'s find and Behat would then reach only the rows on screen). Selection here would span rows you cannot see.';
+    $('frame').classList.toggle('is-tall', S.variant === 'scroll');
+}
+function renderPager(total, pages) {
+    const pager = $('pager');
+    if (S.variant !== 'pages' || total === 0) {
+        pager.hidden = true;
+        return;
+    }
+    pager.hidden = false;
+    const from = (S.page - 1) * S.pagesize + 1, to = Math.min(total, S.page * S.pagesize);
+    const nums = [];
+    for (let p = 1; p <= pages; p++) {
+        if (p === 1 || p === pages || Math.abs(p - S.page) <= 1) { nums.push(p); } else if (nums[nums.length - 1] !== '…') { nums.push('…'); }
+    }
+    pager.innerHTML = `<span class="lgd-pager-range">${from}-${to} of ${total}</span>
+        <span class="lgd-pagesize"><label for="pagesize">Per page</label><select id="pagesize" class="form-select-sm">
+        ${[30, 50, 100].map((n) => `<option ${n === S.pagesize ? 'selected' : ''}>${n}</option>`).join('')}</select></span>
+        <span class="lgd-pages"><button type="button" class="lgd-pagebtn" data-page="${S.page - 1}" ${S.page === 1 ? 'disabled' : ''} aria-label="Previous page">
+        <svg class="i"><use href="#i-left"/></svg></button>${nums.map((p) => p === '…' ? '<span class="lgd-pagebtn" aria-hidden="true">…</span>'
+        : `<button type="button" class="lgd-pagebtn" data-page="${p}" ${p === S.page ? 'aria-current="page"' : ''} aria-label="Page ${p}">${p}</button>`).join('')}
+        <button type="button" class="lgd-pagebtn" data-page="${S.page + 1}" ${S.page === pages ? 'disabled' : ''} aria-label="Next page">
+        <svg class="i"><use href="#i-right"/></svg></button></span>`;
+}
+function renderStatus() {
+    const groups = new Set([...S.dirty.keys()].map((k) => k.split(':')[0]));
+    const inhidden = [...S.dirty.keys()].filter((k) => !COL[k.split(':')[1]].fixed && !S.shown.has(k.split(':')[1])).length;
+    const parts = [];
+    if (S.dirty.size) {
+        parts.push(`<span><strong>${S.dirty.size}</strong> unsaved change${S.dirty.size === 1 ? '' : 's'} in <strong>${groups.size}</strong> group${groups.size === 1 ? '' : 's'}</span>`);
+        if (inhidden) {
+            parts.push(`<span class="lgd-status-sep">·</span><span>${inhidden} in hidden columns</span>
+                <button type="button" class="btn btn-link btn-sm" data-act="showhidden">Show them</button>`);
+        }
+        parts.push('<span class="lgd-status-sep">·</span><button type="button" class="btn btn-link btn-sm" data-act="showunsaved">Show unsaved</button>');
+    }
+    if (S.refused.size) {
+        parts.push(`<span class="lgd-status-sep">·</span><span class="lgd-status-refused">${S.refused.size} not saved</span>`);
+    }
+    if (!parts.length) {
+        parts.push('<span class="lgd-muted">No unsaved changes</span>');
+    }
+    $('status').innerHTML = parts.join(' ');
+    $('save').disabled = S.dirty.size === 0;
+    renderColumnsMenu();
+}
+function renderDock() {
+    const n = S.selected.size;
+    $('dock').hidden = n === 0 || S.variant !== 'pages';
+    $('dockcount').textContent = `${n} selected on this page`;
+    $('dockset').textContent = 'Set a value…';
+}
+function syncPageBox() {
+    const box = $('pagebox');
+    if (!box) { return; }
+    const ids = viewRows.map((g) => g.id);
+    const n = ids.filter((id) => S.selected.has(id)).length;
+    box.checked = n > 0 && n === ids.length;
+    box.indeterminate = n > 0 && n < ids.length;
+    box.disabled = S.variant !== 'pages' || ids.length === 0;
+}
+// A row's cells after an edit, without rebuilding the table (focus stays where it is).
+function syncMark(cell, editor, on) {
+    const mark = cell.querySelector(':scope > .lgd-editedmark');
+    if (on && !mark) { cell.insertAdjacentHTML('afterbegin', MARK); }
+    if (!on && mark) { mark.remove(); }
+    if (editor) {
+        const ids = (editor.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== 'unsavedreason');
+        if (on) { ids.push('unsavedreason'); }
+        if (ids.length) { editor.setAttribute('aria-describedby', ids.join(' ')); } else { editor.removeAttribute('aria-describedby'); }
+    }
+}
+function refreshRow(id, except) {
+    const tr = document.querySelector(`tr[data-g="${id}"]`);
+    if (!tr) { return; }
+    const g = byId.get(id);
+    tr.classList.toggle('is-dirty', rowDirty(id));
+    tr.querySelectorAll('td[data-k]').forEach((td) => {
+        const c = COL[td.dataset.k];
+        td.className = cellClass(g, c);
+        if (td.dataset.k !== except && !EDITABLE.has(c.kind) || ['participation', 'messaging'].includes(td.dataset.k) && td.dataset.k !== except) {
+            td.innerHTML = editorFor(g, c);
+        }
+        syncMark(td, td.querySelector('[data-k]'), S.dirty.has(dk(id, td.dataset.k)));
+    });
+    const th = tr.querySelector('th');
+    const namedirty = S.dirty.has(dk(id, 'name'));
+    th.classList.toggle('is-dirty', namedirty);
+    const nameinput = th.querySelector('[data-k="name"]');
+    syncMark(th, nameinput, namedirty);
+    const was = th.querySelector('.lgd-was');
+    if (was) {
+        was.hidden = !namedirty;
+        if (nameinput) {
+            const ids = (nameinput.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== 'was-' + id);
+            if (namedirty) { ids.unshift('was-' + id); }
+            if (ids.length) { nameinput.setAttribute('aria-describedby', ids.join(' ')); } else { nameinput.removeAttribute('aria-describedby'); }
+        }
+    }
+}
+function clearError(id, key) {
+    const editor = document.querySelector(`tr[data-g="${id}"] [data-k="${key}"]`);
+    if (!editor) { return; }
+    const box = editor.closest('td, .lgd-namewrap');
+    box.querySelector('.lgd-cellerror')?.remove();
+    editor.classList.remove('is-invalid');
+    editor.removeAttribute('aria-invalid');
+    const ids = (editor.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== `e-${id}-${key}`);
+    if (ids.length) { editor.setAttribute('aria-describedby', ids.join(' ')); } else { editor.removeAttribute('aria-describedby'); }
+}
+// Puts back a cell's editor from the model (Escape), for a table cell or the name in the row header.
+function rerenderCell(id, key) {
+    const g = byId.get(id);
+    const tr = document.querySelector(`tr[data-g="${id}"]`);
+    if (key === 'name') {
+        tr.querySelector('.lgd-namewrap').outerHTML = nameCell(g);
+    } else {
+        const td = tr.querySelector(`td[data-k="${key}"]`);
+        td.innerHTML = editorFor(g, COL[key]);
+    }
+    refreshRow(id, key);
+    tr.querySelector(`[data-k="${key}"]`)?.focus();
+}
+
+/* ================================================================= editing */
+function setValue(id, key, value) {
+    const g = byId.get(id);
+    const same = String(saved(g, key)) === String(value);
+    if (same) { S.dirty.delete(dk(id, key)); } else { S.dirty.set(dk(id, key), value); }
+    if (S.refused.delete(dk(id, key))) {
+        clearError(id, key);
+    }
+}
+function readEditor(el) {
+    const c = COL[el.dataset.k];
+    if (c.kind === 'checkbox' || c.kind === 'participation' || c.kind === 'messaging') { return el.checked; }
+    if (c.kind === 'visibility') { return Number(el.value); }
+    return el.value;
+}
+document.addEventListener('input', (e) => {
+    const el = e.target.closest('[data-g][data-k]');
+    if (el && el.matches('input:not([type=checkbox])')) {
+        setValue(+el.dataset.g, el.dataset.k, readEditor(el));
+        refreshRow(+el.dataset.g, el.dataset.k);
+        renderStatus();
+    }
+    if (e.target.id === 'searchinput') {
+        S.search = e.target.value;
+        $('eraser').hidden = !S.search;
+        S.page = 1;
+        S.selected.clear();
+        render();
+    }
+    if (e.target.id === 'gsearch') {
+        S.gfilter = e.target.value;
+        renderFilterPanel();
+        const gs = $('gsearch');
+        gs.focus();
+        gs.setSelectionRange(gs.value.length, gs.value.length);
+    }
+});
+document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-g][data-k]');
+    if (el && (el.matches('select') || el.type === 'checkbox')) {
+        setValue(+el.dataset.g, el.dataset.k, readEditor(el));
+        refreshRow(+el.dataset.g, el.dataset.k);
+        renderStatus();
+    }
+    if (e.target.dataset.pick) {
+        const id = +e.target.dataset.pick;
+        if (e.target.checked) { S.selected.add(id); } else { S.selected.delete(id); }
+        e.target.closest('tr').classList.toggle('is-selected', e.target.checked);
+        renderDock();
+        syncPageBox();
+    }
+    if (e.target.id === 'pagebox') {
+        viewRows.forEach((g) => e.target.checked ? S.selected.add(g.id) : S.selected.delete(g.id));
+        render();
+    }
+    if (e.target.id === 'pagesize') {
+        S.pagesize = +e.target.value;
+        S.page = 1;
+        S.selected.clear();
+        render();
+    }
+});
+// Spreadsheet moves: Enter goes down the column, Shift+Enter up; Escape restores the saved value.
+document.addEventListener('keydown', (e) => {
+    const el = e.target.closest && e.target.closest('#tbody [data-g][data-k]');
+    if (el && e.key === 'Enter' && el.tagName === 'INPUT' && el.type !== 'checkbox') {
+        e.preventDefault();
+        const idx = viewRows.findIndex((g) => g.id === +el.dataset.g) + (e.shiftKey ? -1 : 1);
+        const next = viewRows[idx] && document.querySelector(`tr[data-g="${viewRows[idx].id}"] [data-k="${el.dataset.k}"]`);
+        if (next) { next.focus(); if (next.select) { next.select(); } }
+        return;
+    }
+    if (el && e.key === 'Escape') {
+        const g = byId.get(+el.dataset.g);
+        S.dirty.delete(dk(g.id, el.dataset.k));
+        S.refused.delete(dk(g.id, el.dataset.k));
+        rerenderCell(g.id, el.dataset.k);
+        renderStatus();
+        return;
+    }
+    if (e.key === '/' && !e.target.closest('input, select, textarea')) {
+        e.preventDefault();
+        openSearch();
+    }
+    if (e.key === 'Escape') {
+        if (!$('pop').hidden) { closePop(true); }
+        else if (S.open) { const t = S.open === 'columns' ? $('columnsbtn') : $('filtersbtn'); closeLayers(); t.focus(); }
+        else if (e.target.id === 'searchinput') { closeSearch(); }
+        else if (!$('modal').hidden) { closeModal(); }
+    }
+});
+
+/* ================================================================== layers */
+function closeLayers() {
+    S.open = null;
+    $('colmenu').hidden = true;
+    $('fpanel').hidden = true;
+    $('columnsbtn').setAttribute('aria-expanded', 'false');
+    $('filtersbtn').setAttribute('aria-expanded', 'false');
+}
+function openLayer(which) {
+    const was = S.open;
+    closeLayers();
+    if (was === which) { return; }
+    S.open = which;
+    if (which === 'columns') {
+        renderColumnsMenu();
+        $('colmenu').hidden = false;
+        $('columnsbtn').setAttribute('aria-expanded', 'true');
+    } else {
+        S.draft = JSON.parse(JSON.stringify(S.filters));
+        S.gfilter = '';
+        renderFilterPanel();
+        $('fpanel').hidden = false;
+        $('filtersbtn').setAttribute('aria-expanded', 'true');
+    }
+}
+function openSearch() {
+    S.searchopen = true;
+    $('search').classList.add('is-open');
+    renderChips();
+    $('searchinput').focus();
+}
+function closeSearch() {
+    S.searchopen = false;
+    $('search').classList.remove('is-open');
+    renderChips();
+    $('search').querySelector('[data-act="search"]').focus();
+}
+function viewChanged() {
+    S.page = 1;
+    S.selected.clear();
+    render();
+}
+
+document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!$('pop').hidden && !t.closest('#pop, [data-lock], [data-help]')) { closePop(false); }
+    if (t.closest('#filtersbtn')) { openLayer('filters'); return; }
+    if (t.closest('#columnsbtn')) { openLayer('columns'); return; }
+    if (t.closest('[data-act="search"]')) { openSearch(); return; }
+    if (t.closest('#eraser')) { S.search = ''; $('searchinput').value = ''; $('eraser').hidden = true; $('searchinput').focus(); viewChanged(); return; }
+    const scope = t.closest('[data-scope]');
+    if (scope) { S.scope = scope.dataset.scope; viewChanged(); return; }
+    const col = t.closest('[data-col]');
+    if (col && col.getAttribute('aria-disabled') !== 'true') {
+        const k = col.dataset.col;
+        if (S.shown.has(k)) { S.shown.delete(k); } else { S.shown.add(k); }
+        render();
+        return;
+    }
+    const set = t.closest('[data-set]');
+    if (set) { S.shown = new Set(SETS.find((s) => s.key === set.dataset.set).cols.concat(['seats'])); render(); return; }
+    if (t.closest('[data-act="defaultcols"]') && t.closest('[data-act="defaultcols"]').getAttribute('aria-disabled') !== 'true') {
+        S.shown = new Set(defaultCols()); render(); return;
+    }
+    const opt = t.closest('[data-facet]');
+    if (opt) {
+        const f = FACET[opt.dataset.facet], v = opt.dataset.v;
+        if (f.single) {
+            if (v === '' || S.draft[f.key] === v) { delete S.draft[f.key]; } else { S.draft[f.key] = v; }
+        } else {
+            const list = S.draft[f.key] || [];
+            S.draft[f.key] = list.includes(v) ? list.filter((x) => x !== v) : list.concat([v]);
+        }
+        renderFilterPanel();
+        return;
+    }
+    if (t.closest('[data-act="fclear"]')) { S.draft = {}; renderFilterPanel(); return; }
+    if (t.closest('[data-act="fshow"]')) { S.filters = S.draft; closeLayers(); viewChanged(); $('filtersbtn').focus(); return; }
+    const chip = t.closest('[data-chip]');
+    if (chip) {
+        const k = chip.dataset.chip;
+        if (k === '__all') { S.filters = {}; S.search = ''; $('searchinput').value = ''; }
+        else if (k === '__search') { S.search = ''; $('searchinput').value = ''; }
+        else if (FACET[k].single) { delete S.filters[k]; }
+        else { S.filters[k] = S.filters[k].filter((x) => x !== chip.dataset.v); }
+        viewChanged();
+        return;
+    }
+    const sort = t.closest('[data-sort]');
+    if (sort) {
+        const k = sort.dataset.sort;
+        S.sort = {key: k, dir: S.sort.key === k ? -S.sort.dir : 1};
+        viewChanged();
+        document.querySelector(`[data-sort="${k}"]`)?.focus();
+        return;
+    }
+    const page = t.closest('[data-page]');
+    if (page && !page.disabled) { S.page = +page.dataset.page; S.selected.clear(); render(); $('frame').scrollTop = 0; return; }
+    if (t.closest('[data-act="showhidden"]')) {
+        [...S.dirty.keys()].forEach((k) => S.shown.add(k.split(':')[1]));
+        render();
+        return;
+    }
+    if (t.closest('[data-act="showunsaved"]')) { S.filters = {changes: 'unsaved'}; viewChanged(); return; }
+    const lockb = t.closest('[data-lock]');
+    if (lockb) { const g = byId.get(+lockb.dataset.lock); openPop(lockb, ...lockText(g, lockb.dataset.lockkey)); return; }
+    const helpb = t.closest('[data-help]');
+    if (helpb) { openPop(helpb, HELP[helpb.dataset.help][0], HELP[helpb.dataset.help][1]); return; }
+    if (t.closest('[data-pop="close"]')) { closePop(true); return; }
+    const mreveal = t.closest('[data-mreveal]');
+    if (mreveal) {
+        const inp = $('f-enrolmentkey');
+        const open = inp.type === 'password';
+        inp.type = open ? 'text' : 'password';
+        mreveal.setAttribute('aria-pressed', open);
+        mreveal.dataset.tip = (open ? 'Hide' : 'Show') + ' enrolment key';
+        mreveal.querySelector('use').setAttribute('href', open ? '#i-eye-off' : '#i-eye');
+        return;
+    }
+    const reveal = t.closest('[data-reveal]');
+    if (reveal) {
+        const id = +reveal.dataset.reveal;
+        const open = !S.revealed.has(id);
+        if (open) { S.revealed.add(id); } else { S.revealed.delete(id); }
+        reveal.parentElement.querySelector('input').type = open ? 'text' : 'password';
+        reveal.setAttribute('aria-pressed', open);
+        reveal.dataset.tip = (open ? 'Hide' : 'Show') + ' enrolment key';
+        reveal.querySelector('use').setAttribute('href', open ? '#i-eye-off' : '#i-eye');
+        return;
+    }
+    const edit = t.closest('[data-edit]');
+    if (edit) { openSettings(+edit.dataset.edit, edit); return; }
+    if (t.closest('#dockclear')) { S.selected.clear(); render(); return; }
+    if (t.closest('#dockset')) { openSetValue(); return; }
+    if (t.closest('#save')) { doSave(); return; }
+    if (t.closest('#back')) { e.preventDefault(); confirmLeave(); return; }
+    if (t.closest('[data-modal="close"]') || t === $('modal')) { closeModal(); return; }
+    if (S.open && !t.closest('#colmenu, #fpanel')) { closeLayers(); }
+});
+$('frame').addEventListener('scroll', () => $('frame').classList.toggle('is-scrolled', $('frame').scrollLeft > 0));
+$('searchinput').addEventListener('blur', () => {
+    setTimeout(() => {
+        if (!S.search && S.searchopen && document.activeElement !== $('eraser')) {
+            S.searchopen = false;
+            $('search').classList.remove('is-open');
+            renderChips();
+        }
+    }, 150);
+});
+
+/* ================================================================= dialogs */
+let modalReturn = null;
+function showModal(title, body, foot, wide) {
+    modalReturn = document.activeElement;
+    $('modaltitle').textContent = title;
+    $('modalbody').innerHTML = body;
+    $('modalfoot').innerHTML = foot;
+    $('modalbox').classList.toggle('lgd-modal--wide', wide === true);
+    $('modalbox').classList.toggle('lgd-modal--form', wide === 'form');
+    $('modal').hidden = false;
+    $('modaltitle').focus();
+}
+function closeModal() {
+    closePop(false);
+    $('modal').hidden = true;
+    if (modalReturn && document.contains(modalReturn)) { modalReturn.focus(); }
+}
+function toast(text, bad) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (bad ? 'toast--bad' : 'toast--ok');
+    el.textContent = text;
+    $('toasts').appendChild(el);
+    setTimeout(() => el.remove(), bad ? 9000 : 4000);
+}
+function openSettings(id, trigger) {
+    const g = byId.get(id);
+    const pending = [...S.dirty.keys()].filter((k) => k.startsWith(id + ':'));
+    if (pending.length) {
+        showModal('Unsaved changes', `<p>"${esc(g.name)}" has ${pending.length} unsaved change${pending.length === 1 ? '' : 's'} in the table.
+            The settings form saves the whole group, so they are saved first.</p>`,
+            `<button type="button" class="btn btn-secondary" data-modal="close">Back</button>
+             <button type="button" class="btn btn-primary" id="saveandopen">Save and open</button>`);
+        $('saveandopen').onclick = () => { doSave(new Set([id])); closeModal(); openSettings(id, trigger); };
+        return;
+    }
+    showModal(`Edit group settings`, settingsForm(g),
+        `<button type="button" class="btn btn-primary" id="fsave">Save changes</button>
+         <button type="button" class="btn btn-secondary" data-modal="close">Cancel</button>`, 'form');
+    const syncdeps = () => {
+        const hide = hiddenvis($('f-visibility') ? $('f-visibility').value : g.visibility);
+        $('fi-participation').hidden = hide;
+        $('fi-messaging').hidden = hide;
+    };
+    if ($('f-visibility')) { $('f-visibility').onchange = syncdeps; }
+    syncdeps();
+    let newpic = '';
+    $('fpchoose').onclick = () => {
+        newpic = COLOURS[(id + 1) % COLOURS.length];
+        $('fpdrop').classList.add('has-file');
+        $('fpdrop').textContent = 'team-photo.png (84 KB)';
+    };
+    $('fsave').onclick = () => {
+        const name = $('f-name').value.trim();
+        const clash = GROUPS.find((o) => o.id !== id && fold(o.name) === fold(name));
+        const err = !name ? 'You must supply a value here.' : clash ? 'Group name already exists in this course' : '';
+        $('fe-name').textContent = err;
+        $('fe-name').hidden = !err;
+        $('f-name').classList.toggle('is-invalid', !!err);
+        if (err) { $('f-name').focus(); return; }
+        g.name = name;
+        g.idnumber = $('f-idnumber').value.trim();
+        g.description = $('f-description').value.trim();
+        g.enrolmentkey = $('f-enrolmentkey').value;
+        if ($('f-visibility')) {
+            g.visibility = +$('f-visibility').value;
+            g.participation = $('f-participation').checked;
+        }
+        g.messaging = hiddenvis(g.visibility) ? false : $('f-messaging').value === '1';
+        if (hiddenvis(g.visibility)) { g.participation = false; }
+        if ($('f-deletepicture') && $('f-deletepicture').checked) { g.picture = ''; }
+        if (newpic) { g.picture = newpic; }
+        COLS.filter((c) => c.sec === 'cf').forEach((c) => {
+            const el = $('f-cf-' + c.key);
+            if (c.kind === 'checkbox') { g[c.key] = el.checked; }
+            else if (c.kind === 'cfdate') {
+                g[c.key] = $('f-cf-' + c.key + '-on').checked ? Date.UTC(+$('f-cf-' + c.key + '-y').value, +$('f-cf-' + c.key + '-m').value,
+                    +$('f-cf-' + c.key + '-d').value) : 0;
+            } else { g[c.key] = el.value.trim(); }
+        });
+        g.modified = Date.now();
+        closeModal();
+        render();
+        toast(`Saved "${g.name}".`);
+    };
+}
+
+/* Core's group form, field for field (group_settings_form mirrors group/group_form.php), with the group's saved values. */
+const HELP = {
+    idnumber: ['Group ID number', '<p>The ID number of a group is only used when matching the group against external systems and is not displayed anywhere on the site. If the group has an official code name it may be entered, otherwise the field can be left blank.</p>'],
+    enrolmentkey: ['Enrolment key', '<p>An enrolment key enables access to the course to be restricted to only those who know the key. If a group enrolment key is specified, then not only will entering that key let the user into the course, but it will also automatically make them a member of this group.</p>'],
+    visibility: ['Group membership visibility', '<ul><li><strong>Visible</strong>: all course participants can view who is in the group.</li><li><strong>Only visible to members</strong>: course participants not in the group can’t view the group or its members.</li><li><strong>Only see own membership</strong>: a user can see they are in the group but can’t view other group members.</li><li><strong>Hidden</strong>: only teachers can view the group and its members.</li></ul><p>Users with the view hidden groups capability can always view group membership.</p><p>Note that you can’t change this setting if the group has members.</p>'],
+    participation: ['Show group in dropdown menu for activities in group mode', '<p>Should group members be able to select this group for activities in separate or visible groups mode? (Only applicable if group membership is visible or only visible to members.)</p>'],
+    messaging: ['Group messaging', '<p>If enabled, group members can send messages to the others in their group via the messaging drawer.</p>'],
+    newpicture: ['New picture', '<p>Select an image in JPG or PNG format. The image will be cropped to a square and resized to 100x100 pixels.</p>'],
+};
+const REQ = '<span class="lgd-req" title="Required"><svg class="i i-12"><use href="#i-alert"/></svg><span class="visually-hidden">Required</span></span>';
+const helpBtn = (key) => `<button type="button" class="lgd-qhelp" data-help="${key}" aria-expanded="false" aria-controls="pop"
+    aria-label="Help with ${esc(HELP[key][0])}"><svg class="i i-12"><use href="#i-help"/></svg></button>`;
+function fitem(label, id, ctrl, opts = {}) {
+    return `<div class="lgd-fitem" ${opts.fid ? `id="${opts.fid}"` : ''}>
+        <div class="lgd-flabel">${id ? `<label for="${id}">${label}</label>` : `<span>${label}</span>`}${opts.req ? REQ : ''}${opts.help ? helpBtn(opts.help) : ''}</div>
+        <div class="lgd-fctl">${ctrl}</div></div>`;
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function cfControl(g, c) {
+    const id = 'f-cf-' + c.key;
+    const v = g[c.key];
+    switch (c.kind) {
+        case 'checkbox':
+            return `<div class="lgd-fcheck"><input type="checkbox" class="form-check-input" id="${id}" ${v ? 'checked' : ''}></div>`;
+        case 'select':
+            return `<select class="form-select-sm" id="${id}"><option value="">Choose...</option>${c.options.map((o) =>
+                `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+        case 'textarea':
+            return `<textarea class="form-control-sm" id="${id}" rows="3">${esc(v || '')}</textarea>`;
+        case 'cfdate': {
+            const d = v ? new Date(v) : new Date(Date.UTC(2026, 11, 6));
+            const opt = (n, sel, txt) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${txt}</option>`;
+            return `<div class="lgd-date" role="group" aria-label="${esc(c.label)}">
+                <select class="form-select-sm" id="${id}-d" aria-label="Day">${Array.from({length: 31}, (x, i) => opt(i + 1, d.getUTCDate(), i + 1)).join('')}</select>
+                <select class="form-select-sm" id="${id}-m" aria-label="Month">${MONTHS.map((m, i) => opt(i, d.getUTCMonth(), m)).join('')}</select>
+                <select class="form-select-sm" id="${id}-y" aria-label="Year">${[2025, 2026, 2027].map((y) => opt(y, d.getUTCFullYear(), y)).join('')}</select>
+                <label class="lgd-fcheck"><input type="checkbox" class="form-check-input" id="${id}-on" ${v ? 'checked' : ''}> Enable</label></div>
+                <span id="${id}" hidden></span>`;
+        }
+        case 'number':
+            return `<input type="text" class="form-control-sm" id="${id}" inputmode="numeric" value="${esc(v)}">`;
+        default:
+            return `<input type="text" class="form-control-sm" id="${id}" maxlength="${c.max || 255}" value="${esc(v || '')}">`;
+    }
+}
+function settingsForm(g) {
+    const visctl = locked(g)
+        ? `<div class="lgd-fstatic"><span>${VIS[g.visibility]}</span>${lockBtn(g, 'visibility')}</div>`
+        : `<select class="form-select-sm" id="f-visibility">${VIS.map((l, i) =>
+            `<option value="${i}" ${i === g.visibility ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const partctl = `<div class="lgd-fcheck"><input type="checkbox" class="form-check-input" id="f-participation"
+        ${g.participation ? 'checked' : ''} ${locked(g) ? 'disabled' : ''}>
+        <label for="f-participation">Show group in dropdown menu for activities in group mode</label>
+        ${helpBtn('participation')}${locked(g) ? lockBtn(g, 'participation') : ''}</div>`;
+    const cfs = COLS.filter((c) => c.sec === 'cf');
+    return `<form class="lgd-mform" novalidate onsubmit="return false">
+        <p class="lgd-help" style="margin-bottom:.75rem">Every field of the group, as on core's group form: also the ones whose column is not
+            shown in the table. Saving refreshes this row.</p>
+        <fieldset><legend><svg class="i"><use href="#i-chev"/></svg>General</legend>
+        ${fitem('Group name', 'f-name', `<input type="text" class="form-control-sm" id="f-name" maxlength="254" value="${esc(g.name)}"
+            aria-describedby="fe-name"><div class="lgd-ferr" id="fe-name" hidden></div>`, {req: true})}
+        ${fitem('Group ID number', 'f-idnumber', `<input type="text" class="form-control-sm" id="f-idnumber" maxlength="100" value="${esc(g.idnumber)}">`, {help: 'idnumber'})}
+        ${fitem('Group description', 'f-description', `<div class="lgd-editor">
+            <div class="lgd-editor-menu" aria-hidden="true"><span>Edit</span><span>View</span><span>Insert</span><span>Format</span><span>Tools</span><span>Table</span><span>Help</span></div>
+            <div class="lgd-editor-bar" aria-hidden="true"><span>↶</span><span>↷</span><span><b>B</b></span><span><i>I</i></span><span>🔗</span><span>🖼</span><span>▶</span><span>☰</span><span>⋯</span></div>
+            <textarea id="f-description" rows="4">${esc(g.description)}</textarea>
+            <div class="lgd-editor-foot" aria-hidden="true">${(g.description || '').split(/\s+/).filter(Boolean).length} words</div></div>`)}
+        ${fitem('Enrolment key', 'f-enrolmentkey', `<span class="lgd-keywrap"><input type="password" class="form-control-sm" id="f-enrolmentkey"
+            maxlength="50" autocomplete="new-password" value="${esc(g.enrolmentkey)}">
+            <button type="button" class="lgd-reveal lgd-tip" data-mreveal aria-pressed="false" aria-label="Show enrolment key"
+                data-tip="Show enrolment key"><svg class="i"><use href="#i-eye"/></svg></button></span>`, {help: 'enrolmentkey'})}
+        ${fitem('Group membership visibility', locked(g) ? '' : 'f-visibility', visctl, {help: 'visibility'})}
+        ${fitem('', '', partctl, {fid: 'fi-participation'})}
+        ${fitem('Group messaging', 'f-messaging', `<select class="form-select-sm" id="f-messaging"><option value="0" ${g.messaging ? '' : 'selected'}>No</option>
+            <option value="1" ${g.messaging ? 'selected' : ''}>Yes</option></select>`, {help: 'messaging', fid: 'fi-messaging'})}
+        ${fitem('Current picture', '', `<div class="lgd-fstatic">${g.picture
+            ? `<span class="lgd-thumb" style="background:${g.picture}" aria-hidden="true">${esc(g.name[0])}</span>` : 'None'}</div>`)}
+        ${g.picture ? fitem('Delete', 'f-deletepicture', '<div class="lgd-fcheck"><input type="checkbox" class="form-check-input" id="f-deletepicture"></div>') : ''}
+        ${fitem('New picture', '', `<div class="lgd-fp-top"><button type="button" class="btn btn-secondary btn-sm" id="fpchoose">Choose a file...</button>
+            Maximum file size: 100 MB, maximum number of files: 1</div>
+            <div class="lgd-fp-drop" id="fpdrop">You can drag and drop files here to add them.</div>
+            <div class="lgd-fp-types">Accepted file types: Image (GIF) .gif · Image (JPEG) .jpe .jpeg .jpg · Image (PNG) .png</div>`, {help: 'newpicture'})}
+        </fieldset>
+        <fieldset><legend><svg class="i"><use href="#i-chev"/></svg>Other fields</legend>
+        ${cfs.map((c) => fitem(esc(c.label), c.kind === 'cfdate' ? '' : 'f-cf-' + c.key, cfControl(g, c))).join('')}
+        </fieldset>
+    </form>`;
+}
+
+/* The lock: why a setting cannot change, and what each mode means. */
+const lockBtn = (g, key) => `<button type="button" class="lgd-lockbtn lgd-tip" data-lock="${g.id}" data-lockkey="${key}"
+    aria-expanded="false" aria-controls="pop" aria-label="Why ${key === 'visibility' ? 'visibility' : 'participation'} is locked for ${esc(g.name)}"
+    data-tip="Why is this locked?"><svg class="i"><use href="#i-lock"/></svg></button>`;
+const VISDESC = [
+    'All course participants can view who is in the group.',
+    'Course participants not in the group can’t view the group or its members.',
+    'A user can see they are in the group but can’t view other group members.',
+    'Only teachers can view the group and its members.',
+];
+function lockText(g, key) {
+    const n = `${g.members} member${g.members === 1 ? '' : 's'}`;
+    const lead = `<p class="lgd-pop-lead"><svg class="i i-12"><use href="#i-lock"/></svg><span>Locked for "${esc(g.name)}": the group has ${n}.</span></p>`;
+    const howto = `<h4>To change it</h4><ul>
+        <li>Remove every member on the group's <a href="#" onclick="return false">Members</a> page, change the setting, then add them back.</li>
+        <li>Or create a new group with the setting you want and move the members to it.</li></ul>`;
+    if (key === 'visibility') {
+        return ['Group membership visibility', `${lead}
+            <ul class="lgd-pop-modes">${VIS.map((l, i) => `<li class="${i === g.visibility ? 'is-current' : ''}"><strong>${l}${i === g.visibility
+                ? '<span class="lgd-pop-current"><svg class="i i-12"><use href="#i-check"/></svg>Current</span>' : ''}</strong>${VISDESC[i]}</li>`).join('')}</ul>
+            <p class="lgd-pop-muted">Users with the view hidden groups capability can always view group membership.</p>
+            <h4>Why it can't be changed now</h4>
+            <p>The members joined under this setting, and it decides who can see them. Changing it would show their membership to people
+                it was hidden from, or hide the group from the members who use it. So Moodle allows the change only while the group has no
+                members, here and in the group's settings alike.</p>${howto}`];
+    }
+    return ['Participation', `${lead}
+        <p>When it is on, the group appears in the group menu of activities in separate or visible groups mode, so its members can
+            choose it there. It applies only when visibility is "Visible" or "Only visible to members".</p>
+        <p>This group: <strong>${g.participation ? 'shown' : 'not shown'}</strong> in that menu.</p>
+        <h4>Why it can't be changed now</h4>
+        <p>Moodle locks participation together with visibility once a group has members: the members' work in group-mode activities
+            already depends on it, here and in the group's settings alike.</p>${howto}`];
+}
+let popAnchor = null;
+function openPop(anchor, title, html) {
+    const pop = $('pop');
+    if (popAnchor === anchor && !pop.hidden) { closePop(true); return; }
+    closePop(false);
+    (anchor.closest('.lgd-modalroot') || document.body).appendChild(pop);
+    $('poptitle').textContent = title;
+    $('popbody').innerHTML = html;
+    pop.hidden = false;
+    anchor.setAttribute('aria-expanded', 'true');
+    popAnchor = anchor;
+    placePop();
+    $('poptitle').focus();
+}
+function placePop() {
+    if (!popAnchor || $('pop').hidden) { return; }
+    if (!document.contains(popAnchor)) { closePop(false); return; }
+    const a = popAnchor.getBoundingClientRect();
+    const pop = $('pop');
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    let top = a.bottom + 8;
+    if (top + h > innerHeight - 8 && a.top - h - 8 >= 8) { top = a.top - h - 8; }
+    pop.style.top = Math.max(8, top) + 'px';
+    pop.style.left = Math.min(Math.max(8, a.left + a.width / 2 - 28), innerWidth - w - 8) + 'px';
+}
+function closePop(refocus) {
+    const pop = $('pop');
+    if (pop.hidden) { return; }
+    pop.hidden = true;
+    const a = popAnchor;
+    popAnchor = null;
+    if (a) {
+        a.setAttribute('aria-expanded', 'false');
+        if (refocus && document.contains(a)) { a.focus(); }
+    }
+}
+document.addEventListener('scroll', placePop, true);
+window.addEventListener('resize', placePop);
+// Tab past the last control closes it, and the focus moves on (the course-card contract, section 9).
+$('pop').addEventListener('focusout', (e) => {
+    if (e.relatedTarget && !$('pop').contains(e.relatedTarget) && e.relatedTarget !== popAnchor) { closePop(false); }
+});
+function openSetValue() {
+    const fields = COLS.filter((c) => EDITABLE.has(c.kind) && c.kind !== 'namein');
+    const n = S.selected.size;
+    showModal(`Set a value on ${n} group${n === 1 ? '' : 's'}`, `
+        <div class="lgd-frow"><label for="setfield">Field</label><select id="setfield" class="form-select-sm">
+            ${fields.map((c) => `<option value="${c.key}" ${c.key === 'seats' ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+        <div class="lgd-frow"><label for="setvalue">Value</label><span id="setvaluewrap"></span></div>
+        <p class="lgd-help" id="setnote"></p>
+        <p class="lgd-help">The value is put in the table as unsaved changes; nothing is stored until you press "Save changes".</p>`,
+        `<button type="button" class="btn btn-secondary" data-modal="close">Back</button>
+         <button type="button" class="btn btn-primary" id="setcommit">Set for ${n}</button>`);
+    const draw = () => {
+        const c = COL[$('setfield').value];
+        const ids = [...S.selected];
+        let html;
+        if (c.kind === 'number') { html = '<input type="number" id="setvalue" class="form-control-sm" min="0" step="1">'; }
+        else if (c.kind === 'select') { html = `<select id="setvalue" class="form-select-sm"><option value=""></option>${c.options.map((o) => `<option>${o}</option>`).join('')}</select>`; }
+        else if (c.kind === 'visibility') { html = `<select id="setvalue" class="form-select-sm">${VIS.map((l, i) => `<option value="${i}">${l}</option>`).join('')}</select>`; }
+        else if (['checkbox', 'participation', 'messaging'].includes(c.kind)) { html = '<select id="setvalue" class="form-select-sm"><option value="1">Yes</option><option value="0">No</option></select>'; }
+        else { html = `<input type="${c.kind === 'password' ? 'password' : 'text'}" id="setvalue" class="form-control-sm" maxlength="${c.max}">`; }
+        $('setvaluewrap').innerHTML = html;
+        const skipped = ids.filter((id) => (['visibility', 'participation'].includes(c.key) && locked(byId.get(id)))
+            || (['participation', 'messaging'].includes(c.key) && hiddenvis(val(byId.get(id), 'visibility')))).length;
+        const unique = ['idnumber', 'enrolmentkey'].includes(c.key);
+        $('setnote').innerHTML = skipped ? `<span class="lgd-alert lgd-alert--warn" style="display:block">${skipped} of ${ids.length} groups are left as they are:
+            ${c.key === 'messaging' ? 'their visibility hides membership.' : 'they have members, so core locks this setting.'}</span>`
+            : unique ? `<span class="lgd-alert lgd-alert--warn" style="display:block">${esc(c.label)} must be unique in the course:
+            setting one value on several groups will be refused for all but one.</span>`
+            : c.key === 'messaging' && ids.length > 10 ? `<span class="lgd-alert lgd-alert--warn" style="display:block">Turning group messaging on creates a
+            conversation for each of the ${ids.length} groups and adds their members.</span>` : '';
+        $('setcommit').textContent = `Set for ${ids.length - skipped}`;
+    };
+    $('setfield').onchange = draw;
+    draw();
+    $('setcommit').onclick = () => {
+        const c = COL[$('setfield').value];
+        let v = $('setvalue').value;
+        if (['checkbox', 'participation', 'messaging'].includes(c.kind)) { v = v === '1'; }
+        if (c.kind === 'visibility') { v = Number(v); }
+        S.selected.forEach((id) => {
+            const g = byId.get(id);
+            if ((['visibility', 'participation'].includes(c.key) && locked(g)) || (['participation', 'messaging'].includes(c.key) && hiddenvis(val(g, 'visibility')))) { return; }
+            setValue(id, c.key, v);
+        });
+        S.shown.add(c.key);
+        closeModal();
+        render();
+    };
+}
+function confirmLeave() {
+    if (!S.dirty.size) { toast('Back to the groups page.'); return; }
+    const n = new Set([...S.dirty.keys()].map((k) => k.split(':')[0])).size;
+    showModal('Unsaved changes', `<p>Changes to ${n} group(s) have not been saved yet. Leave this page and discard them?</p>`,
+        `<button type="button" class="btn btn-secondary" data-modal="close">Cancel</button>
+         <button type="button" class="btn btn-primary" data-modal="close">Leave and discard</button>`);
+}
+
+/* ==================================================================== save */
+// Mirrors the proposed server rules: unique name and ID number in the course (checked against the database
+// and the cells this call already wrote), the key policy, Seats whole and non-negative. Refused cells stay
+// dirty and are marked; the others are written.
+function doSave(only) {
+    const entries = [...S.dirty.entries()].filter(([k]) => !only || only.has(+k.split(':')[0]));
+    let ok = 0, bad = 0;
+    const names = new Map(GROUPS.map((g) => [fold(g.name), g.id]));
+    const idns = new Map(GROUPS.filter((g) => g.idnumber).map((g) => [fold(g.idnumber), g.id]));
+    entries.forEach(([k, v]) => {
+        const [id, key] = [+k.split(':')[0], k.split(':')[1]];
+        const g = byId.get(id);
+        let err = null;
+        if (key === 'name') {
+            if (String(v).trim() === '') { err = 'Required'; }
+            else if (names.has(fold(v)) && names.get(fold(v)) !== id) { err = `The group name '${v}' already exists in this course, please choose another one.`; }
+        } else if (key === 'idnumber' && v !== '' && idns.has(fold(v)) && idns.get(fold(v)) !== id) {
+            err = 'This ID number is already taken';
+        } else if (key === 'enrolmentkey' && v !== '' && String(v).length < 8) {
+            err = 'Passwords must be at least 8 characters long.';
+        } else if (key === 'seats' && v !== '' && (!/^\d+$/.test(String(v)))) {
+            err = 'Enter a whole number, 0 or more.';
+        }
+        if (err) {
+            S.refused.set(k, err);
+            bad++;
+            if (!COL[key].fixed && !S.shown.has(key)) { S.shown.add(key); }
+            return;
+        }
+        if (key === 'name') { names.delete(fold(g.name)); names.set(fold(v), id); }
+        if (key === 'idnumber') { idns.delete(fold(g.idnumber)); if (v) { idns.set(fold(v), id); } }
+        g[key] = v;
+        if (key === 'visibility' && hiddenvis(v)) { g.participation = false; g.messaging = false; }
+        S.dirty.delete(k);
+        S.refused.delete(k);
+        ok++;
+    });
+    if (ok) { toast(`Saved ${ok} changes.`); }
+    if (bad) { toast(`${bad} change(s) could not be saved. The cells are marked in the table: correct them and save again.`, true); }
+    render();
+}
+
+/* =============================================================== scenarios */
+function reset() {
+    Object.assign(S, {scope: S.arrived === 'selected' ? 'selected' : 'all', shown: new Set(defaultCols()), revealed: new Set(), search: '', searchopen: false,
+        filters: {}, draft: {}, sort: {key: 'group', dir: 1}, page: 1, pagesize: 50, selected: new Set(), gfilter: ''});
+    S.dirty.clear();
+    S.refused.clear();
+    $('searchinput').value = '';
+    $('eraser').hidden = true;
+    $('search').classList.remove('is-open');
+    closeLayers();
+    closeModal();
+}
+const SCN = {
+    reset: () => {},
+    columns: () => { S.scope = 'all'; render(); openLayer('columns'); },
+    filters: () => { S.scope = 'all'; S.filters = {seats: 'notset'}; render(); openLayer('filters'); S.draft.visibility = ['0', '1']; renderFilterPanel(); },
+    search: () => { S.scope = 'all'; S.search = 'lab 1'; $('searchinput').value = 'lab 1'; $('eraser').hidden = false; render(); openSearch(); },
+    access: () => { S.scope = 'all'; S.shown = new Set(['visibility', 'participation', 'messaging', 'enrolmentkey', 'seats']); render(); },
+    hidden: () => {
+        S.scope = 'all';
+        const rows = sorted(filtered());
+        setValue(rows[0].id, 'location', 'Room 305');
+        setValue(rows[2].id, 'location', 'Room 305');
+        setValue(rows[1].id, 'seats', '30');
+        S.shown.delete('location');
+        render();
+        openLayer('columns');
+    },
+    refused: () => {
+        S.scope = 'all';
+        S.shown.add('name');
+        S.shown.add('enrolmentkey');
+        const rows = sorted(filtered());
+        setValue(rows[1].id, 'name', 'Lab 2');
+        setValue(rows[2].id, 'name', rows[2].name + ' - evening');
+        setValue(rows[3].id, 'enrolmentkey', 'abc');
+        setValue(rows[4].id, 'seats', '25');
+        doSave();
+    },
+    dock: () => {
+        S.scope = 'all';
+        S.filters = {seats: 'notset'};
+        render();
+        viewRows.slice(0, 12).forEach((g) => S.selected.add(g.id));
+        render();
+        openSetValue();
+    },
+    empty: () => { S.scope = 'all'; S.search = 'zzz'; render(); },
+    narrow: () => {},
+};
+document.querySelector('.proto').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) { return; }
+    e.stopPropagation();
+    if (b.dataset.proto === 'theme') {
+        const dark = document.documentElement.dataset.bsTheme !== 'dark';
+        document.documentElement.dataset.bsTheme = dark ? 'dark' : 'light';
+        b.setAttribute('aria-pressed', dark);
+        return;
+    }
+    if (b.dataset.proto === 'arrive' || b.dataset.proto === 'variant') {
+        document.querySelectorAll(`[data-proto="${b.dataset.proto}"]`).forEach((x) => x.setAttribute('aria-pressed', x === b));
+        if (b.dataset.proto === 'arrive') { S.arrived = b.dataset.v; S.scope = b.dataset.v; } else { S.variant = b.dataset.v; }
+        S.selected.clear();
+        S.page = 1;
+        render();
+        return;
+    }
+    if (b.dataset.proto === 'newfield') {
+        // The catalogue is read from group_handler on every page load: a field the stored preference does not know
+        // yet is a new custom field, shown as today's defaults show every custom field, and marked "New".
+        COLS.push({key: 'tutor', label: 'Tutor', sec: 'cf', kind: 'text', max: 255, sortable: true, w: 160});
+        COLS.push({key: 'kickoff', label: 'Kick-off date', sec: 'cf', kind: 'cfdate', sortable: true, w: 140});
+        COLS.forEach((c) => { COL[c.key] = c; });
+        GROUPS.forEach((g) => { g.tutor = ''; g.kickoff = rnd() < 0.5 ? Date.UTC(2026, 7, 1 + Math.floor(rnd() * 40)) : 0; });
+        COLS.forEach((c) => {
+            if (!S.known.has(c.key)) {
+                S.known.add(c.key);
+                if (c.sec === 'cf') { S.shown.add(c.key); }
+                S.isnew.add(c.key);
+            }
+        });
+        b.disabled = true;
+        b.textContent = 'Added: Tutor (text), Kick-off date (date)';
+        render();
+        openLayer('columns');
+        return;
+    }
+    if (b.dataset.scn === 'narrow') {
+        S.narrow = !S.narrow;
+        b.setAttribute('aria-pressed', S.narrow);
+        $('stage').classList.toggle('is-narrow', S.narrow);
+        $('bar').classList.toggle('is-narrow', S.narrow);
+        return;
+    }
+    if (b.dataset.scn) {
+        reset();
+        SCN[b.dataset.scn]();
+        if (!['columns', 'filters', 'search', 'dock', 'hidden'].includes(b.dataset.scn)) { render(); }
+        $('lgd').scrollIntoView({behavior: 'smooth', block: 'start'});
+    }
+});
+
+// The core sticky footer's height is what the dock sits above.
+$('lgd').style.setProperty('--lgd-footer-h', document.querySelector('.sticky-footer').offsetHeight + 'px');
+render();
+</script>
+<!-- An invisible description the locked editors point at. -->
+<span id="lockreason" class="visually-hidden">Locked: the group has members.</span>
+<span id="unsavedreason" class="visually-hidden">Unsaved change.</span>
+</body>
+</html>

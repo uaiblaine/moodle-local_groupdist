@@ -49,6 +49,7 @@ require_once($CFG->dirroot . '/group/lib.php');
 
 use core_group\customfield\group_handler;
 use local_groupdist\local\applier;
+use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\distribution;
 use local_groupdist\local\fields;
 use local_groupdist\local\options;
@@ -148,7 +149,16 @@ function gddemo_user(
             'city' => $city,
         ]);
         if ($role === 'editingteacher') {
-            set_user_preference('local_groupdist_bulkedit_hiddencols', 'id,cf_cgdemo_shift', $user);
+            // The default columns without ID and the Shift field.
+            $shown = ['members'];
+            $known = [];
+            foreach (group_handler::create()->get_fields() as $field) {
+                $known[] = (int) $field->get('id');
+                if ($field->get('shortname') !== 'cgdemo_shift') {
+                    $shown[] = bulkedit_columns::field_key((int) $field->get('id'));
+                }
+            }
+            set_user_preference(bulkedit_columns::PREFERENCE, bulkedit_columns::encode($shown, $known), $user);
             set_user_preference('drawer-open-index', 0, $user);
         }
     }

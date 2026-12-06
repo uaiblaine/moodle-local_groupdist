@@ -17,24 +17,37 @@
 {{!
     @template local_groupdist/bulkedit
 
-    Bulk edit table: one row per selected group, one column per group custom
-    field. Inline editors for number/text/select/checkbox fields; other types
-    display read-only and are edited through the settings modal. Hydrated by
-    the local_groupdist/bulkedit AMD module (dirty tracking, chunked saves,
-    mass apply, column visibility, overbooking indicator).
+    Bulk edit table: one row per selected group, the columns the user chose in
+    the Columns menu. Inline editors for number/text/select/checkbox custom
+    fields; other custom fields and every core column but the group display
+    read-only and are edited through the settings modal. Every column is drawn,
+    the ones the user hides with local-groupdist-colhidden, so a choice takes
+    effect without a reload. Hydrated by the local_groupdist/bulkedit AMD module
+    (dirty tracking, chunked saves, mass apply, the Columns menu and its
+    preference, overbooking and free seats).
 
     Context variables required for this template:
     * courseid - course id
     * total - number of selected groups
     * seatslabel - stored display name of the seats field
     * seatsshortname - shortname of the seats field
-    * hiddencols - comma-separated column keys the user collapsed
+    * shown - comma-separated keys of the columns shown
+    * defaultkeys - comma-separated keys of the default columns
+    * isdefault - whether the default columns are in force
+    * knownids - comma-separated ids of every group custom field
     * sesskey - session key
-    * menucolumns - array of key/label/visible for the columns menu
-    * columns - array of column descriptors (key, label)
+    * idhidden, membershidden - whether ID and Members are hidden
+    * headings - array of key/label/hidden, the columns after Members
+    * menugroups - the Columns menu's groups of check boxes, the core columns
+      then the custom fields: id, heading and items (key, label, checked,
+      fixed, readonly, isnew)
+    * sets, hassets - array of key/label/keys/checked, the column sets
     * rows - array of row contexts (groupid, name, pictureurl, initial,
-      idnumber, members, over, isover, cells); a text cell whose field is a
-      password field carries ispassword and is drawn as a password input
+      idnumber, members, over, isover, idhidden, membershidden, cells); a cell
+      is a core column (iscore, the local_groupdist/bulkedit_corecell context)
+      or a custom field (key, shortname, label, type flags, value); a text cell
+      whose field is a password field carries ispassword and is drawn as a
+      password input
 
     Example context (json):
     {
@@ -42,14 +55,31 @@
         "total": 1,
         "seatslabel": "Seats",
         "seatsshortname": "groupdist_seats",
-        "hiddencols": "",
+        "shown": "group,idnumber,members,cf4",
+        "defaultkeys": "group,idnumber,members,cf4",
+        "isdefault": true,
+        "knownids": "4",
         "sesskey": "abc",
-        "menucolumns": [
-            {"key": "id", "label": "ID", "visible": true}
+        "idhidden": false,
+        "membershidden": false,
+        "headings": [
+            {"key": "cf4", "label": "Seats", "hidden": false},
+            {"key": "visibility", "label": "Visibility", "hidden": true}
         ],
-        "columns": [
-            {"key": "cf_groupdist_seats", "label": "Seats"}
+        "menugroups": [
+            {"id": "core", "heading": "Group", "items": [
+                {"key": "group", "label": "Group", "checked": true, "fixed": true, "readonly": false, "isnew": false},
+                {"key": "visibility", "label": "Visibility", "checked": false, "fixed": false, "readonly": true, "isnew": false}
+            ]},
+            {"id": "fields", "heading": "Custom fields", "items": [
+                {"key": "cf4", "label": "Seats", "checked": true, "fixed": true, "readonly": false, "isnew": false},
+                {"key": "cf7", "label": "Room & lab", "checked": true, "fixed": false, "readonly": false, "isnew": true}
+            ]}
         ],
+        "sets": [
+            {"key": "access", "label": "Access", "keys": "group,cf4,visibility", "checked": false}
+        ],
+        "hassets": true,
         "rows": [
             {
                 "groupid": 5,
@@ -60,9 +90,13 @@
                 "members": 9,
                 "over": 0,
                 "isover": false,
+                "idhidden": false,
+                "membershidden": false,
                 "cells": [
                     {
-                        "key": "cf_groupdist_seats",
+                        "key": "cf4",
+                        "iscore": false,
+                        "hidden": false,
                         "shortname": "groupdist_seats",
                         "label": "Seats",
                         "isseats": true,
@@ -80,6 +114,21 @@
                         "checked": false,
                         "empty": false,
                         "options": []
+                    },
+                    {
+                        "key": "visibility",
+                        "iscore": true,
+                        "hidden": true,
+                        "label": "Visibility",
+                        "istext": true,
+                        "text": "Visible to everyone",
+                        "title": "",
+                        "isdanger": false,
+                        "ismuted": false,
+                        "ispicture": false,
+                        "pictureurl": "",
+                        "islabels": false,
+                        "labels": []
                     }
                 ]
             }
@@ -87,7 +136,8 @@
     }
 }}
 <div class="local-groupdist-bulkedit" data-region="local-groupdist-bulkedit"
-     data-courseid="{{courseid}}" data-seatsshortname="{{seatsshortname}}" data-hiddencols="{{hiddencols}}">
+     data-courseid="{{courseid}}" data-seatsshortname="{{seatsshortname}}" data-shown="{{shown}}"
+     data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}">
 
     <p class="small text-muted">{{#str}} bulkeditfootnote, local_groupdist {{/str}}</p>
 
@@ -119,21 +169,66 @@
                 {{#str}} filternoseats, local_groupdist, {{seatslabel}} {{/str}}
             </label>
         </div>
-        <div class="dropdown local-groupdist-colmenu">
-            <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button"
-                    data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+        {{!
+            The Design System's choice menu (menu.md, D113, D127, D183): check
+            boxes under two headings, the sets, then "Default columns".
+        }}
+        <div class="local-groupdist-colmenu">
+            <button type="button" class="btn btn-outline-secondary btn-sm local-groupdist-colbutton" data-action="columnsmenu"
+                    id="local-groupdist-columnsbutton" aria-haspopup="menu" aria-expanded="false"
+                    aria-controls="local-groupdist-columnmenu">
                 {{#str}} columnsbutton, local_groupdist {{/str}}
-                <span class="badge bg-light text-dark border fw-normal" data-region="hiddencount" hidden></span>
+                {{#pix}} t/expanded, core {{/pix}}
             </button>
-            <div class="dropdown-menu dropdown-menu-end p-2" data-region="columnmenu">
-                <div class="small text-muted px-2 pb-1">{{#str}} columnsmenuhead, local_groupdist, {{seatslabel}} {{/str}}</div>
-                {{#menucolumns}}
-                <label class="dropdown-item d-flex align-items-center gap-2 mb-0">
-                    <input class="form-check-input mt-0" type="checkbox" data-action="togglecol"
-                           data-colkey="{{key}}" {{#visible}}checked{{/visible}}>
-                    {{label}}
-                </label>
-                {{/menucolumns}}
+            <div class="local-groupdist-menu" id="local-groupdist-columnmenu" role="menu"
+                 aria-labelledby="local-groupdist-columnsbutton" data-region="columnmenu" hidden>
+                {{!
+                    One item per column, a check box of the choice menu: a column
+                    always shown is checked and disabled with "Always shown"; one
+                    the table cannot edit says "Read-only"; a custom field the user
+                    has not seen yet says "New" (D183).
+                }}
+                {{#menugroups}}
+                <div class="local-groupdist-menu-head" id="local-groupdist-colhead-{{id}}" aria-hidden="true">{{heading}}</div>
+                <div role="group" aria-labelledby="local-groupdist-colhead-{{id}}">
+                    {{#items}}
+                    <button type="button" class="local-groupdist-menu-item" role="menuitemcheckbox" tabindex="-1"
+                            data-action="togglecol" data-colkey="{{key}}"
+                            aria-checked="{{#checked}}true{{/checked}}{{^checked}}false{{/checked}}"
+                            {{#fixed}}aria-disabled="true"{{/fixed}}>
+                        <span class="local-groupdist-menu-box" aria-hidden="true">{{#pix}} i/checked, core {{/pix}}</span>
+                        <span class="local-groupdist-menu-label">{{label}}</span>
+                        {{#fixed}}<span class="local-groupdist-menu-hint">{{#str}} columnalwaysshown, local_groupdist {{/str}}</span>{{/fixed}}
+                        {{^fixed}}
+                        {{#isnew}}<span class="local-groupdist-menu-hint local-groupdist-menu-hint-new">{{#str}} columnnew, local_groupdist {{/str}}</span>{{/isnew}}
+                        {{^isnew}}{{#readonly}}<span class="local-groupdist-menu-hint">{{#str}} columnreadonly, local_groupdist {{/str}}</span>{{/readonly}}{{/isnew}}
+                        {{/fixed}}
+                    </button>
+                    {{/items}}
+                </div>
+                {{/menugroups}}
+                {{#hassets}}
+                <div class="local-groupdist-menu-sep" role="separator"></div>
+                <div class="local-groupdist-menu-head" id="local-groupdist-colhead-sets" aria-hidden="true">
+                    {{#str}} columnheadingsets, local_groupdist {{/str}}
+                </div>
+                <div role="group" aria-labelledby="local-groupdist-colhead-sets">
+                    {{#sets}}
+                    <button type="button" class="local-groupdist-menu-item" role="menuitemcheckbox" tabindex="-1"
+                            data-action="columnset" data-keys="{{keys}}"
+                            aria-checked="{{#checked}}true{{/checked}}{{^checked}}false{{/checked}}">
+                        <span class="local-groupdist-menu-box" aria-hidden="true">{{#pix}} i/checked, core {{/pix}}</span>
+                        <span class="local-groupdist-menu-label">{{label}}</span>
+                    </button>
+                    {{/sets}}
+                </div>
+                {{/hassets}}
+                <div class="local-groupdist-menu-sep" role="separator"></div>
+                <button type="button" class="local-groupdist-menu-item" role="menuitem" tabindex="-1" data-action="defaultcolumns"
+                        aria-disabled="{{#isdefault}}true{{/isdefault}}{{^isdefault}}false{{/isdefault}}">
+                    {{#pix}} i/reload, core {{/pix}}
+                    <span class="local-groupdist-menu-label">{{#str}} defaultcolumns, local_groupdist {{/str}}</span>
+                </button>
             </div>
         </div>
         <div class="ms-auto d-flex gap-3 small text-muted local-groupdist-legend">
@@ -148,11 +243,15 @@
             <thead>
                 <tr>
                     <th scope="col">{{#str}} group, group {{/str}}</th>
-                    <th scope="col" data-colkey="id">{{#str}} idnumbercolumn, local_groupdist {{/str}}</th>
-                    <th scope="col" data-colkey="members">{{#str}} memberscolumn, local_groupdist {{/str}}</th>
-                    {{#columns}}
-                    <th scope="col" data-colkey="{{key}}">{{label}}</th>
-                    {{/columns}}
+                    <th scope="col" data-colkey="idnumber"{{#idhidden}} class="local-groupdist-colhidden"{{/idhidden}}>
+                        {{#str}} idnumbercolumn, local_groupdist {{/str}}
+                    </th>
+                    <th scope="col" data-colkey="members"{{#membershidden}} class="local-groupdist-colhidden"{{/membershidden}}>
+                        {{#str}} memberscolumn, local_groupdist {{/str}}
+                    </th>
+                    {{#headings}}
+                    <th scope="col" data-colkey="{{key}}"{{#hidden}} class="local-groupdist-colhidden"{{/hidden}}>{{label}}</th>
+                    {{/headings}}
                     <th scope="col" data-colkey="actions"><span class="visually-hidden">{{#str}} actions, core {{/str}}</span></th>
                 </tr>
             </thead>
@@ -173,7 +272,8 @@
                             <span class="local-groupdist-dot local-groupdist-dirtydot" aria-hidden="true"></span>
                         </div>
                     </td>
-                    <td data-colkey="id" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}" class="text-muted small text-nowrap">
+                    <td data-colkey="idnumber" data-label="{{#str}} idnumbercolumn, local_groupdist {{/str}}"
+                        class="text-muted small text-nowrap{{#idhidden}} local-groupdist-colhidden{{/idhidden}}">
                         #{{groupid}}
                         {{#idnumber}}
                         <span class="badge bg-light text-dark border fw-normal local-groupdist-idn text-truncate" tabindex="0"
@@ -181,14 +281,22 @@
                         {{/idnumber}}
                     </td>
                     <td data-colkey="members" data-label="{{#str}} memberscolumn, local_groupdist {{/str}}"
-                        class="text-nowrap local-groupdist-memcell {{#isover}}table-danger{{/isover}}" data-region="memcell">
+                        class="text-nowrap local-groupdist-memcell {{#isover}}table-danger{{/isover}}{{#membershidden}} local-groupdist-colhidden{{/membershidden}}"
+                        data-region="memcell">
                         {{members}} <small class="text-muted">{{#str}} memberscolumnunit, local_groupdist {{/str}}</small>
                         <span class="badge bg-light text-dark border local-groupdist-overbadge" data-region="overbadge"
                               {{^isover}}hidden{{/isover}}>+{{over}}</span>
                     </td>
                     {{#cells}}
+                    {{#iscore}}
+                    <td data-colkey="{{key}}" data-corecell="{{key}}" data-label="{{label}}"
+                        class="local-groupdist-corecell{{#hidden}} local-groupdist-colhidden{{/hidden}}">
+                        {{> local_groupdist/bulkedit_corecell }}
+                    </td>
+                    {{/iscore}}
+                    {{^iscore}}
                     <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
-                        class="{{#empty}}table-warning{{/empty}}">
+                        class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
                         {{#isnumber}}
                         <input type="number" class="form-control form-control-sm local-groupdist-numinput"
                                {{#hasmin}}min="{{min}}"{{/hasmin}} step="{{step}}"
@@ -216,6 +324,7 @@
                         <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
                         {{/isreadonly}}
                     </td>
+                    {{/iscore}}
                     {{/cells}}
                     <td data-colkey="actions" data-label="">
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-action="editgroup"

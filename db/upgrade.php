@@ -41,5 +41,11 @@ function xmldb_local_groupdist_upgrade(int $oldversion): bool {
         \local_groupdist\local\runlog::erase_orphan_warning_values_everywhere();
         upgrade_plugin_savepoint(true, 2026100513, 'local', 'groupdist');
     }
+
+    if ($oldversion < 2026100516) {
+        // The bulk edit table's hidden columns become its shown columns, under a new preference.
+        \local_groupdist\local\bulkedit_columns::migrate_legacy_preferences();
+        upgrade_plugin_savepoint(true, 2026100516, 'local', 'groupdist');
+    }
     return true;
 }

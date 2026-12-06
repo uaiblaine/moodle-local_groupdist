@@ -23,7 +23,7 @@ no front-page or guest surface.
 
 - Web services, all `ajax`, session-based: `get_preview`, `search_cohorts` and
   `search_groups` (distribute), `get_audit_sections` and `get_audit_members`
-  (viewauditlog), `save_group_fields` (managegroups). Contexts are derived server-side
+  (viewauditlog), `get_bulkedit_rows` and `save_group_fields` (managegroups). Contexts are derived server-side
   from course and group ids; a raw context id is never accepted.
 - Page scripts: `distribute.php`, `apply.php`, `status.php`, `audit.php`, `bulkedit.php`.
 - Two tables, `local_groupdist_run` and `local_groupdist_run_user`, hold an audit

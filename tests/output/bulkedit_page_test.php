@@ -86,8 +86,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
-        $page = new bulkedit_page($course, [$group]);
-        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $html = $this->render_page($renderer, $course, [$group]);
 
         $this->assertStringContainsString('Vagas &amp; Lugares', $html);
         $this->assertStringContainsString('Ana &amp; Bruno', $html);
@@ -295,8 +294,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
-        $page = new bulkedit_page($course, [$evening, $unset]);
-        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $html = $this->render_page($renderer, $course, [$evening, $unset]);
         $this->assertSame(2, preg_match_all('/<tr data-groupid="(\d+)".*?<\/tr>/s', $html, $rows));
         $byid = array_combine($rows[1], $rows[0]);
         $this->assertSame(['3'], $this->selected_options($byid[$evening->id], 'shift'));
@@ -349,8 +347,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
-        $page = new bulkedit_page($course, [$group]);
-        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $html = $this->render_page($renderer, $course, [$group]);
 
         $seatsinput = $this->number_input($html, fields::SHORTNAME_SEATS);
         $this->assertStringContainsString('min="0"', $seatsinput);
@@ -403,8 +400,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
-        $page = new bulkedit_page($course, [$group]);
-        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $html = $this->render_page($renderer, $course, [$group]);
 
         $secret = $this->text_input($html, 'secret');
         $this->assertStringContainsString('type="password"', $secret);
@@ -456,7 +452,37 @@ final class bulkedit_page_test extends \advanced_testcase {
      */
     private function page_context(\stdClass $course, array $groups): array {
         $renderer = (new \moodle_page())->get_renderer('core');
-        return (new bulkedit_page($course, $groups))->export_for_template($renderer);
+        $context = (new bulkedit_page($course, $groups))->export_for_template($renderer);
+        return $context + ['rows' => $this->rows($course, $groups)];
+    }
+
+    /**
+     * The rows the web service would send: the groups in the page's order,
+     * built for the stored column choice.
+     *
+     * @param \stdClass $course The course.
+     * @param array $groups Its groups.
+     * @return array The row contexts.
+     */
+    private function rows(\stdClass $course, array $groups): array {
+        $context = \core\context\course::instance($course->id);
+        $shown = bulkedit_columns::read(bulkedit_columns::catalogue($context))['shown'];
+        return bulkedit_page::build_rows($context, bulkedit_page::sort_groups($groups, $context), $shown);
+    }
+
+    /**
+     * The page as the browser ends up with it: the shell, then the rows the
+     * client draws into it through the row template.
+     *
+     * @param \renderer_base $renderer The renderer.
+     * @param \stdClass $course The course.
+     * @param array $groups Its groups.
+     * @return string The HTML.
+     */
+    private function render_page(\renderer_base $renderer, \stdClass $course, array $groups): string {
+        $page = new bulkedit_page($course, $groups);
+        return $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer))
+            . $renderer->render_from_template('local_groupdist/bulkedit_rows', ['rows' => $this->rows($course, $groups)]);
     }
 
     /**
@@ -699,8 +725,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
-        $page = new bulkedit_page($course, [$group, $alone]);
-        $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        $html = $this->render_page($renderer, $course, [$group, $alone]);
         $this->assertStringContainsString('>Morning &amp; late</span>', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
     }
@@ -809,8 +834,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_context(\core\context\course::instance($course->id));
         $renderer = $PAGE->get_renderer('core');
         $render = function () use ($course, $group, $renderer): string {
-            $page = new bulkedit_page($course, [$group]);
-            return $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+            return $this->render_page($renderer, $course, [$group]);
         };
 
         set_user_preference(bulkedit_columns::PREFERENCE, 'name,members;*');
@@ -823,5 +847,85 @@ final class bulkedit_page_test extends \advanced_testcase {
         $html = $render();
         $this->assertStringContainsString('value="' . $key . '"', $html);
         $this->assertStringContainsString('type="password"', $html);
+    }
+
+    /**
+     * The shell lists the selection in natural name order and carries no row:
+     * the rows, the keys among them, come from the web service.
+     *
+     * Changes that must make it fail: sorting the groups with strcmp().
+     *
+     * @return void
+     */
+    public function test_the_shell_orders_the_selection_naturally_and_holds_no_row(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $ten = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Group 10']);
+        $two = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Group 2']);
+        $one = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Group 1']);
+        set_user_preference(bulkedit_columns::PREFERENCE, 'name,members,enrolmentkey;*');
+
+        $context = (new bulkedit_page($course, [$ten, $two, $one]))->export_for_template($PAGE->get_renderer('core'));
+        $this->assertSame(implode(',', [$one->id, $two->id, $ten->id]), $context['selectedids']);
+        $this->assertSame(3, $context['selectedcount']);
+        $this->assertSame(3, $context['allcount']);
+        $this->assertSame('selected', $context['scope']);
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
+        $this->assertStringNotContainsString('<tr data-groupid', $html);
+        // Control: the rows the client draws carry them, in the same order.
+        $rows = $this->rows($course, [$ten, $two, $one]);
+        $this->assertSame([(int) $one->id, (int) $two->id, (int) $ten->id], array_column($rows, 'groupid'));
+    }
+
+    /**
+     * The Filters panel offers the facets of the brief, the groupings by
+     * plain name escaped once, and every custom select and check box field;
+     * the headings say which columns sort, never a secret or an image.
+     *
+     * @return void
+     */
+    public function test_the_shell_offers_the_facets_and_the_sortable_headings(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_grouping(['courseid' => $course->id, 'name' => 'A & B']);
+        $keys = $this->three_fields();
+        $shift = bulkedit_columns::field_key((int) $this->create_group_field('select', 'shift', [
+            'options' => "Morning\nEvening",
+        ])->get('id'));
+        $lab = bulkedit_columns::field_key((int) $this->create_group_field('checkbox', 'lab')->get('id'));
+
+        $context = $this->page_context($course, [$group]);
+        $facets = array_column($context['facets'], null, 'key');
+        $this->assertSame(
+            ['seats', 'capacity', 'members', 'visibility', 'grouping', 'picture', 'changes'],
+            array_slice(array_keys($facets), 0, 7)
+        );
+        $this->assertContains('A & B', array_column($facets['grouping']['options'], 'label'));
+        $this->assertTrue($facets['visibility']['multi']);
+        $this->assertSame(['', '0', '1', '2'], array_column($facets[$shift]['options'], 'value'));
+        $this->assertSame(['', '1', '0'], array_column($facets[$lab]['options'], 'value'));
+        // A text field is no facet.
+        $this->assertArrayNotHasKey($keys['room'][1], $facets);
+        $sortable = array_column($context['headings'], 'sortable', 'key');
+        foreach (['description', 'picture', 'enrolmentkey'] as $key) {
+            $this->assertFalse($sortable[$key], $key);
+        }
+        foreach (['visibility', 'groupings', 'freeseats', $keys['seats'][1]] as $key) {
+            $this->assertTrue($sortable[$key], $key);
+        }
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
+        $this->assertStringContainsString('<span data-region="optionlabel">A &amp; B</span>', $html);
+        $this->assertStringNotContainsString('&amp;amp;', $html);
     }
 }

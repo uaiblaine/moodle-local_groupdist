@@ -31,7 +31,8 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 #[CoversNothing]
 final class bulkedit_script_test extends \advanced_testcase {
     /**
-     * A selected group the user may not see is left off the page, also on a
+     * A selected group the user may not see is left out of the ids the page
+     * hands the client to load (the rows web service drops it again), also on a
      * cold core/coursehiddengroups cache, where groups_get_all_groups() would
      * return it ({@see \local_groupdist\local\distribution::get_destination_groups()}).
      *
@@ -56,14 +57,51 @@ final class bulkedit_script_test extends \advanced_testcase {
         $this->setUser($teacher);
         $this->assertFalse(has_capability('moodle/course:viewhiddengroups', $context));
         $html = $this->render_bulkedit((int) $course->id, [$open, $hidden]);
-        $this->assertStringContainsString('<tr data-groupid="' . $open . '"', $html);
-        $this->assertStringNotContainsString('<tr data-groupid="' . $hidden . '"', $html);
+        $this->assertSame([$open], $this->selected_ids($html));
 
-        // Control: a viewhiddengroups holder gets both rows.
+        // Control: a viewhiddengroups holder gets both groups.
         $this->setAdminUser();
         $html = $this->render_bulkedit((int) $course->id, [$open, $hidden]);
-        $this->assertStringContainsString('<tr data-groupid="' . $open . '"', $html);
-        $this->assertStringContainsString('<tr data-groupid="' . $hidden . '"', $html);
+        $this->assertEqualsCanonicalizing([$open, $hidden], $this->selected_ids($html));
+    }
+
+    /**
+     * "All groups" opens with no selection and says how many groups it lists;
+     * an unknown scope reads as "Selected", which without a selection sends
+     * the reader back to the groups page (control).
+     *
+     * @return void
+     */
+    public function test_all_groups_opens_without_a_selection(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $generator->create_group(['courseid' => $course->id]);
+        $generator->create_group(['courseid' => $course->id]);
+        $this->setAdminUser();
+
+        $html = $this->render_bulkedit((int) $course->id, [], ['scope' => 'all']);
+        $this->assertStringContainsString('data-scope="all"', $html);
+        $this->assertSame([], $this->selected_ids($html));
+        $this->assertStringContainsString(get_string('scopeall', 'local_groupdist', 2), $html);
+
+        try {
+            $this->render_bulkedit((int) $course->id, [], ['scope' => 'everything']);
+            $this->fail('A selection-less page under an unknown scope rendered.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('redirecterrordetected', $e->errorcode);
+        }
+    }
+
+    /**
+     * The ids the page shell hands the client to load as "Selected".
+     *
+     * @param string $html The page HTML.
+     * @return int[] The ids.
+     */
+    private function selected_ids(string $html): array {
+        $this->assertSame(1, preg_match('/data-selectedids="([0-9,]*)"/', $html, $match));
+        return array_map('intval', array_filter(explode(',', $match[1])));
     }
 
     /**
@@ -72,16 +110,17 @@ final class bulkedit_script_test extends \advanced_testcase {
      *
      * @param int $courseid The course id parameter.
      * @param array $groupids The selected group ids.
+     * @param array $extra Further parameters (scope).
      * @return string The page HTML.
      */
-    private function render_bulkedit(int $courseid, array $groupids): string {
+    private function render_bulkedit(int $courseid, array $groupids, array $extra = []): string {
         // The page runs in this method's scope and reads these as its globals.
         global $CFG, $DB, $OUTPUT, $PAGE, $SESSION, $SITE, $USER;
 
         \cache_helper::purge_by_definition('core', 'coursehiddengroups');
         $PAGE = new \moodle_page();
         $OUTPUT = new \bootstrap_renderer();
-        $_POST = ['id' => $courseid, 'groups' => $groupids];
+        $_POST = ['id' => $courseid, 'groups' => $groupids] + $extra;
         ob_start();
         try {
             require($CFG->dirroot . '/local/groupdist/bulkedit.php');

@@ -620,8 +620,8 @@ final class bulkedit_page_test extends \advanced_testcase {
     }
 
     /**
-     * Visibility shows core's own label for the stored value, participation
-     * and group messaging read Yes or No from the recorded settings, and the
+     * Visibility, participation and group messaging editors start from the
+     * recorded settings, and the
      * description is a one-line plain excerpt with the full text as its title.
      *
      * @return void
@@ -648,17 +648,21 @@ final class bulkedit_page_test extends \advanced_testcase {
             \core\context\course::instance($course->id)->id
         ));
 
+        // An administrator edits the three in place, so the editors carry the recorded values.
         $cells = $this->core_cells($course, $talking);
-        $this->assertSame(get_string('visibilitymembers', 'group'), $cells['visibility']['text']);
-        $this->assertSame(get_string('no'), $cells['participation']['text']);
-        $this->assertSame(get_string('yes'), $cells['messaging']['text']);
+        $this->assertTrue($cells['visibility']['isselectinput']);
+        $this->assertSame((string) GROUPS_VISIBILITY_MEMBERS, $cells['visibility']['value']);
+        $selected = array_values(array_filter($cells['visibility']['options'], fn(array $option): bool => $option['selected']));
+        $this->assertSame(get_string('visibilitymembers', 'group'), $selected[0]['label']);
+        $this->assertFalse($cells['participation']['checked']);
+        $this->assertTrue($cells['messaging']['checked']);
         $this->assertSame('Room 4 & lab Second floor', $cells['description']['text']);
         $this->assertSame('Room 4 & lab Second floor', $cells['description']['title']);
 
         $control = $this->core_cells($course, $quiet);
-        $this->assertSame(get_string('visibilityall', 'group'), $control['visibility']['text']);
-        $this->assertSame(get_string('yes'), $control['participation']['text']);
-        $this->assertSame(get_string('no'), $control['messaging']['text']);
+        $this->assertSame((string) GROUPS_VISIBILITY_ALL, $control['visibility']['value']);
+        $this->assertTrue($control['participation']['checked']);
+        $this->assertFalse($control['messaging']['checked']);
         $this->assertSame('', $control['description']['text']);
 
         // A long description is an excerpt in the cell and a capped tooltip.
@@ -702,5 +706,125 @@ final class bulkedit_page_test extends \advanced_testcase {
         $html = $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
         $this->assertStringContainsString('>Morning &amp; late</span>', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
+    }
+
+    /**
+     * Once a group has members, visibility and participation are text with the
+     * lock button, as core freezes them; an empty group's are editors (control).
+     *
+     * @return void
+     */
+    public function test_a_group_with_members_draws_locked_settings(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $full = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'visibility' => GROUPS_VISIBILITY_MEMBERS]);
+        $empty = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $user = $this->getDataGenerator()->create_and_enrol($course);
+        $this->getDataGenerator()->create_group_member(['groupid' => $full->id, 'userid' => $user->id]);
+
+        $cells = $this->core_cells($course, $full);
+        foreach (['visibility', 'participation'] as $key) {
+            $this->assertTrue($cells[$key]['islocked'], $key);
+            $this->assertFalse($cells[$key]['iseditor'], $key);
+            $this->assertSame($key, $cells[$key]['lockkind']);
+            $this->assertSame('', $cells[$key]['field'], $key);
+        }
+        $this->assertSame(get_string('visibilitymembers', 'group'), $cells['visibility']['text']);
+        $this->assertSame(get_string('yes'), $cells['participation']['text']);
+        // The lock covers those two only.
+        $this->assertTrue($cells['messaging']['iseditor']);
+
+        $control = $this->core_cells($course, $empty);
+        $this->assertTrue($control['visibility']['iseditor']);
+        $this->assertSame('core_visibility', $control['visibility']['field']);
+        $this->assertFalse($control['visibility']['islocked']);
+    }
+
+    /**
+     * Under a visibility that hides the membership, participation and
+     * messaging are drawn disabled and unavailable, as core's form hides them.
+     *
+     * @return void
+     */
+    public function test_a_hiding_visibility_disables_participation_and_messaging(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $hidden = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'visibility' => GROUPS_VISIBILITY_NONE]);
+        $shown = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+
+        $cells = $this->core_cells($course, $hidden);
+        foreach (['participation', 'messaging'] as $key) {
+            $this->assertTrue($cells[$key]['isunavailable'], $key);
+            $this->assertTrue($cells[$key]['disabled'], $key);
+        }
+        $control = $this->core_cells($course, $shown);
+        $this->assertFalse($control['participation']['disabled']);
+        $this->assertFalse($control['messaging']['disabled']);
+    }
+
+    /**
+     * The ID number is an editor only for a holder of
+     * moodle/course:changeidnumber, and messaging only where core offers it.
+     *
+     * @return void
+     */
+    public function test_the_idnumber_and_messaging_editors_follow_core(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $context = \core\context\course::instance($course->id);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'idnumber' => 'G-7']);
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $record = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+
+        $row = bulkedit_page::build_rows($context, [$record])[0];
+        $this->assertTrue($row['idcell']['istextinput']);
+        $this->assertSame('G-7', $row['idcell']['value']);
+        $this->assertSame('core_idnumber', $row['idcell']['field']);
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:changeidnumber', CAP_PROHIBIT, $roleid, $context->id, true);
+        $row = bulkedit_page::build_rows($context, [$record])[0];
+        $this->assertFalse($row['idcell']['iseditor']);
+        $this->assertSame('G-7', $row['idcell']['text']);
+        $this->assertSame('', $row['idcell']['field']);
+        // Control: the name stays editable without that capability.
+        $this->assertTrue($row['nameeditable']);
+        $this->assertSame($group->name, $row['rawname']);
+    }
+
+    /**
+     * The enrolment key reaches the page only while its column is shown.
+     *
+     * @return void
+     */
+    public function test_the_enrolment_key_is_in_the_page_only_while_shown(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $key = 'Secret-Key-91!';
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'enrolmentkey' => $key]);
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $renderer = $PAGE->get_renderer('core');
+        $render = function () use ($course, $group, $renderer): string {
+            $page = new bulkedit_page($course, [$group]);
+            return $renderer->render_from_template('local_groupdist/bulkedit', $page->export_for_template($renderer));
+        };
+
+        set_user_preference(bulkedit_columns::PREFERENCE, 'name,members;*');
+        $html = $render();
+        $this->assertStringNotContainsString($key, $html);
+        $this->assertStringContainsString('data-keysloaded="0"', $html);
+
+        // Control: with the column shown, the key is the editor's value.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'name,members,enrolmentkey;*');
+        $html = $render();
+        $this->assertStringContainsString('value="' . $key . '"', $html);
+        $this->assertStringContainsString('type="password"', $html);
     }
 }

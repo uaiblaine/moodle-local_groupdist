@@ -179,8 +179,10 @@ const state = {
     panelopening: false,
     // The seats field's cell name, "cf_" and its shortname.
     seatsfield: '',
-    // Whether the rows hold the enrolment keys: the stored choice showed their column when they were read.
-    keysloaded: false,
+    /* Keys of the secret columns (the enrolment key, password fields), and of those whose values the rows
+       hold: the stored choice showed the column when the rows were read. */
+    secretkeys: new Set(),
+    loadedkeys: new Set(),
     // Map of "groupid:field" => value, holding ONLY cells whose value differs from the saved one.
     dirty: new Map(),
     // Map of "groupid:field" => why the server refused the value the cell still holds.
@@ -1451,9 +1453,10 @@ const readWidths = (table) => {
  * Apply a new choice of columns and store it.
  *
  * Once the user has chosen, every field that exists is known to them, so the
- * "New" hints go. The enrolment keys travel only while the stored choice
- * shows their column, so turning it on stores the choice first, then reads
- * the loaded rows again; unsaved edits stay in the model.
+ * "New" hints go. A secret column's values (the enrolment keys, a password
+ * field) travel only while the stored choice shows it, so turning one on
+ * stores the choice first, then reads the loaded rows again; unsaved edits
+ * stay in the model.
  *
  * @param {Array} keys The keys to show.
  * @param {Boolean} isdefault Whether this is the default columns, stored as such.
@@ -1464,7 +1467,10 @@ const chooseColumns = (keys, isdefault) => {
     refreshChrome().catch(Notification.exception);
     document.querySelectorAll(SELECTORS.NEWHINT).forEach((hint) => hint.remove());
     const stored = setUserPreference(PREFERENCE, encodeChoice(isdefault));
-    if (!state.shown.has('enrolmentkey') || state.keysloaded) {
+    // A hidden secret column is forgotten: rows read again meanwhile (after a save) come back without its values.
+    [...state.loadedkeys].filter((key) => !state.shown.has(key)).forEach((key) => state.loadedkeys.delete(key));
+    const unloaded = [...state.shown].filter((key) => state.secretkeys.has(key) && !state.loadedkeys.has(key));
+    if (!unloaded.length) {
         stored.catch(Notification.exception);
         return;
     }
@@ -1472,7 +1478,7 @@ const chooseColumns = (keys, isdefault) => {
     stored.then(async() => {
         const loaded = Object.keys(state.scopes).filter((scope) => state.scopes[scope]);
         await Promise.all(loaded.map((scope) => loadScope(scope, true)));
-        state.keysloaded = true;
+        unloaded.forEach((key) => state.loadedkeys.add(key));
         return render();
     }).catch(Notification.exception).finally(() => pending.resolve());
 };
@@ -2027,7 +2033,7 @@ const stageTarget = (row, field) => {
         return {skip: 'locked'};
     }
     const cell = cells.find((item) => item.field === field);
-    if (!cell || (cell.iscore ? !cell.iseditor : cell.isreadonly)) {
+    if (!cell || (cell.iscore ? !cell.iseditor : (cell.isreadonly || cell.withheld))) {
         return {skip: 'other'};
     }
     if (AVAILABILITY_FIELDS.includes(field) && HIDING_VISIBILITIES.includes(effectiveVisibility(row))) {
@@ -2128,7 +2134,7 @@ const editorContext = (field) => {
         } : null;
     }
     const cell = rows.map((row) => [row.idcell, ...row.cells].find((item) => item.field === field
-        && (item.iscore ? item.iseditor : !item.isreadonly))).find(Boolean);
+        && (item.iscore ? item.iseditor : !item.isreadonly && !item.withheld))).find(Boolean);
     if (!cell) {
         return null;
     }
@@ -2228,9 +2234,9 @@ const openSetValue = async(button) => {
     const {wrap, select} = setParts();
     state.setopener = button;
     state.setchosen = false;
-    // The enrolment key is an editor only while the page holds the keys.
+    // A secret column (the enrolment key, a password field) is an editor only while the page holds its values.
     [...select.options].forEach((option) => {
-        const off = option.dataset.needskeys === '1' && !state.keysloaded;
+        const off = option.dataset.secret === '1' && !state.loadedkeys.has(option.dataset.colkey);
         option.hidden = off;
         option.disabled = off;
     });
@@ -3011,7 +3017,8 @@ export const init = async() => {
     const pending = new Pending('local_groupdist/bulkedit:init');
     state.courseid = parseInt(region.dataset.courseid, 10);
     state.seatsfield = 'cf_' + region.dataset.seatsshortname;
-    state.keysloaded = region.dataset.keysloaded === '1';
+    state.secretkeys = new Set(region.dataset.secretkeys.split(',').filter(Boolean));
+    state.loadedkeys = new Set(region.dataset.loadedkeys.split(',').filter(Boolean));
     state.shown = new Set(region.dataset.shown.split(',').filter(Boolean));
     state.defaultkeys = region.dataset.defaultkeys.split(',').filter(Boolean);
     state.knownids = region.dataset.knownids.split(',').filter(Boolean);

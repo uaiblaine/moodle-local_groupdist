@@ -210,6 +210,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   description such as "<xxx ...>" as a tag and kept it whole past the 80 and 500 character caps.
 - The web service description of `local_groupdist_save_group_fields` names the group fields it
   saves besides the custom fields.
+- **Informative note 1**: a password-type text custom field's stored value reached the bulk edit
+  page, the rows web service and the settings dialog's refreshed row whatever columns the user
+  showed. It now travels only while the user's stored choice shows its column, as the enrolment
+  key does: such a field is no default column and does not arrive shown when it is new, a hidden
+  one's cell holds no value and no editor, and showing the column stores the choice, then reads
+  the rows again (2025100627).
 - The group settings modal of the bulk edit table edits only the groups the bulk edit page lists
   to the caller, like every other door to them: a group the caller may not see (a hidden group
   without `moodle/course:viewhiddengroups`) is refused. A missing group id and a group in a course

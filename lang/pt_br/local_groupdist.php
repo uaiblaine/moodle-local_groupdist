@@ -269,6 +269,7 @@ $string['pagernext'] = 'Próxima página';
 $string['pagerprevious'] = 'Página anterior';
 $string['pagerrange'] = '{$a->from}-{$a->to} de {$a->total}';
 $string['pagesize'] = 'Grupos por página';
+$string['passwordreload'] = 'Mostrado quando a coluna é exibida';
 $string['pluginname'] = 'Distribuição de grupos';
 $string['previewcapped'] = 'Pré-visualização limitada a {$a->cap} de {$a->total} grupos. A aplicação da distribuição cobre todos os grupos normalmente.';
 $string['previewdistribution'] = 'Pré-visualizar distribuição';

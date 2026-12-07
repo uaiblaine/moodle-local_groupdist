@@ -216,9 +216,44 @@ class group_settings_form extends dynamic_form {
         if (group_rules::is_locked($groupid)) {
             $mform->getElement('visibility')->freeze();
             $mform->getElement('participation')->freeze();
+            $this->add_lock_buttons($group, $context);
         }
 
         group_handler::create()->instance_form_definition_after_data($mform, $groupid);
+    }
+
+    /**
+     * The table's lock button after each frozen setting, which bulkedit.js
+     * wires to the same popover: it says why the setting is locked and how to
+     * change it.
+     *
+     * @param \stdClass $group The group record.
+     * @param \core\context\course $context The course.
+     * @return void
+     */
+    protected function add_lock_buttons(\stdClass $group, \core\context\course $context): void {
+        global $OUTPUT;
+        $mform = $this->_form;
+        $groupid = (int) $group->id;
+        $name = plaintext::format($group->name, $context);
+        $facts = [
+            'groupid' => $groupid,
+            'groupname' => $name,
+            'members' => fields::get_member_counts([$groupid])[$groupid],
+            'visibility' => (int) $group->visibility,
+        ];
+        $after = ['visibility' => 'participation',
+            'participation' => $mform->elementExists('enablemessaging') ? 'enablemessaging' : 'currentpicture'];
+        foreach ($after as $kind => $before) {
+            $label = $kind === 'visibility'
+                ? get_string('lockbuttonvisibility', 'local_groupdist', $name)
+                : get_string('lockbuttonparticipation', 'local_groupdist', $name);
+            $html = $OUTPUT->render_from_template('local_groupdist/form_lock', $facts + [
+                'lockkind' => $kind,
+                'label' => $label,
+            ]);
+            $mform->insertElementBefore($mform->createElement('static', $kind . 'lock', '', $html), $before);
+        }
     }
 
     /**

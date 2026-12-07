@@ -548,7 +548,13 @@ reviews).
   absent from `known` is "new" and shown. A row is re-rendered after the
   settings modal through `bulkedit_rows` (and its `bulkedit_corecell` partial),
   the template every page of the table is drawn with, so a row looks the same
-  either way.
+  either way. The column widths are a second preference with the same contract,
+  `local_groupdist_bulkedit_widths` (`key:px,...` or empty): its
+  `clean_preference()` checks the grammar and the global bounds (80..800, each
+  key once), `read()` keeps only the live catalogue's keys and raises a width to its
+  column's own minimum, and `setWidth()`/`encodeWidths()` in `bulkedit.js` write
+  only values the callback keeps. A custom field's `type` sizes its column but is
+  stripped from the cells, whose keys the rows web service returns as an allowlist.
 - **A group's own fields have one rule set, `group_rules`, for both doors.**
   The inline save and the settings modal ask it; neither carries a copy.
   `groups_update_group()` checks only the ID number, so a caller that skips the

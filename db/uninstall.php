@@ -23,15 +23,25 @@
  */
 
 /**
- * Clean up the provisioned group custom fields when the admin opted in.
+ * Remove the plugin's user preferences, and the provisioned group custom fields when the admin opted in.
  *
- * Removing the fields cascades their values, so this is gated behind the
- * cleanupfieldsonuninstall setting (default off). Plugin config still exists
- * at this point: core deletes it after this hook runs.
+ * Core's uninstall_plugin() removes a plugin's tables and config but no user
+ * preference, so the bulk edit preferences (and the legacy one an upgrade may
+ * not have reached) are deleted here, by their exact names. Removing the fields
+ * cascades their values, so that is gated behind the cleanupfieldsonuninstall
+ * setting (default off). Plugin config still exists at this point: core
+ * deletes it after this hook runs.
  *
  * @return bool Always true.
  */
 function xmldb_local_groupdist_uninstall(): bool {
+    global $DB;
+    [$insql, $params] = $DB->get_in_or_equal([
+        \local_groupdist\local\bulkedit_columns::PREFERENCE,
+        \local_groupdist\local\bulkedit_columns::LEGACY_PREFERENCE,
+        \local_groupdist\local\bulkedit_widths::PREFERENCE,
+    ]);
+    $DB->delete_records_select('user_preferences', "name {$insql}", $params);
     if (get_config('local_groupdist', 'cleanupfieldsonuninstall')) {
         \local_groupdist\local\fields::delete_provisioned_fields();
     }

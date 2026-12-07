@@ -80,7 +80,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
     /**
      * Every user-linked table in install.xml is declared in the metadata with
-     * its user columns, and so is the bulk edit preference.
+     * its user columns, and so are the two bulk edit preferences.
      *
      * component_is_compliant() does not look at tables. Core's
      * test_table_coverage() does, by the same rule as below (a userid column or
@@ -130,7 +130,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertContains('valuesjson', $declared['local_groupdist_run_user']);
         // A warning can name a rule value two or more participants shared.
         $this->assertContains('warningsjson', $declared['local_groupdist_run']);
-        $this->assertSame(['local_groupdist_bulkedit_columns'], $preferences);
+        $this->assertSame(['local_groupdist_bulkedit_columns', 'local_groupdist_bulkedit_widths'], $preferences);
     }
 
     /**
@@ -158,6 +158,34 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             get_string('privacy:metadata:preference:bulkeditcols', 'local_groupdist'),
             $exported->local_groupdist_bulkedit_columns->description
         );
+    }
+
+    /**
+     * The column widths preference is exported when set, and nothing is when
+     * not: the first half is the control that the second is not exported for
+     * everybody, and the columns preference stays unset, so the widths are
+     * exported on their own.
+     *
+     * @return void
+     */
+    public function test_the_widths_preference_is_exported_only_when_set(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $system = \core\context\system::instance();
+
+        provider::export_user_preferences((int) $user->id);
+        $this->assertFalse(writer::with_context($system)->has_any_data());
+
+        set_user_preference('local_groupdist_bulkedit_widths', 'group:320,cf4:130', $user);
+        provider::export_user_preferences((int) $user->id);
+        $exported = writer::with_context($system)->get_user_preferences('local_groupdist');
+
+        $this->assertSame('group:320,cf4:130', $exported->local_groupdist_bulkedit_widths->value);
+        $this->assertSame(
+            get_string('privacy:metadata:preference:bulkeditwidths', 'local_groupdist'),
+            $exported->local_groupdist_bulkedit_widths->description
+        );
+        $this->assertObjectNotHasProperty('local_groupdist_bulkedit_columns', $exported);
     }
 
     /**

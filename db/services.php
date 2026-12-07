@@ -62,7 +62,7 @@ $functions = [
     ],
     'local_groupdist_save_group_fields' => [
         'classname' => 'local_groupdist\external\save_group_fields',
-        'description' => 'Save changed group custom field cells from the bulk edit table (chunked, max 200 per call).',
+        'description' => 'Save changed cells of the bulk edit table, group fields and custom fields (chunked, max 200 per call).',
         'type' => 'write',
         'ajax' => true,
         'capabilities' => 'moodle/course:managegroups',

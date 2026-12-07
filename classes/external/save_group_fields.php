@@ -239,10 +239,8 @@ class save_group_fields extends external_api {
      *
      * Each one by its rule in {@see group_rules}, read against the stored row:
      * the name, the ID number and the enrolment key as core's form checks them;
-     * visibility and participation locked once the group has members (a change
-     * is refused, the stored value is not); participation and messaging
-     * refused on while the visibility the save leaves hides the membership,
-     * since core would turn them off.
+     * visibility, participation and messaging by the rule the settings dialog
+     * asks too ({@see group_rules::membership_settings_errors()}).
      *
      * @param \stdClass $group The stored group row.
      * @param array $cells The group's normalised cells, by field.
@@ -255,11 +253,13 @@ class save_group_fields extends external_api {
         $values = [];
         $errors = [];
         $waiting = [];
-        $locked = null;
-        $islocked = function () use (&$locked, $group): bool {
-            $locked ??= group_rules::is_locked((int) $group->id);
-            return $locked;
-        };
+        $settings = [];
+        foreach (['visibility', 'participation', 'messaging'] as $name) {
+            if (array_key_exists(self::CORE_PREFIX . $name, $cells)) {
+                $settings[$name] = $cells[self::CORE_PREFIX . $name];
+            }
+        }
+        $settingerrors = group_rules::membership_settings_errors($group, $settings);
         $others = fn(array $ids): array => array_values(array_diff($ids, [(int) $group->id]));
 
         foreach (group_rules::FIELDS as $name) {
@@ -272,19 +272,9 @@ class save_group_fields extends external_api {
                 'name' => group_rules::name_error($group, $value, $others($pending['name'])),
                 'idnumber' => group_rules::idnumber_error($group, $value, $others($pending['idnumber'])),
                 'enrolmentkey' => group_rules::enrolment_key_error($group, $value),
-                'visibility' => ($value !== (int) $group->visibility && $islocked())
-                    ? get_string('errorlockedmembers', 'local_groupdist') : null,
-                'participation' => ($value !== (int) !empty($group->participation) && $islocked())
-                    ? get_string('errorlockedmembers', 'local_groupdist') : null,
-                default => null,
+                'visibility', 'participation', 'messaging' => isset($settingerrors[$name])
+                    ? get_string($settingerrors[$name], 'local_groupdist') : null,
             };
-            if ($message === null && in_array($name, ['participation', 'messaging'], true) && $value === 1) {
-                // Visibility comes before both in group_rules::FIELDS, so $values holds the one this save leaves.
-                $visibility = $values['visibility'] ?? (int) $group->visibility;
-                if (group_rules::hides_membership($visibility)) {
-                    $message = get_string('errorhiddenvisibility', 'local_groupdist');
-                }
-            }
             if ($message !== null) {
                 $errors[$field] = $message;
                 $holder = match ($name) {

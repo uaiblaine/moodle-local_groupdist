@@ -223,9 +223,15 @@ class group_settings_form extends dynamic_form {
     }
 
     /**
-     * The table's lock button after each frozen setting, which bulkedit.js
-     * wires to the same popover: it says why the setting is locked and how to
-     * change it.
+     * The table's lock button beside each frozen setting, in the same form row
+     * as its value, which bulkedit.js wires to the same popover: it says why
+     * the setting is locked and how to change it.
+     *
+     * Core's templates print a frozen select's chosen option text, and a frozen
+     * checkbox's text, unescaped; the button is appended to that text, so the
+     * frozen element keeps posting exactly what it posted alone (the hidden
+     * input of the select, the frozen value of the checkbox) and no row is
+     * added or moved.
      *
      * @param \stdClass $group The group record.
      * @param \core\context\course $context The course.
@@ -242,18 +248,27 @@ class group_settings_form extends dynamic_form {
             'members' => fields::get_member_counts([$groupid])[$groupid],
             'visibility' => (int) $group->visibility,
         ];
-        $after = ['visibility' => 'participation',
-            'participation' => $mform->elementExists('enablemessaging') ? 'enablemessaging' : 'currentpicture'];
-        foreach ($after as $kind => $before) {
+        $buttons = [];
+        foreach (['visibility', 'participation'] as $kind) {
             $label = $kind === 'visibility'
                 ? get_string('lockbuttonvisibility', 'local_groupdist', $name)
                 : get_string('lockbuttonparticipation', 'local_groupdist', $name);
-            $html = $OUTPUT->render_from_template('local_groupdist/form_lock', $facts + [
+            $buttons[$kind] = $OUTPUT->render_from_template('local_groupdist/form_lock', $facts + [
                 'lockkind' => $kind,
                 'label' => $label,
             ]);
-            $mform->insertElementBefore($mform->createElement('static', $kind . 'lock', '', $html), $before);
         }
+
+        $select = $mform->getElement('visibility');
+        $shown = (string) ($select->getValue()[0] ?? $group->visibility);
+        foreach ($select->_options as $index => $option) {
+            if ((string) $option['attr']['value'] === $shown) {
+                $select->_options[$index]['text'] .= ' ' . $buttons['visibility'];
+            }
+        }
+
+        $checkbox = $mform->getElement('participation');
+        $checkbox->setText($checkbox->getText() . ' ' . $buttons['participation']);
     }
 
     /**

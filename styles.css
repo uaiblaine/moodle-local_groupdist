@@ -77,10 +77,6 @@
 
 /* Bulk edit table. */
 
-.local-groupdist-massvalue {
-    width: 5.5rem;
-}
-
 .local-groupdist-swatch {
     display: inline-block;
     width: 0.85rem;
@@ -160,6 +156,8 @@
     --lgd-radius-xs: var(--dimensions-radius-xs, 4px);
     --lgd-radius-md: var(--dimensions-radius-md, 8px);
     --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, 0.1));
+    /* Core's modal backdrop, black at half opacity in both colour modes. */
+    --lgd-backdrop: var(--bs-black, #000);
 }
 
 /* The Columns menu: the Design System's choice menu (menu.md, D113, D127, D183). */
@@ -710,6 +708,124 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
 
 .local-groupdist-rulereport .local-groupdist-balanceoff {
     color: var(--bs-warning-text-emphasis, #b25e09);
+}
+
+/* The selection (data-report.md, "Selection variant", D129 to D132, D164, D165): the browser's own
+   check box leads the first column, and a selected row sits on brand-tint. The unsaved cell's rule
+   below has the same specificity and comes later, so an unsaved cell keeps its tint in a selected row. */
+.local-groupdist-bulkedit .local-groupdist-lead {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-pickwrap {
+    display: inline-flex;
+    flex: none;
+    width: 1rem;
+    margin: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-pick {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--lgd-brand-fill);
+}
+
+.local-groupdist-bulkedit .local-groupdist-pick:focus-visible {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: 2px;
+}
+
+.local-groupdist-bulkedit .local-groupdist-bulktable .local-groupdist-row-selected > td {
+    background: var(--lgd-brand-tint);
+    color: var(--lgd-ink);
+}
+
+@media (forced-colors: active) {
+    .local-groupdist-bulkedit .local-groupdist-bulktable .local-groupdist-row-selected {
+        outline: 2px solid;
+        outline-offset: -2px;
+    }
+}
+
+/* The bulk dock (data-report.md, "Bulk dock", D133, D134, D166, D167): sticky in the page's flow, 12 px
+   above core's sticky footer, whose height bulkedit.js keeps in --lgd-footer-h; never fixed. */
+.local-groupdist-bulkedit .local-groupdist-dock {
+    position: sticky;
+    bottom: calc(var(--lgd-footer-h, 0%) + 0.75rem);
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin: 0.75rem 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface);
+    color: var(--lgd-ink);
+    box-shadow: var(--lgd-elevation-md);
+}
+
+.local-groupdist-bulkedit .local-groupdist-dock[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dockcount {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dockactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* "Set a value..." (D135): core's modal look, drawn inside the page so the tokens above reach it. */
+.local-groupdist-bulkedit .local-groupdist-dialogwrap {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 1.75rem 0.5rem;
+    overflow-y: auto;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dialogwrap[hidden] {
+    display: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dialogbackdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--lgd-backdrop);
+    opacity: 0.5;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dialog {
+    position: relative;
+    width: 100%;
+    max-width: 32rem;
+    margin: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-setgroups {
+    margin: 0 0 1rem;
+    padding-inline-start: 1.25rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-setgroups > li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Cells edited in place (data-report.md, "Editable cells", D177 to D180). */

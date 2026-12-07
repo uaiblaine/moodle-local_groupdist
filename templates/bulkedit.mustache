@@ -51,7 +51,10 @@
     * sesskey - session key
     * idhidden, membershidden - whether ID number and Members are hidden
     * nameedit - whether the names are edited in the first column
-    * keysloaded - whether the stored choice shows the enrolment keys
+    * secretkeys - comma-separated keys of the secret columns (the enrolment key
+      and password fields), whose values reach the page only while shown
+    * loadedkeys - comma-separated keys of the secret columns the stored choice
+      shows, whose values this page holds
     * widths - JSON of column key => width, default and min (in pixels); the row
       action's carries no min, as it is neither resized nor stored
     * resetwidthsdisabled - whether no width is stored, so "Reset column widths" has nothing to do
@@ -65,8 +68,8 @@
       fixed, readonly, isnew)
     * sets, hassets - array of key/label/keys/checked, the column sets
     * bulkfields - the fields "Set a value..." offers, the columns the user edits
-      in place: key, label, field (the save's name), needskeys (the enrolment key,
-      an editor only while the page holds the keys)
+      in place: key, label, field (the save's name), secret (an editor only while
+      the page holds the column's values)
 
     Example context (json):
     {
@@ -89,7 +92,8 @@
         "idhidden": false,
         "membershidden": false,
         "nameedit": true,
-        "keysloaded": false,
+        "secretkeys": "enrolmentkey,cf7",
+        "loadedkeys": "",
         "widths": "{}",
         "resetwidthsdisabled": false,
         "resizegroup": "Resize the Group column",
@@ -134,8 +138,8 @@
         ],
         "hassets": true,
         "bulkfields": [
-            {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "needskeys": false},
-            {"key": "enrolmentkey", "label": "Enrolment key", "field": "core_enrolmentkey", "needskeys": true}
+            {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "secret": false},
+            {"key": "enrolmentkey", "label": "Enrolment key", "field": "core_enrolmentkey", "secret": true}
         ]
     }
 }}
@@ -143,7 +147,7 @@
      data-courseid="{{courseid}}" data-seatsshortname="{{seatsshortname}}" data-shown="{{shown}}"
      data-defaultkeys="{{defaultkeys}}" data-knownids="{{knownids}}" data-scope="{{scope}}"
      data-selectedids="{{selectedids}}" data-pagesize="{{pagesize}}"
-     data-keysloaded="{{#keysloaded}}1{{/keysloaded}}{{^keysloaded}}0{{/keysloaded}}">
+     data-secretkeys="{{secretkeys}}" data-loadedkeys="{{loadedkeys}}">
 
     {{! Every editor with an unsaved value is described by this line (bulkedit.js adds it to aria-describedby). }}
     <span class="visually-hidden" id="local-groupdist-unsaveddesc">{{#str}} unsavedchange, local_groupdist {{/str}}</span>
@@ -476,7 +480,7 @@
                         <label class="form-label" for="local-groupdist-setfield">{{#str}} setvaluefield, local_groupdist {{/str}}</label>
                         <select class="form-select" id="local-groupdist-setfield" data-region="setfield">
                             {{#bulkfields}}
-                            <option value="{{field}}" data-colkey="{{key}}"{{#needskeys}} data-needskeys="1"{{/needskeys}}>{{label}}</option>
+                            <option value="{{field}}" data-colkey="{{key}}"{{#secret}} data-secret="1"{{/secret}}>{{label}}</option>
                             {{/bulkfields}}
                         </select>
                     </div>

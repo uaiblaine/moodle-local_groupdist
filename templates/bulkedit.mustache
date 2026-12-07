@@ -28,7 +28,11 @@
     value..." dialog, the pager and the lock popover. Every column is drawn, the
     ones the user hides with local-groupdist-colhidden, so a choice takes
     effect without a reload; the enrolment keys alone travel only while their
-    stored choice shows their column.
+    stored choice shows their column. Each heading but the row action's ends in
+    a resize handle, hidden until bulkedit.js sizes the grid from data-widths
+    and gives it its aria-valuemin, -max and -now (the HTML validator refuses
+    them on a separator written here): without JavaScript the table keeps its
+    automatic layout and shows no handle.
 
     Context variables required for this template:
     * courseid - course id
@@ -48,8 +52,12 @@
     * idhidden, membershidden - whether ID number and Members are hidden
     * nameedit - whether the names are edited in the first column
     * keysloaded - whether the stored choice shows the enrolment keys
+    * widths - JSON of column key => width, default and min (in pixels); the row
+      action's carries no min, as it is neither resized nor stored
+    * resetwidthsdisabled - whether no width is stored, so "Reset column widths" has nothing to do
+    * resizegroup, resizeidnumber, resizemembers - the resize handles' names of the three first headings
     * lockpopover - the lock popover's modes: value, label, description
-    * headings - array of key/label/field/hidden/sortable/sorttype, the columns after Members
+    * headings - array of key/label/field/hidden/sortable/sorttype/resizelabel, the columns after Members
     * facets - the Filters panel's facets: key, label, multi, searchable and
       options (id, value, label, isany)
     * menugroups - the Columns menu's groups of check boxes, the core columns
@@ -82,14 +90,19 @@
         "membershidden": false,
         "nameedit": true,
         "keysloaded": false,
+        "widths": "{}",
+        "resetwidthsdisabled": false,
+        "resizegroup": "Resize the Group column",
+        "resizeidnumber": "Resize the ID number column",
+        "resizemembers": "Resize the Members column",
         "lockpopover": {"modes": [
             {"value": 0, "label": "Visible", "description": "All course participants can see who is in the group."}
         ]},
         "headings": [
             {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "hidden": false, "sortable": true,
-             "sorttype": "number"},
+             "sorttype": "number", "resizelabel": "Resize the Seats column"},
             {"key": "picture", "label": "Picture", "field": "core_picture", "hidden": true, "sortable": false,
-             "sorttype": ""}
+             "sorttype": "", "resizelabel": "Resize the Picture column"}
         ],
         "facets": [
             {"key": "members", "label": "Members", "multi": false, "searchable": false, "options": [
@@ -215,6 +228,11 @@
                     {{#pix}} i/reload, core {{/pix}}
                     <span class="local-groupdist-menu-label">{{#str}} defaultcolumns, local_groupdist {{/str}}</span>
                 </button>
+                <button type="button" class="local-groupdist-menu-item" role="menuitem" tabindex="-1" data-action="resetwidths"
+                        aria-disabled="{{#resetwidthsdisabled}}true{{/resetwidthsdisabled}}{{^resetwidthsdisabled}}false{{/resetwidthsdisabled}}">
+                    {{#pix}} i/reload, core {{/pix}}
+                    <span class="local-groupdist-menu-label">{{#str}} resetwidths, local_groupdist {{/str}}</span>
+                </button>
             </div>
         </div>
         <div class="local-groupdist-search">
@@ -301,7 +319,7 @@
         bulkedit.js gives the frame its own for the heading and the first column.
     }}
     <div class="local-groupdist-tablewrap" data-region="gridframe">
-        <table class="table generaltable local-groupdist-bulktable mb-0">
+        <table class="table generaltable local-groupdist-bulktable mb-0" data-region="bulktable" data-widths="{{widths}}">
             <thead>
                 <tr>
                     <th scope="col" data-colkey="group" data-sortkey="group" data-sorttype="text" aria-sort="ascending">
@@ -314,18 +332,24 @@
                                 {{#str}} group, group {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
                             </button>
                         </div>
+                        <span class="local-groupdist-resize" role="separator" tabindex="0" aria-orientation="vertical"
+                              aria-label="{{resizegroup}}" hidden></span>
                     </th>
                     <th scope="col" data-colkey="idnumber" data-sortkey="idnumber" data-sorttype="text"
                         {{#idhidden}} class="local-groupdist-colhidden"{{/idhidden}}>
                         <button type="button" class="local-groupdist-sort" data-action="sort">
                             {{#str}} idnumbercolumn, local_groupdist {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
                         </button>
+                        <span class="local-groupdist-resize" role="separator" tabindex="0" aria-orientation="vertical"
+                              aria-label="{{resizeidnumber}}" hidden></span>
                     </th>
                     <th scope="col" data-colkey="members" data-sortkey="members" data-sorttype="number"
                         {{#membershidden}} class="local-groupdist-colhidden"{{/membershidden}}>
                         <button type="button" class="local-groupdist-sort" data-action="sort">
                             {{#str}} memberscolumn, local_groupdist {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
                         </button>
+                        <span class="local-groupdist-resize" role="separator" tabindex="0" aria-orientation="vertical"
+                              aria-label="{{resizemembers}}" hidden></span>
                     </th>
                     {{#headings}}
                     <th scope="col" data-colkey="{{key}}" data-field="{{field}}"
@@ -337,6 +361,8 @@
                         </button>
                         {{/sortable}}
                         {{^sortable}}{{label}}{{/sortable}}
+                        <span class="local-groupdist-resize" role="separator" tabindex="0" aria-orientation="vertical"
+                              aria-label="{{resizelabel}}" hidden></span>
                     </th>
                     {{/headings}}
                     <th scope="col" data-colkey="actions"><span class="visually-hidden">{{#str}} actions, core {{/str}}</span></th>

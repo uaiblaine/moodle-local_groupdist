@@ -525,6 +525,43 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * The "/" shortcut waits for the Columns menu only, never for any menu of the page.
+     *
+     * Core's navbar dropdowns are role="menu" and hidden by CSS, not by the attribute, so a
+     * document-wide `[role="menu"]:not([hidden])` always matches and the shortcut never fires.
+     *
+     * Changes that must make it fail: ask the whole document for an open role="menu" again.
+     *
+     * @return void
+     */
+    public function test_the_slash_shortcut_reads_only_the_columns_menu(): void {
+        $source = $this->source();
+        $this->assertStringNotContainsString('[role="menu"]', $source);
+        $this->assertMatchesRegularExpression(
+            "/event\.key === '\/'.*?&& document\.querySelector\(SELECTORS\.COLUMNMENU\)\.hidden\) \{/s",
+            $source
+        );
+    }
+
+    /**
+     * The Filters panel and the Columns menu are fitted to the room under their anchor.
+     *
+     * Changes that must make it fail: leave a layer at 70vh whatever its place.
+     *
+     * @return void
+     */
+    public function test_the_layers_are_fitted_under_their_anchor(): void {
+        $source = $this->source();
+        $this->assertStringContainsString("setProperty('--lgd-layer-max'", $source);
+        $this->assertMatchesRegularExpression("/menu\.hidden = !open;.*?fitLayer\(menu\);/s", $source);
+        $this->assertMatchesRegularExpression("/panel\.hidden = false;\s*fitLayer\(panel\);/", $source);
+        $this->assertStringContainsString("window.addEventListener('resize', fitLayers);", $source);
+        $this->assertStringContainsString("window.addEventListener('scroll', fitLayers, true);", $source);
+        $css = file_get_contents(dirname(__DIR__, 2) . '/styles.css');
+        $this->assertSame(2, substr_count($css, 'max-height: var(--lgd-layer-max, 70vh);'));
+    }
+
+    /**
      * The module the browser is served was built from the committed source.
      *
      * Moodle serves amd/build, never amd/src, so a source fix that was never

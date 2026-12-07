@@ -611,6 +611,39 @@ final class bulkedit_page_test extends \advanced_testcase {
     }
 
     /**
+     * F-14: the description excerpt is cut as plain text. shorten_text() reads
+     * HTML, so a description holding "<...>" pairs (which content_to_text()
+     * returns as text) passed its caps and gained a closing tag of its own.
+     * Control: a short description is kept whole.
+     *
+     * @return void
+     */
+    public function test_the_description_excerpt_is_cut_as_plain_text(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $long = '<' . str_repeat('x', 900) . '> tail <b>';
+        $group = $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'description' => s($long),
+            'descriptionformat' => FORMAT_HTML,
+        ]);
+        set_user_preference(bulkedit_columns::PREFERENCE, 'description;*');
+
+        $cell = $this->core_cells($course, $group)['description'];
+        $this->assertLessThanOrEqual(80, \core_text::strlen($cell['text']));
+        $this->assertLessThanOrEqual(500, \core_text::strlen($cell['title']));
+        $this->assertStringStartsWith('<xxx', $cell['text']);
+        $this->assertStringNotContainsString('</', $cell['title']);
+
+        $DB->set_field('groups', 'description', 'Short &amp; <span>plain</span>', ['id' => $group->id]);
+        $cell = $this->core_cells($course, $group)['description'];
+        $this->assertSame('Short & plain', $cell['text']);
+        $this->assertSame('Short & plain', $cell['title']);
+    }
+
+    /**
      * Free seats is seats minus members, in the danger tone below zero; a group
      * with room left is not (control).
      *

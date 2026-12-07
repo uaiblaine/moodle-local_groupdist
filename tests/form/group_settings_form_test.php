@@ -217,6 +217,13 @@ final class group_settings_form_test extends \advanced_testcase {
         $participation = $this->row_html($form, 'participation');
         $this->assertStringContainsString('data-lockkind="participation"', $participation);
         $this->assertStringNotContainsString('data-lockkind="visibility"', $participation);
+        // Not inside the element that carries the checkbox's text (its label, or its description where core
+        // prints one): the lock's name would become part of the setting's own name.
+        $text = '~<(label) for="id_participation[^"]*">(.*?)</label>|<(span) id="id_participation[^"]*_description">(.*?)</span>~s';
+        $this->assertSame(1, preg_match($text, $participation, $found));
+        $printed = $found[2] . ($found[4] ?? '');
+        $this->assertStringContainsString(get_string('participation', 'group'), $printed);
+        $this->assertStringNotContainsString('explainlock', $printed);
 
         groups_remove_member($group->id, $user->id);
         $form = $this->make_form((int) $group->id);

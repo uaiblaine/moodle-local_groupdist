@@ -74,9 +74,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "Group 2" before "Group 10", as the page now opens), and the table is paged 30, 50 or 100 at a
   time. Unsaved edits survive paging, filtering, sorting and hidden columns, and a status line
   counts them, says how many sit in hidden columns and shows them. Filters and sort read saved
-  values, so an edited row keeps its place until the save. *Apply to all* fills only the groups
-  the filters and the search keep. Showing the enrolment key column no longer reloads the page
-  (2025100615).
+  values, so an edited row keeps its place until the save. Showing the enrolment key column no
+  longer reloads the page (2025100615).
+- **Bulk edit: selection and *Set a value…*** (stage 4 of the bulk edit columns proposal, kept on the `main` branch). Each row has a check box
+  in the first column and the first heading selects the whole page; selected rows are tinted. The
+  selection belongs to the page on screen: changing the page, the page size, the sort, the
+  filters, the search or the scope empties it. While rows are selected, a dock under the table,
+  above the sticky footer, counts them and offers *Clear selection* and *Set a value…*: a dialog
+  to choose any field the table edits in place (by its column name) and a value, drawn with the
+  cell's own editor, committed with *Set for {n}*. It stages the value as unsaved changes on the
+  selected groups, exactly as typing it in each cell would, and nothing is stored until *Save
+  changes*. Groups whose cell cannot be edited are skipped, and the dialog says how many and why
+  (visibility or participation locked by members, a setting the visibility turns off). Turning
+  group messaging on for more than ten groups asks first. The dock replaces the *Apply to all*
+  card of the seats field (2025100616).
 
 ### Changed
 
@@ -97,6 +108,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   directory stays English-only and is built apart.
 
 ### Fixed
+
+- Bulk edit: a row brought into view by Tab or a click no longer lands under the selection
+  dock. While the dock shows, its strip and core's sticky footer's are kept out of scrolling's
+  reach (WCAG 2.4.11) (2025100617).
 
 - The bulk edit table shows the stored option of every select-type group custom field (a
   "Shift" select, for example). Each cell's options lost their selected flag when the row was

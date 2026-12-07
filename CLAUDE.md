@@ -541,12 +541,28 @@ One branch per Moodle version, in the Boost Union style:
   sort and paging run over the model and read SAVED values, so an edited row
   keeps its place; unsaved edits and refusals live in the model (`dirty`,
   `errors`, keyed `groupid:field`) and are drawn again on every render; a save
-  reloads the rows it wrote, then applies the view. "Apply to all" walks
-  `filtered()`, never the whole model. The returns are an allowlist:
+  reloads the rows it wrote, then applies the view. The returns are an allowlist:
   `get_bulkedit_rows_test` compares the payload's keys with the builder's,
   so a key added to `build_row()` needs `cell_structure()` or the returns too.
   Server and client sort in natural order (`core_collator::SORT_NATURAL`,
   `Intl.Collator` with `numeric`).
+- **The bulk edit selection belongs to the page on screen, and "Set a value…"
+  only stages.** `render()` empties `state.picked` whenever `viewKey()` (scope,
+  search, filters, sort, page, page size) changes, and trims it to the ids it
+  draws on every render, so a save or a column change keeps the selection of
+  the same page and an action never reaches a row out of sight (D131). The
+  dialog's commit walks `state.picked` through `planStage()` and writes only
+  the model's `dirty` set (`stageValue()`), exactly as an inline edit; the save
+  is what reaches the server, where `save_group_fields` and `group_rules` judge
+  every cell again. A row whose cell is not an editor as the table draws it
+  (`stageTarget()`: locked, turned off by the visibility, read-only, absent) is
+  skipped and counted. The dialog's value editor is the cells' own partial
+  (`bulkedit_corecell`, `bulkedit_fieldeditor`) drawn from a model cell, and the
+  fields it offers are the shell's `bulkfields`, the catalogue's editable
+  columns, so neither can drift from the table. The dialog is core's modal
+  markup inside the page, not `core/modal`: a press outside must close it only
+  while it holds no choice. The dock's `bottom` adds core's sticky footer's
+  height, measured into `--lgd-footer-h`.
 - **Bulk edit saves are payload-bounded by design**: only dirty cells travel,
   the client slices sequential chunks of 100 and `save_group_fields` rejects
   calls above `MAX_CHANGES` (200). Partial cell saves are safe because

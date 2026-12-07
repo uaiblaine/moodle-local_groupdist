@@ -19,22 +19,70 @@ Feature: Bulk edit group custom fields
       | Group A | C1     | GA       |
       | Group B | C1     | GB       |
 
-  Scenario: Mass apply seats, save, and verify persistence
-    Given I am on the "Course 1" "groups" page logged in as "teacher1"
-    When I set the field "Groups" to "Group A (0),Group B (0)"
+  Scenario: Set a value on the selected groups through the dock, then save
+    Given the following "groups" exist:
+      | name    | course | idnumber |
+      | Group C | C1     | GC       |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    # A window tall enough for the whole table: once a row is selected, the dock sticks to the
+    # window's foot and covers the rows it passes, and WebDriver clicks a row in view without scrolling.
+    And I change window size to "large"
+    When I set the field "Groups" to "Group A (0),Group B (0),Group C (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    Then I should see "Bulk actions"
-    When I set the field "local-groupdist-massvalue" to "9"
-    And I click on "Apply to all" "button"
-    And I click on "Save changes" "button"
+    Then "[data-region='dock']" "css_element" should not be visible
+    When I click on "Select Group A" "checkbox"
+    And I click on "Select Group B" "checkbox"
+    And I wait until the page is ready
+    Then I should see "2 selected on this page" in the "[data-region='dock']" "css_element"
+    When I click on "Set a value…" "button" in the "[data-region='dock']" "css_element"
+    And I wait until the page is ready
+    And I set the field "Field" to "Seats"
+    And I wait until the page is ready
+    And I set the field "Value" to "12"
+    And I click on "Set for 2" "button" in the "Set a value for 2 groups" "dialogue"
+    And I wait until the page is ready
+    Then I should see "2 unsaved change(s) in 2 group(s)"
+    And the field with xpath "//input[@aria-label='Seats, Group A']" matches value "12"
+    And the field with xpath "//input[@aria-label='Seats, Group C']" matches value ""
+    When I click on "Save changes" "button"
     Then I should see "Saved 2 changes."
     When I am on the "Course 1" "groups" page
-    And I set the field "Groups" to "Group A (0),Group B (0)"
+    And I set the field "Groups" to "Group A (0),Group B (0),Group C (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    Then "//tr[contains(., 'Group A')]//input[@data-fieldtype='number'][@value='9']" "xpath_element" should exist
-    And "//tr[contains(., 'Group B')]//input[@data-fieldtype='number'][@value='9']" "xpath_element" should exist
+    Then "//tr[contains(., 'Group A')]//input[@type='number'][@value='12']" "xpath_element" should exist
+    And "//tr[contains(., 'Group B')]//input[@type='number'][@value='12']" "xpath_element" should exist
+    And "//tr[contains(., 'Group C')]//input[@type='number'][@value='12']" "xpath_element" should not exist
+
+  Scenario: A locked visibility is skipped by "Set a value", and the dialog says so
+    Given the following "users" exist:
+      | username | firstname | lastname |
+      | student1 | Sam       | Student  |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student1 | C1     | student |
+    And the following "group members" exist:
+      | user     | group |
+      | student1 | GA    |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (1),Group B (0)"
+    And I click on "Bulk edit groups" "button"
+    And I wait until the page is ready
+    And I click on "Select all on this page" "checkbox"
+    And I wait until the page is ready
+    And I click on "Set a value…" "button" in the "[data-region='dock']" "css_element"
+    And I wait until the page is ready
+    And I set the field "Field" to "Visibility"
+    And I wait until the page is ready
+    Then I should see "1 group(s) skipped: visibility is locked once a group has members." in the "Set a value for 2 groups" "dialogue"
+    When I set the field "Value" to "Only visible to members"
+    And I click on "Set for 1" "button" in the "Set a value for 2 groups" "dialogue"
+    And I wait until the page is ready
+    Then I should see "1 unsaved change(s) in 1 group(s)"
+    And "//select[@aria-label='Visibility, Group B']" "xpath_element" should exist
+    And the field with xpath "//select[@aria-label='Visibility, Group B']" matches value "Only visible to members"
+    And "//select[@aria-label='Visibility, Group A']" "xpath_element" should not exist
 
   Scenario: The column menu hides a column and stays open while items are chosen
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
@@ -73,8 +121,8 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    And I set the field "local-groupdist-massvalue" to "4"
-    And I click on "Apply to all" "button"
+    And I set the field with xpath "//input[@aria-label='Seats, Group A']" to "4"
+    And I set the field with xpath "//input[@aria-label='Seats, Group B']" to "4"
     Then I should see "2 unsaved change(s) in 2 group(s)"
     When I click on "Back to groups" "link"
     Then I should see "Unsaved changes"
@@ -86,8 +134,7 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    And I set the field "local-groupdist-massvalue" to "6"
-    And I click on "Apply to all" "button"
+    And I set the field with xpath "//input[@aria-label='Seats, Group A']" to "6"
     And I click on "Save changes" "button"
     Then I should see "Saved 1 changes."
     When I click on "Back to groups" "link"
@@ -99,8 +146,7 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    And I set the field "local-groupdist-massvalue" to "-3"
-    And I click on "Apply to all" "button"
+    And I set the field with xpath "//input[@aria-label='Seats, Group A']" to "-3"
     And I click on "Save changes" "button"
     Then I should see "1 change(s) could not be saved."
     And I should see "Value must be greater than or equal to 0" in the "Group A" "table_row"
@@ -293,7 +339,7 @@ Feature: Bulk edit group custom fields
     And I wait until the page is ready
     Then "Group B" "table_row" should not exist
 
-  Scenario: A long list is paged
+  Scenario: A long list is paged, and the selection belongs to the page on screen
     Given the following "groups" exist:
       | name    | course | idnumber |
       | Team 1 | C1     | T1       |
@@ -371,3 +417,15 @@ Feature: Bulk edit group custom fields
     And "Team 49" "table_row" should exist
     And "Team 60" "table_row" should exist
     And "Team 1" "table_row" should not exist
+    When I click on "Select Team 50" "checkbox"
+    And I wait until the page is ready
+    Then I should see "1 selected on this page" in the "[data-region='dock']" "css_element"
+    When I click on "Previous page" "button"
+    And I wait until the page is ready
+    Then "[data-region='dock']" "css_element" should not be visible
+    And "tr.local-groupdist-row-selected" "css_element" should not exist
+    When I click on "Next page" "button"
+    And I wait until the page is ready
+    Then "Team 50" "table_row" should exist
+    And the field "Select Team 50" matches value "0"
+    And "[data-region='dock']" "css_element" should not be visible

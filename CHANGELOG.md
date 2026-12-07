@@ -199,6 +199,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- **Audit round 4, F-12**: a populated group's visibility and participation could be changed
+  through the group settings dialog, because a frozen element still posts what it is sent. The
+  dialog's validation and its save now ask the same rule as the inline save
+  (`group_rules::membership_settings_errors()`), the save asks it again against the members of
+  that moment, and the frozen elements show the stored values after a refused change.
+- **F-13**: a visibility outside core's four (999) skipped core's
+  guard that turns participation and messaging off under a visibility hiding the membership.
+  Both doors now refuse an unknown visibility, participation or messaging value with
+  "Choose one of the options offered."; under a visibility hiding the membership the dialog writes
+  participation and messaging off, as core does (2024100725).
+- **F-14**: the bulk edit description excerpt is cut as plain text: `shorten_text()` read a
+  description such as "<xxx ...>" as a tag and kept it whole past the 80 and 500 character caps.
+- The web service description of `local_groupdist_save_group_fields` names the group fields it
+  saves besides the custom fields.
 - The group settings modal of the bulk edit table edits only the groups the bulk edit page lists
   to the caller, like every other door to them: a group the caller may not see (a hidden group
   without `moodle/course:viewhiddengroups`) is refused. A missing group id and a group in a course

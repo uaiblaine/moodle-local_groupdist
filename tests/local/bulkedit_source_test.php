@@ -487,6 +487,11 @@ final class bulkedit_source_test extends \basic_testcase {
         $watch = $this->function_body('watchModalLocks');
         $this->assertStringContainsString('root.on(ModalEvents.hidden, () => closeLockPopover(false));', $watch);
         $this->assertMatchesRegularExpression("/addEventListener\('keydown', \(event\) => \{.*?\}, true\);/s", $watch);
+        $this->assertMatchesRegularExpression(
+            "/event\.key === 'Escape' && state\.lock\) \{.*?event\.preventDefault\(\);\s*event\.stopPropagation\(\);"
+                . "\s*closeLockPopover\(true\);.*?\}, true\);/s",
+            $watch
+        );
         $this->assertStringContainsString(
             'modal.addEventListener(modal.events.LOADED, () => watchModalLocks(modal.modal.getRoot()));',
             $this->function_body('openSettings')

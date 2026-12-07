@@ -2080,8 +2080,8 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
         animation-name: local-groupdist-enter-up;
     }
 
-    /* The search field opens from its button, at the capsule's start. */
-    .local-groupdist-bulkedit .local-groupdist-search-field {
+    /* The search field opens from its button, at the capsule's start; the script adds is-opening only when the user opens it. */
+    .local-groupdist-bulkedit .local-groupdist-search-field.is-opening {
         animation: local-groupdist-enter-inline var(--lgd-motion-fast) var(--lgd-motion-ease);
     }
 

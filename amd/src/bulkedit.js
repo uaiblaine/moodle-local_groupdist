@@ -172,6 +172,8 @@ const addTooltip = (element) => {
 
 const state = {
     courseid: 0,
+    // Whether the Filters panel is counting its draft before it shows.
+    panelopening: false,
     // The seats field's cell name, "cf_" and its shortname.
     seatsfield: '',
     // Whether the rows hold the enrolment keys: the stored choice showed their column when they were read.
@@ -498,15 +500,20 @@ const refreshChrome = async() => {
     region.querySelector(SELECTORS.SHOWHIDDEN).hidden = hidden.cells === 0;
     region.querySelector(SELECTORS.SHOWUNSAVED).hidden = groups.size === 0;
     counter.classList.toggle('is-clean', groups.size === 0);
+    let text;
     if (groups.size === 0) {
-        counter.textContent = await getString('statusnone', 'local_groupdist');
-        return;
+        text = await getString('statusnone', 'local_groupdist');
+    } else {
+        const parts = [await getString('statusunsaved', 'local_groupdist', {changes: state.dirty.size, groups: groups.size})];
+        if (hidden.cells > 0) {
+            parts.push(await getString('statushidden', 'local_groupdist', hidden.cells));
+        }
+        text = parts.join(' · ');
     }
-    const parts = [await getString('statusunsaved', 'local_groupdist', {changes: state.dirty.size, groups: groups.size})];
-    if (hidden.cells > 0) {
-        parts.push(await getString('statushidden', 'local_groupdist', hidden.cells));
+    // The counter is a live region: rewriting the same words would announce them again on every render.
+    if (counter.textContent !== text) {
+        counter.textContent = text;
     }
-    counter.textContent = parts.join(' · ');
 };
 
 /**
@@ -1565,6 +1572,11 @@ const drawThumb = () => {
         return;
     }
     const thumb = seg.querySelector('.local-groupdist-seg-thumb');
+    // A control that is not laid out (hidden, or not yet sized) measures zero: the cell keeps its own ground then.
+    if (chosen.offsetWidth === 0) {
+        seg.classList.remove('has-thumb');
+        return;
+    }
     thumb.style.left = '0';
     thumb.style.width = chosen.offsetWidth + 'px';
     thumb.style.transform = 'translateX(' + chosen.offsetLeft + 'px)';
@@ -1647,8 +1659,11 @@ const setSearchOpen = (open, focus) => {
     const region = document.querySelector(SELECTORS.REGION);
     const box = region.querySelector(SELECTORS.SEARCHBOX);
     if (box.classList.contains('is-open') !== open) {
+        const field = box.querySelector(SELECTORS.SEARCHFIELD);
         box.classList.toggle('is-open', open);
-        box.querySelector(SELECTORS.SEARCHFIELD).hidden = !open;
+        field.hidden = !open;
+        // Only the user's opening plays the animation: the field the server draws open and the script folds never does.
+        field.classList.toggle('is-opening', open);
     }
     if (focus) {
         box.querySelector(open ? SELECTORS.SEARCH : SELECTORS.OPENSEARCH).focus();
@@ -1872,7 +1887,7 @@ const setPanelOpen = async(open, refocus) => {
     const region = document.querySelector(SELECTORS.REGION);
     const panel = region.querySelector(SELECTORS.PANEL);
     const button = region.querySelector(SELECTORS.FILTERSBUTTON);
-    if (panel.hidden === !open) {
+    if (panel.hidden === !open || (open && state.panelopening)) {
         return;
     }
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -1889,7 +1904,13 @@ const setPanelOpen = async(open, refocus) => {
         search.value = '';
     });
     drawDraft();
-    await countDraft();
+    // The panel stays hidden while it counts: a second press would start a second draft.
+    state.panelopening = true;
+    try {
+        await countDraft();
+    } finally {
+        state.panelopening = false;
+    }
     panel.hidden = false;
     const first = [...panel.querySelectorAll('button, input')].find((control) => control.tabIndex >= 0
         && !control.closest('[hidden]'));
@@ -2727,8 +2748,12 @@ const watchModalLocks = (root) => {
         }
     });
     root[0].addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && state.lock && !state.popover.contains(event.target)) {
-            closeLockPopover(false);
+        if (event.key === 'Escape' && state.lock) {
+            // Core's modal closes on Escape from a bubbling handler on this root; stopping the event here, in the
+            // capture phase, keeps it from reaching that handler, so the dialog and its unsaved edits stay.
+            event.preventDefault();
+            event.stopPropagation();
+            closeLockPopover(true);
         }
     }, true);
     root.on(ModalEvents.hidden, () => closeLockPopover(false));
@@ -2982,8 +3007,9 @@ export const init = async() => {
                 && !event.target.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
             setPanelOpen(false, false).then(() => {
                 // A press on nothing that takes the focus leaves it nowhere: give it back to Filters.
-                if (!document.activeElement || document.activeElement === document.body) {
-                    region.querySelector(SELECTORS.FILTERSBUTTON).focus();
+                const active = document.activeElement;
+                if (!active || active === document.body || panel.contains(active)) {
+                    region.querySelector(SELECTORS.FILTERSBUTTON).focus({preventScroll: true});
                 }
                 return undefined;
             }).catch(Notification.exception);
@@ -2993,11 +3019,27 @@ export const init = async() => {
         }
     });
     panel.addEventListener('keydown', onPanelKey);
+    // Tabbing out of the panel and its button, to something else on the page, closes it where the focus went.
+    const onPanelFocusOut = (event) => {
+        const next = event.relatedTarget;
+        if (panel.hidden || !next || !document.hasFocus()
+                || next.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
+            return;
+        }
+        setPanelOpen(false, false).catch(Notification.exception);
+    };
+    panel.addEventListener('focusout', onPanelFocusOut);
+    region.querySelector(SELECTORS.FILTERSBUTTON).addEventListener('focusout', onPanelFocusOut);
     const seg = region.querySelector(SELECTORS.SEG);
     if (seg) {
         seg.addEventListener('keydown', onScopeKey);
         drawThumb();
-        window.addEventListener('resize', drawThumb);
+        // The platter is measured again whenever it is laid out at another size, not only when the window resizes.
+        if (window.ResizeObserver) {
+            new ResizeObserver(drawThumb).observe(seg);
+        } else {
+            window.addEventListener('resize', drawThumb);
+        }
         // The cells widen when the theme's font arrives: measure again then.
         if (document.fonts) {
             document.fonts.ready.then(drawThumb).catch(Notification.exception);
@@ -3019,13 +3061,21 @@ export const init = async() => {
             setSearchOpen(false, true).catch(Notification.exception);
         }
     });
+    searchbox.querySelector(SELECTORS.SEARCHFIELD).addEventListener('animationend', (event) => {
+        event.currentTarget.classList.remove('is-opening');
+    });
     searchbox.addEventListener('focusout', (event) => {
+        // A window that lost the focus (alt-tab, another tab) reports no related target: nothing else took it.
+        if (!document.hasFocus()) {
+            return;
+        }
         if (searchinput.value === '' && !searchbox.contains(event.relatedTarget)) {
             setSearchOpen(false, false).catch(Notification.exception);
         }
     });
     document.addEventListener('keydown', (event) => {
-        if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typingIn(event.target)) {
+        if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typingIn(event.target)
+                && !document.querySelector('[role="menu"]:not([hidden])')) {
             event.preventDefault();
             setSearchOpen(true, true).catch(Notification.exception);
         }

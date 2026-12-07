@@ -24,7 +24,8 @@
     edits live in the model and are drawn again on every page. The shell holds
     the bar (scope, count, Filters, Columns, search), the active filters'
     chips, the Filters panel, the status line, the heading row (sortable
-    headings), the pager and the lock popover. Every column is drawn, the
+    headings, the page's selection box), the bulk dock with its "Set a
+    value..." dialog, the pager and the lock popover. Every column is drawn, the
     ones the user hides with local-groupdist-colhidden, so a choice takes
     effect without a reload; the enrolment keys alone travel only while their
     stored choice shows their column.
@@ -55,6 +56,9 @@
       then the custom fields: id, heading and items (key, label, checked,
       fixed, readonly, isnew)
     * sets, hassets - array of key/label/keys/checked, the column sets
+    * bulkfields - the fields "Set a value..." offers, the columns the user edits
+      in place: key, label, field (the save's name), needskeys (the enrolment key,
+      an editor only while the page holds the keys)
 
     Example context (json):
     {
@@ -110,7 +114,11 @@
         "sets": [
             {"key": "access", "label": "Access", "keys": "group,cf4,visibility", "checked": false}
         ],
-        "hassets": true
+        "hassets": true,
+        "bulkfields": [
+            {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "needskeys": false},
+            {"key": "enrolmentkey", "label": "Enrolment key", "field": "core_enrolmentkey", "needskeys": true}
+        ]
     }
 }}
 <div class="local-groupdist-bulkedit{{#nameedit}} local-groupdist-nameedit{{/nameedit}}" data-region="local-groupdist-bulkedit"
@@ -123,19 +131,6 @@
     <span class="visually-hidden" id="local-groupdist-unsaveddesc">{{#str}} unsavedchange, local_groupdist {{/str}}</span>
 
     <p class="small text-muted">{{#str}} bulkeditfootnote, local_groupdist {{/str}}</p>
-
-    <div class="card mb-2">
-        <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-            <span class="fw-bold">{{#str}} massactions, local_groupdist {{/str}}</span>
-            <label class="mb-0" for="local-groupdist-massvalue">{{#str}} massapplyseats, local_groupdist, {{seatslabel}} {{/str}}</label>
-            <input type="number" id="local-groupdist-massvalue" class="form-control form-control-sm local-groupdist-massvalue"
-                   min="0" max="99" step="1" data-region="massvalue">
-            <button type="button" class="btn btn-secondary btn-sm" data-action="massapply">
-                {{#str}} applytoall, local_groupdist {{/str}}
-            </button>
-            <span class="small text-muted">{{#str}} massapplyhint, local_groupdist {{/str}}</span>
-        </div>
-    </div>
 
     {{!
         The Design System's filter bar (filter-line): the scope as a segmented
@@ -304,9 +299,15 @@
             <thead>
                 <tr>
                     <th scope="col" data-colkey="group" data-sortkey="group" data-sorttype="text" aria-sort="ascending">
-                        <button type="button" class="local-groupdist-sort" data-action="sort">
-                            {{#str}} group, group {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
-                        </button>
+                        <div class="local-groupdist-lead">
+                            <label class="local-groupdist-pickwrap">
+                                <input type="checkbox" class="local-groupdist-pick" data-action="pickpage" disabled>
+                                <span class="visually-hidden">{{#str}} selectpage, local_groupdist {{/str}}</span>
+                            </label>
+                            <button type="button" class="local-groupdist-sort" data-action="sort">
+                                {{#str}} group, group {{/str}}<span class="local-groupdist-sorticon" aria-hidden="true"></span>
+                            </button>
+                        </div>
                     </th>
                     <th scope="col" data-colkey="idnumber" data-sortkey="idnumber" data-sorttype="text"
                         {{#idhidden}} class="local-groupdist-colhidden"{{/idhidden}}>
@@ -341,6 +342,25 @@
         <p class="local-groupdist-tablenote" data-region="tablenote">{{#str}} loadingrows, local_groupdist {{/str}}</p>
     </div>
 
+    {{!
+        The Design System's bulk dock (data-report.md, "Bulk dock", D133 to D135):
+        present only while rows of the page on screen are selected, sticky above
+        core's sticky footer, whose height bulkedit.js measures into --lgd-footer-h.
+    }}
+    <div class="local-groupdist-dock" role="region" aria-label="{{#str}} docklabel, local_groupdist {{/str}}"
+         data-region="dock" hidden>
+        <span class="local-groupdist-dockcount" data-region="dockcount" aria-live="polite"></span>
+        <div class="local-groupdist-dockactions">
+            <button type="button" class="btn btn-outline-secondary" data-action="clearselection">
+                {{#str}} clearselection, local_groupdist {{/str}}
+            </button>
+            <button type="button" class="btn btn-primary" data-action="opensetvalue" aria-haspopup="dialog"
+                    aria-controls="local-groupdist-setvalue">
+                {{#str}} setvalue, local_groupdist {{/str}}
+            </button>
+        </div>
+    </div>
+
     <div class="local-groupdist-pager" data-region="pager" hidden>
         <label class="mb-0 small" for="local-groupdist-pagesize">{{#str}} pagesize, local_groupdist {{/str}}</label>
         <select class="form-select form-select-sm local-groupdist-pagesize" id="local-groupdist-pagesize" data-region="pagesize">
@@ -353,6 +373,51 @@
                 aria-label="{{#str}} pagerprevious, local_groupdist {{/str}}">{{#pix}} t/left, core {{/pix}}</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="nextpage"
                 aria-label="{{#str}} pagernext, local_groupdist {{/str}}">{{#pix}} t/right, core {{/pix}}</button>
+    </div>
+
+    {{!
+        "Set a value..." (data-report.md, "Bulk dock", D135): core's modal look,
+        drawn inside the page so its tokens reach it. It stages one value as
+        unsaved edits on the selected rows whose cell is editable; nothing is
+        written until "Save changes". The value editor is drawn by bulkedit.js
+        with the partial the cells use for that field.
+    }}
+    <div class="local-groupdist-dialogwrap" data-region="setvaluedialog" hidden>
+        <div class="local-groupdist-dialogbackdrop" data-region="setvaluebackdrop"></div>
+        <div class="modal-dialog local-groupdist-dialog" id="local-groupdist-setvalue" role="dialog" aria-modal="true"
+             aria-labelledby="local-groupdist-setvalue-title">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3 class="modal-title h5" id="local-groupdist-setvalue-title" tabindex="-1"
+                        data-region="setvaluetitle"></h3>
+                    <button type="button" class="local-groupdist-pop-close" data-action="closesetvalue"
+                            aria-label="{{#str}} closebuttontitle, core {{/str}}">{{#pix}} e/cancel, core {{/pix}}</button>
+                </div>
+                <div class="modal-body">
+                    <ul class="local-groupdist-setgroups" data-region="setvaluegroups"></ul>
+                    <div class="mb-3">
+                        <label class="form-label" for="local-groupdist-setfield">{{#str}} setvaluefield, local_groupdist {{/str}}</label>
+                        <select class="form-select" id="local-groupdist-setfield" data-region="setfield">
+                            {{#bulkfields}}
+                            <option value="{{field}}" data-colkey="{{key}}"{{#needskeys}} data-needskeys="1"{{/needskeys}}>{{label}}</option>
+                            {{/bulkfields}}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" data-region="setvaluelabel">{{#str}} setvaluevalue, local_groupdist {{/str}}</label>
+                        <div data-region="setvaluewrap"></div>
+                    </div>
+                    <div class="alert alert-warning" data-region="setvalueskipped" hidden></div>
+                    <div class="alert alert-info" data-region="setvalueunique" hidden></div>
+                    <p class="small text-muted mb-0">{{#str}} setvaluehint, local_groupdist {{/str}}</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-action="closesetvalue">{{#str}} back, core {{/str}}</button>
+                    <button type="button" class="btn btn-primary" data-action="commitsetvalue"
+                            data-region="setvaluecommit"></button>
+                </div>
+            </div>
+        </div>
     </div>
 
     {{!

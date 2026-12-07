@@ -928,4 +928,59 @@ final class bulkedit_page_test extends \advanced_testcase {
         $this->assertStringContainsString('<span data-region="optionlabel">A &amp; B</span>', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
     }
+
+    /**
+     * "Set a value..." offers exactly the columns this user edits in place, in
+     * the catalogue's order and by the save's field names, so the dialog and
+     * the table cannot disagree; the enrolment key is marked as an editor only
+     * while the page holds the keys. Each row's box is named after its group,
+     * plain in the row and escaped once on the page.
+     *
+     * Changes that must make it fail: offering a read-only column; offering
+     * the ID number without moodle/course:changeidnumber; a label escaped twice.
+     *
+     * @return void
+     */
+    public function test_set_a_value_offers_the_columns_edited_in_place(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $context = \core\context\course::instance($course->id);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Ana & Bruno']);
+        $keys = $this->three_fields();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        $offered = fn(): array => array_column($this->page_context($course, [$group])['bulkfields'], 'field', 'key');
+        $editable = fn(): array => array_column(array_filter(
+            bulkedit_columns::catalogue($context),
+            fn(array $column): bool => $column['editable']
+        ), 'key');
+
+        $fields = $offered();
+        $this->assertSame($editable(), array_keys($fields));
+        $this->assertSame('core_idnumber', $fields['idnumber']);
+        $this->assertSame('core_name', $fields['name']);
+        $this->assertSame('cf_' . fields::SHORTNAME_SEATS, $fields[$keys['seats'][1]]);
+        $this->assertArrayNotHasKey('members', $fields);
+        $this->assertArrayNotHasKey('freeseats', $fields);
+
+        $roleid = (int) $DB->get_field('role', 'id', ['shortname' => 'editingteacher'], MUST_EXIST);
+        assign_capability('moodle/course:changeidnumber', CAP_PROHIBIT, $roleid, $context->id, true);
+        $fields = $offered();
+        $this->assertArrayNotHasKey('idnumber', $fields);
+        // Control: the name is still offered, and the list still follows the catalogue.
+        $this->assertArrayHasKey('name', $fields);
+        $this->assertSame($editable(), array_keys($fields));
+
+        $this->assertSame('Select Ana & Bruno', $this->rows($course, [$group])[0]['selectlabel']);
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context($context);
+        $html = $this->render_page($PAGE->get_renderer('core'), $course, [$group]);
+        $this->assertStringContainsString('<span class="visually-hidden">Select Ana &amp; Bruno</span>', $html);
+        $this->assertMatchesRegularExpression(
+            '/<option value="core_enrolmentkey" data-colkey="enrolmentkey" data-needskeys="1">/',
+            $html
+        );
+        $this->assertStringNotContainsString('&amp;amp;', $html);
+    }
 }

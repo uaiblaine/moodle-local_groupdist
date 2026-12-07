@@ -29,9 +29,11 @@
  * filtering, sorting and hiding columns, and are drawn again on every render.
  * Saves are chunked (only changed cells travel, at most CHUNK_SIZE per
  * request, sequentially) with per-cell validation messages. Also here: the
- * seats "Apply to all" (over the rows the filters and search keep), the
- * Columns menu with its per-user preference, the reveal buttons of masked
- * values, the lock popover, and the overbooking indicator and free seats.
+ * selection, which belongs to the page on screen, and its bulk dock, whose
+ * "Set a value..." stages one value as unsaved edits on the selected rows
+ * (written by Save like any other edit), the Columns menu with its per-user
+ * preference, the reveal buttons of masked values, the lock popover, and the
+ * overbooking indicator and free seats.
  *
  * @module     local_groupdist/bulkedit
  * @copyright  2026 Anderson Blaine
@@ -59,7 +61,6 @@ const SELECTORS = {
     CELL: 'td[data-field]',
     MEMCELL: '[data-region="memcell"]',
     OVERBADGE: '[data-region="overbadge"]',
-    MASSVALUE: '[data-region="massvalue"]',
     MENUBUTTON: '[data-action="columnsmenu"]',
     MENUITEM: '.local-groupdist-menu-item',
     TOGGLECOL: '[data-action="togglecol"]',
@@ -97,12 +98,38 @@ const SELECTORS = {
     PAGERRANGE: '[data-region="pagerrange"]',
     SHOWHIDDEN: '[data-action="showhidden"]',
     SHOWUNSAVED: '[data-action="showunsaved"]',
+    PICKROW: '[data-action="pickrow"]',
+    PICKPAGE: '[data-action="pickpage"]',
+    DOCK: '[data-region="dock"]',
+    DOCKCOUNT: '[data-region="dockcount"]',
+    OPENSETVALUE: '[data-action="opensetvalue"]',
+    SETDIALOG: '[data-region="setvaluedialog"]',
+    SETBACKDROP: '[data-region="setvaluebackdrop"]',
+    SETTITLE: '[data-region="setvaluetitle"]',
+    SETGROUPS: '[data-region="setvaluegroups"]',
+    SETFIELD: '[data-region="setfield"]',
+    SETLABEL: '[data-region="setvaluelabel"]',
+    SETWRAP: '[data-region="setvaluewrap"]',
+    SETSKIPPED: '[data-region="setvalueskipped"]',
+    SETUNIQUE: '[data-region="setvalueunique"]',
+    SETCOMMIT: '[data-region="setvaluecommit"]',
 };
 
 // The line every editor with an unsaved value is described by.
 const UNSAVED_DESCRIPTION = 'local-groupdist-unsaveddesc';
 // The membership visibilities under which core turns participation and messaging off (GROUPS_VISIBILITY_OWN, _NONE).
 const HIDING_VISIBILITIES = ['2', '3'];
+// The two settings core turns off under such a visibility.
+const AVAILABILITY_FIELDS = ['core_participation', 'core_messaging'];
+// The fields core keeps unique in the course, so one value set on many groups is refused for all but one.
+const UNIQUE_FIELDS = ['core_name', 'core_idnumber', 'core_enrolmentkey'];
+// "Set a value..." asks before turning messaging on for more groups than this (O5): each one creates a conversation.
+const MESSAGING_CONFIRM_ABOVE = 10;
+// How many of the selected groups the dialog names before "and {n} more".
+const SET_NAMES_SHOWN = 5;
+// The partials the cells draw their editors with, which the dialog draws its value editor with too.
+const CORE_EDITOR = 'local_groupdist/bulkedit_corecell';
+const FIELD_EDITOR = 'local_groupdist/bulkedit_fieldeditor';
 
 const CHUNK_SIZE = 100;
 // Ids per rows request, below the web service's cap ({@see bulkedit_page::MAX_GROUPIDS} in PHP).
@@ -166,6 +193,15 @@ const state = {
     collator: null,
     // Bumped by every render, so a slower earlier render never draws over a later one.
     renders: 0,
+    // The selection: ids of rows on the page on screen (D131), emptied whenever the page shows another set of rows.
+    picked: new Set(),
+    // The set of rows the selection belongs to ({@see viewKey}), and the ids the page draws, in order.
+    view: '',
+    pageids: [],
+    // The dock button that opened "Set a value...", whether its dialog holds a choice, and a commit under way.
+    setopener: null,
+    setchosen: false,
+    committing: false,
 };
 
 /**
@@ -206,6 +242,18 @@ const cellValue = (cell) => {
         return field.checked ? '1' : '0';
     }
     return field.value;
+};
+
+/**
+ * Run an asynchronous step under a Pending, so Behat waits for what it draws.
+ *
+ * @param {String} name What the step does.
+ * @param {Function} run The step, returning a promise.
+ * @returns {Promise} The step's promise.
+ */
+const track = (name, run) => {
+    const pending = new Pending('local_groupdist/bulkedit:' + name);
+    return run().finally(() => pending.resolve());
 };
 
 /**
@@ -830,6 +878,124 @@ const drawCounts = async(total, first, shown, loading) => {
 };
 
 /**
+ * The set of rows the page shows: the scope, the search, the filters, the
+ * sort, the page and its size. The selection belongs to one such set (D131).
+ *
+ * @returns {String} A key that changes whenever any of them does.
+ */
+const viewKey = () => JSON.stringify([state.scope, state.search, state.filters, state.sort, state.page, state.pagesize]);
+
+/**
+ * Keep core's sticky footer's height in --lgd-footer-h, so the dock sits above
+ * the footer instead of under it (data-report.md, "Bulk dock").
+ */
+const measureFooter = () => {
+    const region = document.querySelector(SELECTORS.REGION);
+    const footer = document.getElementById('sticky-footer');
+    const sticks = footer && ['fixed', 'sticky'].includes(window.getComputedStyle(footer).position);
+    const height = sticks ? footer.offsetHeight : 0;
+    region.style.setProperty('--lgd-footer-h', height + 'px');
+    return height;
+};
+
+/**
+ * The element the page scrolls in: Boost's #page under the drawers layout, else the document.
+ *
+ * @param {Element} element An element inside the page.
+ * @returns {Element} Its nearest scrolling ancestor.
+ */
+const scroller = (element) => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+        const overflow = window.getComputedStyle(node).overflowY;
+        if (['auto', 'scroll'].includes(overflow) && node.scrollHeight > node.clientHeight) {
+            return node;
+        }
+    }
+    return document.scrollingElement || document.documentElement;
+};
+
+/**
+ * While the dock shows, keep the strip it and core's sticky footer cover out of
+ * scrolling's reach: a row brought into view, by Tab or by a click, then lands
+ * above the dock instead of under it (WCAG 2.4.11, focus not obscured).
+ *
+ * @param {Element} dock The dock.
+ * @param {Number} footer The sticky footer's height, 0 when it does not stick.
+ */
+const reserveDockSpace = (dock, footer) => {
+    const target = scroller(dock);
+    if (dock.hidden) {
+        target.style.removeProperty('scroll-padding-bottom');
+        return;
+    }
+    // The dock's own height, the footer under it, and the 12 px gap on either side of the dock.
+    target.style.setProperty('scroll-padding-bottom', (dock.offsetHeight + footer + 24) + 'px');
+};
+
+/**
+ * Draw the selection: each row's box and look, the page box (checked, mixed
+ * or empty), and the dock, present only while a row is selected.
+ *
+ * @returns {Promise<void>}
+ */
+const drawSelection = async() => {
+    const region = document.querySelector(SELECTORS.REGION);
+    region.querySelectorAll(SELECTORS.ROWS).forEach((row) => {
+        const on = state.picked.has(row.dataset.groupid);
+        row.classList.toggle('local-groupdist-row-selected', on);
+        const box = row.querySelector(SELECTORS.PICKROW);
+        if (box) {
+            box.checked = on;
+        }
+    });
+    const count = state.pageids.filter((id) => state.picked.has(id)).length;
+    const pagebox = region.querySelector(SELECTORS.PICKPAGE);
+    pagebox.disabled = state.pageids.length === 0;
+    pagebox.checked = count > 0 && count === state.pageids.length;
+    pagebox.indeterminate = count > 0 && count < state.pageids.length;
+    const dock = region.querySelector(SELECTORS.DOCK);
+    if (count === 0) {
+        dock.hidden = true;
+        reserveDockSpace(dock, 0);
+        return;
+    }
+    region.querySelector(SELECTORS.DOCKCOUNT).textContent = await getString('selectedonpage', 'local_groupdist', count);
+    const footer = measureFooter();
+    dock.hidden = false;
+    reserveDockSpace(dock, footer);
+};
+
+/**
+ * Select or release one row of the page on screen.
+ *
+ * @param {Element} box The row's check box.
+ * @returns {Promise<void>}
+ */
+const pickRow = (box) => {
+    const id = box.dataset.groupid;
+    if (box.checked && state.pageids.includes(id)) {
+        state.picked.add(id);
+    } else {
+        state.picked.delete(id);
+    }
+    return drawSelection();
+};
+
+/**
+ * Select every row of the page on screen, and no other, or release them all.
+ *
+ * @param {Boolean} on Whether to select them.
+ * @returns {Promise<void>}
+ */
+const pickPage = (on) => {
+    state.picked.clear();
+    if (on) {
+        state.pageids.forEach((id) => state.picked.add(id));
+    }
+    return drawSelection();
+};
+
+/**
  * Draw the current page of the view from the model: search, filters, sort,
  * then the page's rows through the row template, with their unsaved state.
  *
@@ -846,6 +1012,15 @@ const render = async() => {
         state.page = Math.min(state.page, pages - 1);
         const first = state.page * state.pagesize;
         const page = rows.slice(first, first + state.pagesize);
+        // The selection belongs to the page on screen (D131): another set of rows empties it, and a
+        // re-read of the same set (a save, a column change) keeps only the rows still drawn.
+        const view = viewKey();
+        if (view !== state.view) {
+            state.picked.clear();
+            state.view = view;
+        }
+        state.pageids = page.map((row) => String(row.groupid));
+        [...state.picked].filter((id) => !state.pageids.includes(id)).forEach((id) => state.picked.delete(id));
         const {html, js} = await Templates.renderForPromise('local_groupdist/bulkedit_rows', {rows: page});
         if (token !== state.renders) {
             return;
@@ -865,7 +1040,12 @@ const render = async() => {
         drawColumns();
         drawSort();
         restoreFocus(tbody, memo);
-        await Promise.all([drawCounts(rows.length, first, page.length, false), drawChips(), refreshChrome()]);
+        await Promise.all([
+            drawCounts(rows.length, first, page.length, false),
+            drawChips(),
+            refreshChrome(),
+            drawSelection(),
+        ]);
     } finally {
         pending.resolve();
     }
@@ -1281,27 +1461,386 @@ const onDraftInput = (input) => {
 };
 
 /**
- * Fill the seats of every row the current filters and search keep, on every
- * page, never a row they leave out. Nothing is stored until the save.
+ * The visibility a row holds now: its unsaved one, or the saved one.
  *
- * @param {String} value The seats to fill in.
- * @returns {Promise<void>}
+ * @param {Object} row The row context.
+ * @returns {String} The visibility.
  */
-const massApply = async(value) => {
-    filtered().forEach((row) => {
-        const cell = row.cells.find((item) => item.field === state.seatsfield && item.isnumber);
-        if (!cell) {
+const effectiveVisibility = (row) => {
+    const key = row.groupid + ':core_visibility';
+    return state.dirty.has(key) ? String(state.dirty.get(key)) : String(row.visibility);
+};
+
+/**
+ * Whether one field of a model row may take a staged value, and its saved
+ * value if so: the cell must be an editor in that row, as the table draws it.
+ *
+ * @param {Object} row The row context.
+ * @param {String} field The field, core_<name> or cf_<shortname>.
+ * @returns {Object} {saved: the saved value} or {skip: "locked", "unavailable" or "other"}.
+ */
+const stageTarget = (row, field) => {
+    if (field === 'core_name') {
+        return row.nameeditable ? {saved: row.rawname} : {skip: 'other'};
+    }
+    const cells = [row.idcell, ...row.cells];
+    // A locked visibility or participation is drawn as text with its lock, and carries no field.
+    const key = field.replace(/^core_/, '');
+    if (cells.some((item) => item.iscore && item.key === key && item.islocked)) {
+        return {skip: 'locked'};
+    }
+    const cell = cells.find((item) => item.field === field);
+    if (!cell || (cell.iscore ? !cell.iseditor : cell.isreadonly)) {
+        return {skip: 'other'};
+    }
+    if (AVAILABILITY_FIELDS.includes(field) && HIDING_VISIBILITIES.includes(effectiveVisibility(row))) {
+        return {skip: 'unavailable'};
+    }
+    if (cell.ischeckbox) {
+        return {saved: cell.checked ? '1' : '0'};
+    }
+    return {saved: String(cell.value)};
+};
+
+/**
+ * Which of the selected rows a value of one field would be staged on, and
+ * how many are skipped for each reason. Only the selection is read: it holds
+ * rows of the page on screen alone.
+ *
+ * @param {String} field The field, core_<name> or cf_<shortname>.
+ * @returns {Object} {targets: list of {id, saved}, skipped: Map reason => count}.
+ */
+const planStage = (field) => {
+    const plan = {targets: [], skipped: new Map()};
+    state.picked.forEach((id) => {
+        const row = state.rows.get(id);
+        if (!row) {
             return;
         }
-        const key = row.groupid + ':' + state.seatsfield;
+        const target = stageTarget(row, field);
+        if (target.skip) {
+            plan.skipped.set(target.skip, (plan.skipped.get(target.skip) || 0) + 1);
+        } else {
+            plan.targets.push({id, saved: target.saved});
+        }
+    });
+    return plan;
+};
+
+/**
+ * Stage one value on some rows as unsaved edits, exactly as an inline edit
+ * would: the model's dirty set takes it, a value equal to the saved one
+ * clears the cell, and nothing is written until the save. A visibility that
+ * hides the membership drops the rows' unsaved participation and messaging,
+ * as the editor does. The column opens for this visit if it is hidden.
+ *
+ * @param {Array} targets The rows, {id, saved}, from planStage().
+ * @param {String} field The field, core_<name> or cf_<shortname>.
+ * @param {String} value The value.
+ * @returns {Promise<void>}
+ */
+const stageValue = async(targets, field, value) => {
+    targets.forEach(({id, saved}) => {
+        const key = id + ':' + field;
+        // A refusal described the previous value, not this one.
         state.errors.delete(key);
-        if (value === cell.value) {
+        if (value === saved) {
             state.dirty.delete(key);
         } else {
             state.dirty.set(key, value);
         }
+        if (field === 'core_visibility' && HIDING_VISIBILITIES.includes(value)) {
+            AVAILABILITY_FIELDS.forEach((name) => {
+                state.dirty.delete(id + ':' + name);
+                state.errors.delete(id + ':' + name);
+            });
+        }
     });
+    const column = columnOfField(field);
+    if (!columnShown(column)) {
+        state.opened.add(column);
+    }
     await render();
+};
+
+/**
+ * The parts of the "Set a value..." dialog.
+ *
+ * @returns {Object} {wrap, select, holder}.
+ */
+const setParts = () => {
+    const wrap = document.querySelector(SELECTORS.REGION + ' ' + SELECTORS.SETDIALOG);
+    return {wrap, select: wrap.querySelector(SELECTORS.SETFIELD), holder: wrap.querySelector(SELECTORS.SETWRAP)};
+};
+
+/**
+ * The partial and context the dialog draws one field's value editor with:
+ * the cell of a row where it is an editor, emptied, so the editor has the
+ * cells' own bounds and options.
+ *
+ * @param {String} field The field, core_<name> or cf_<shortname>.
+ * @returns {Object|null} {template, cell}, or null when no row edits it.
+ */
+const editorContext = (field) => {
+    const rows = [...state.picked, ...state.rows.keys()].map((id) => state.rows.get(id)).filter(Boolean);
+    if (field === 'core_name') {
+        const named = rows.find((row) => row.nameeditable);
+        return named ? {
+            template: CORE_EDITOR,
+            cell: {iseditor: true, istextinput: true, maxlength: named.namemaxlength, value: ''},
+        } : null;
+    }
+    const cell = rows.map((row) => [row.idcell, ...row.cells].find((item) => item.field === field
+        && (item.iscore ? item.iseditor : !item.isreadonly))).find(Boolean);
+    if (!cell) {
+        return null;
+    }
+    return {
+        template: cell.iscore ? CORE_EDITOR : FIELD_EDITOR,
+        cell: {
+            ...cell,
+            value: '',
+            checked: false,
+            disabled: false,
+            isunavailable: false,
+            editorlabel: '',
+            // The reveal button names the dialog's field, not one group's.
+            revealname: cell.revealshow,
+            options: (cell.options || []).map((option) => ({...option, selected: false})),
+        },
+    };
+};
+
+/**
+ * The string that says why some selected rows are skipped.
+ *
+ * @param {String} field The field.
+ * @param {String} reason "locked", "unavailable" or "other".
+ * @returns {String} The string id.
+ */
+const skipString = (field, reason) => {
+    if (reason === 'locked') {
+        return field === 'core_participation' ? 'setvalueskiplockedparticipation' : 'setvalueskiplockedvisibility';
+    }
+    return reason === 'unavailable' ? 'setvalueskipunavailable' : 'setvalueskipother';
+};
+
+/**
+ * Draw what the dialog will do with the field chosen: how many selected rows
+ * are skipped and why, a note for a field core keeps unique, and the commit,
+ * which names how many rows take the value.
+ *
+ * @returns {Promise<void>}
+ */
+const drawSetPlan = async() => {
+    const {wrap, select, holder} = setParts();
+    const field = select.value;
+    const plan = planStage(field);
+    const skipped = wrap.querySelector(SELECTORS.SETSKIPPED);
+    const lines = await Promise.all([...plan.skipped.entries()].map(([reason, count]) =>
+        getString(skipString(field, reason), 'local_groupdist', count)));
+    skipped.textContent = lines.join(' ');
+    skipped.hidden = lines.length === 0;
+    const unique = wrap.querySelector(SELECTORS.SETUNIQUE);
+    unique.hidden = !UNIQUE_FIELDS.includes(field) || plan.targets.length < 2;
+    if (!unique.hidden) {
+        unique.textContent = await getString('setvalueunique', 'local_groupdist', select.selectedOptions[0].textContent.trim());
+    }
+    const commit = wrap.querySelector(SELECTORS.SETCOMMIT);
+    commit.textContent = await getString('setvaluecommit', 'local_groupdist', plan.targets.length);
+    commit.disabled = plan.targets.length === 0 || !holder.querySelector('[data-fieldtype]');
+};
+
+/**
+ * Draw the value editor of the field chosen, with the partial its cells use.
+ *
+ * @returns {Promise<void>}
+ */
+const drawSetEditor = async() => {
+    const {wrap, select, holder} = setParts();
+    const context = editorContext(select.value);
+    holder.replaceChildren();
+    if (context) {
+        const {html, js} = await Templates.renderForPromise(context.template, context.cell);
+        Templates.replaceNodeContents(holder, html, js);
+        // The dialog's own label names the editor; the cell's pencil and "Not available" note do not belong here.
+        holder.querySelectorAll('.local-groupdist-editedmark, [data-region="unavailable"]').forEach((item) => item.remove());
+        const editor = holder.querySelector('[data-fieldtype]');
+        if (editor) {
+            editor.id = 'local-groupdist-setvalueinput';
+            editor.removeAttribute('aria-label');
+            editor.removeAttribute('data-saved');
+            wrap.querySelector(SELECTORS.SETLABEL).htmlFor = editor.id;
+        }
+    }
+    await drawSetPlan();
+};
+
+/**
+ * Open "Set a value..." over the selected rows: the title names how many, the
+ * body names the first few, then the field and its value editor.
+ *
+ * @param {Element} button The dock button, which takes the focus back.
+ * @returns {Promise<void>}
+ */
+const openSetValue = async(button) => {
+    const ids = state.pageids.filter((id) => state.picked.has(id));
+    if (!ids.length) {
+        return;
+    }
+    const {wrap, select} = setParts();
+    state.setopener = button;
+    state.setchosen = false;
+    // The enrolment key is an editor only while the page holds the keys.
+    [...select.options].forEach((option) => {
+        const off = option.dataset.needskeys === '1' && !state.keysloaded;
+        option.hidden = off;
+        option.disabled = off;
+    });
+    if (!select.selectedOptions.length || select.selectedOptions[0].disabled) {
+        const first = [...select.options].find((option) => !option.disabled);
+        select.value = first ? first.value : '';
+    }
+    wrap.querySelector(SELECTORS.SETTITLE).textContent = ids.length === 1
+        ? await getString('setvaluetitleone', 'local_groupdist')
+        : await getString('setvaluetitle', 'local_groupdist', ids.length);
+    const names = ids.slice(0, SET_NAMES_SHOWN).map((id) => {
+        const item = document.createElement('li');
+        item.textContent = state.rows.get(id).name;
+        return item;
+    });
+    if (ids.length > SET_NAMES_SHOWN) {
+        const more = document.createElement('li');
+        more.textContent = await getString('setvaluemore', 'local_groupdist', ids.length - SET_NAMES_SHOWN);
+        names.push(more);
+    }
+    wrap.querySelector(SELECTORS.SETGROUPS).replaceChildren(...names);
+    await drawSetEditor();
+    wrap.hidden = false;
+    wrap.querySelector(SELECTORS.SETTITLE).focus();
+};
+
+/**
+ * Close "Set a value..." without acting.
+ *
+ * @param {Boolean} refocus Whether the focus goes back to the dock button.
+ */
+const closeSetValue = (refocus) => {
+    const {wrap, holder} = setParts();
+    if (wrap.hidden) {
+        return;
+    }
+    wrap.hidden = true;
+    holder.replaceChildren();
+    // A closed dialog keeps no title, so it is never found by one.
+    wrap.querySelector(SELECTORS.SETTITLE).textContent = '';
+    if (refocus && state.setopener && state.setopener.isConnected) {
+        state.setopener.focus();
+    }
+};
+
+/**
+ * Ask a question in core's save and cancel dialog.
+ *
+ * @param {String} title The title.
+ * @param {String} body The question, as HTML: escape any name in it first.
+ * @param {String} savelabel The label of the button that answers yes.
+ * @returns {Promise<Boolean>} Whether the reader answered yes.
+ */
+const confirmChoice = async(title, body, savelabel) => {
+    const backlabel = await getString('back', 'core');
+    return new Promise((resolve) => {
+        ModalSaveCancel.create({
+            title,
+            body,
+            buttons: {save: savelabel, cancel: backlabel},
+            show: true,
+            removeOnClose: true,
+        }).then((modal) => {
+            modal.getRoot().on(ModalEvents.save, () => resolve(true));
+            modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
+            return modal;
+        }).catch((error) => {
+            Notification.exception(error);
+            resolve(false);
+        });
+    });
+};
+
+/**
+ * Commit "Set a value...": stage the value on the selected rows whose cell is
+ * editable, after asking first when it turns messaging on for more than
+ * MESSAGING_CONFIRM_ABOVE groups (O5). It stages only: no request is made,
+ * and the save writes the staged cells like any other edit. It acts once,
+ * whatever the number of presses.
+ *
+ * @returns {Promise<void>}
+ */
+const commitSetValue = async() => {
+    if (state.committing) {
+        return;
+    }
+    state.committing = true;
+    try {
+        const {select, holder} = setParts();
+        const field = select.value;
+        const value = cellValue(holder);
+        const plan = planStage(field);
+        if (!plan.targets.length || !holder.querySelector('[data-fieldtype]')) {
+            return;
+        }
+        const changing = plan.targets.filter((target) => target.saved !== value).length;
+        if (field === 'core_messaging' && value === '1' && changing > MESSAGING_CONFIRM_ABOVE) {
+            const [title, question, label] = await Promise.all([
+                getString('setmessagingconfirmtitle', 'local_groupdist'),
+                getString('setmessagingconfirm', 'local_groupdist', changing),
+                getString('setmessagingconfirmbutton', 'local_groupdist', changing),
+            ]);
+            if (!await confirmChoice(title, question, label)) {
+                return;
+            }
+        }
+        closeSetValue(false);
+        await stageValue(plan.targets, field, value);
+        if (state.setopener && state.setopener.isConnected) {
+            state.setopener.focus();
+        }
+    } finally {
+        state.committing = false;
+    }
+};
+
+/**
+ * Keyboard inside "Set a value...": Escape closes it and returns to the dock;
+ * Tab and Shift+Tab wrap inside it, as it is modal (D135).
+ *
+ * @param {KeyboardEvent} event The key event.
+ */
+const onSetValueKey = (event) => {
+    const {wrap} = setParts();
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSetValue(true);
+        return;
+    }
+    if (event.key !== 'Tab') {
+        return;
+    }
+    const controls = [...wrap.querySelectorAll('button, select, input')]
+        .filter((control) => !control.disabled && control.getClientRects().length > 0);
+    if (!controls.length) {
+        return;
+    }
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === wrap.querySelector(SELECTORS.SETTITLE))) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+    }
 };
 
 /**
@@ -1496,7 +2035,8 @@ const armCell = (cell) => {
  * @param {Element} button The reveal button.
  */
 const toggleReveal = (button) => {
-    const field = button.closest('td').querySelector('[data-fieldtype]');
+    // The editor beside the button: in a cell, or in "Set a value...".
+    const field = button.closest('.local-groupdist-editor').querySelector('[data-fieldtype]');
     const reveal = button.getAttribute('aria-pressed') !== 'true';
     field.type = reveal ? 'text' : 'password';
     button.setAttribute('aria-pressed', reveal ? 'true' : 'false');
@@ -1627,30 +2167,13 @@ const confirmEdit = async(row) => {
         return true;
     }
     const name = row.querySelector(SELECTORS.EDITGROUP).dataset.groupname;
-    const [title, body, savelabel, backlabel] = await Promise.all([
+    const [title, body, savelabel] = await Promise.all([
         getString('editunsavedtitle', 'local_groupdist'),
         // The modal writes its body as HTML, so the group name is escaped before it goes in.
         getString('editunsavedquestion', 'local_groupdist', Mustache.escape(name)),
         getString('editunsavedsave', 'local_groupdist'),
-        getString('back', 'core'),
     ]);
-    const chosen = await new Promise((resolve) => {
-        ModalSaveCancel.create({
-            title,
-            body,
-            buttons: {save: savelabel, cancel: backlabel},
-            show: true,
-            removeOnClose: true,
-        }).then((modal) => {
-            modal.getRoot().on(ModalEvents.save, () => resolve(true));
-            modal.getRoot().on(ModalEvents.hidden, () => resolve(false));
-            return modal;
-        }).catch((error) => {
-            Notification.exception(error);
-            resolve(false);
-        });
-    });
-    if (!chosen) {
+    if (!await confirmChoice(title, body, savelabel)) {
         return false;
     }
     await save(groupid);
@@ -1748,13 +2271,42 @@ const onClick = (event) => {
     if (!action) {
         return;
     }
-    if (!onViewAction(action)) {
+    if (!onViewAction(action) && !onBulkAction(action)) {
         onFilterAction(action);
     }
 };
 
 /**
- * Act on a pressed control of the view: scope, sort, search, pages, status line, mass apply.
+ * Act on a pressed control of the selection: the dock and its dialog.
+ *
+ * @param {Element} action The pressed element with a data-action.
+ * @returns {Boolean} Whether it was one of them.
+ */
+const onBulkAction = (action) => {
+    switch (action.dataset.action) {
+        case 'clearselection': {
+            const region = document.querySelector(SELECTORS.REGION);
+            state.picked.clear();
+            // The dock goes with the selection: the focus moves to the page's box.
+            region.querySelector(SELECTORS.PICKPAGE).focus();
+            track('selection', drawSelection).catch(Notification.exception);
+            return true;
+        }
+        case 'opensetvalue':
+            track('setvalue', () => openSetValue(action)).catch(Notification.exception);
+            return true;
+        case 'closesetvalue':
+            closeSetValue(true);
+            return true;
+        case 'commitsetvalue':
+            track('setvalue', commitSetValue).catch(Notification.exception);
+            return true;
+    }
+    return false;
+};
+
+/**
+ * Act on a pressed control of the view: scope, sort, search, pages, status line.
  *
  * @param {Element} action The pressed element with a data-action.
  * @returns {Boolean} Whether it was one of them.
@@ -1788,13 +2340,6 @@ const onViewAction = (action) => {
             drawColumns();
             refreshChrome().catch(Notification.exception);
             return true;
-        case 'massapply': {
-            const value = region.querySelector(SELECTORS.MASSVALUE).value;
-            if (value !== '') {
-                massApply(value).catch(Notification.exception);
-            }
-            return true;
-        }
     }
     return false;
 };
@@ -1893,9 +2438,24 @@ export const init = async() => {
     window.addEventListener('scroll', placeLockPopover, true);
     window.addEventListener('resize', placeLockPopover);
 
+    const dialog = region.querySelector(SELECTORS.SETDIALOG);
+    dialog.addEventListener('keydown', onSetValueKey);
+    // A press outside closes "Set a value..." only while it holds no choice (D135), as core's modal keeps a form.
+    region.querySelector(SELECTORS.SETBACKDROP).addEventListener('click', () => {
+        if (!state.setchosen) {
+            closeSetValue(true);
+        }
+    });
+    measureFooter();
+    window.addEventListener('resize', measureFooter);
+
     let searchtimer = null;
     let searchpending = null;
     region.addEventListener('input', (event) => {
+        if (event.target.closest(SELECTORS.SETDIALOG)) {
+            state.setchosen = true;
+            return;
+        }
         const cell = event.target.closest(SELECTORS.CELL);
         if (cell && event.target.matches('input[data-fieldtype]')) {
             onCellEdit(cell).catch(Notification.exception);
@@ -1917,6 +2477,21 @@ export const init = async() => {
         }
     });
     region.addEventListener('change', (event) => {
+        if (event.target.closest(SELECTORS.SETDIALOG)) {
+            state.setchosen = true;
+            if (event.target.matches(SELECTORS.SETFIELD)) {
+                track('setvalue', drawSetEditor).catch(Notification.exception);
+            }
+            return;
+        }
+        if (event.target.matches(SELECTORS.PICKROW)) {
+            track('selection', () => pickRow(event.target)).catch(Notification.exception);
+            return;
+        }
+        if (event.target.matches(SELECTORS.PICKPAGE)) {
+            track('selection', () => pickPage(event.target.checked)).catch(Notification.exception);
+            return;
+        }
         const cell = event.target.closest(SELECTORS.CELL);
         if (cell && event.target.matches('select[data-fieldtype], input[data-fieldtype="checkbox"]')) {
             onCellEdit(cell).catch(Notification.exception);

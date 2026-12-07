@@ -208,7 +208,7 @@
     right: 0;
     z-index: 20;
     min-width: 16rem;
-    max-height: 70vh;
+    max-height: var(--lgd-layer-max, 70vh);
     overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--lgd-line);
@@ -1320,6 +1320,11 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     margin: 0;
 }
 
+/* Bootstrap 5.3's .modal-header does not push its last child to the end: the close button does. */
+.local-groupdist-bulkedit .local-groupdist-dialog .local-groupdist-pop-close {
+    margin-inline-start: auto;
+}
+
 .local-groupdist-pop .local-groupdist-pop-body {
     padding: 0 1rem 1rem;
 }
@@ -1686,7 +1691,7 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     flex-direction: column;
     width: 22rem;
     max-width: 100%;
-    max-height: 70vh;
+    max-height: var(--lgd-layer-max, 70vh);
     border: 1px solid var(--lgd-line);
     border-radius: var(--lgd-radius-lg);
     background: var(--lgd-surface);

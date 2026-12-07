@@ -1181,7 +1181,7 @@ class auditreader {
            leaves the LEFT JOIN empty. A deleted account keeps its row and its
            names (delete_user() only sets deleted = 1, and the observer that
            pseudonymises may not have run), so it counts as removed too. All
-           three render as a removed participant, with no profile link. */
+           three render as a deleted or anonymised user, with no profile link. */
         $userid = (int) $row->userid;
         $removed = ($userid === 0 || $row->deleted === null || !empty($row->deleted));
         $profileurl = '';

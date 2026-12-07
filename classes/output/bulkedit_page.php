@@ -354,9 +354,9 @@ class bulkedit_page implements \renderable, \templatable {
                 $text = trim(content_to_text((string) $group->description, (int) $group->descriptionformat));
                 $text = preg_replace('/\s+/u', ' ', $text) ?? '';
                 $cell['istext'] = true;
-                $cell['text'] = shorten_text($text, 80);
+                $cell['text'] = self::excerpt($text, 80);
                 // The tooltip is capped too: the title travels once per row, in the page and in the modal's reply.
-                $cell['title'] = shorten_text($text, 500);
+                $cell['title'] = self::excerpt($text, 500);
                 break;
             case 'picture':
                 $url = get_group_picture_url($group, $group->courseid, true);
@@ -947,5 +947,22 @@ class bulkedit_page implements \renderable, \templatable {
             'resizemembers' => get_string('resizecolumn', 'local_groupdist', get_string('memberscolumn', 'local_groupdist')),
             'sesskey' => sesskey(),
         ];
+    }
+
+    /**
+     * Cut plain text to at most a number of characters, with an ellipsis when cut.
+     *
+     * Not shorten_text(): it reads its input as HTML, so a description that
+     * says "<xxx ...>" in words is taken for a tag and kept whole past the limit.
+     *
+     * @param string $text Plain text
+     * @param int $max The most characters returned, the ellipsis included
+     * @return string
+     */
+    private static function excerpt(string $text, int $max): string {
+        if (\core_text::strlen($text) <= $max) {
+            return $text;
+        }
+        return rtrim(\core_text::substr($text, 0, $max - 1)) . '…';
     }
 }

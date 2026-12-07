@@ -212,8 +212,12 @@ class group_settings_form extends dynamic_form {
         }
         $mform->getElement('currentpicture')->setValue($picture);
 
-        // Core forbids changing either one once the group has members.
+        /* Core forbids changing either one once the group has members. Freezing
+           alone keeps what was posted, so the frozen value is the stored one; the
+           refusal of a change is validation()'s and the save's. */
         if (group_rules::is_locked($groupid)) {
+            $mform->getElement('visibility')->setValue((int) $group->visibility);
+            $mform->getElement('participation')->setChecked(!empty($group->participation));
             $mform->getElement('visibility')->freeze();
             $mform->getElement('participation')->freeze();
             $this->add_lock_buttons($group, $context);
@@ -263,7 +267,7 @@ class group_settings_form extends dynamic_form {
         }
 
         $select = $mform->getElement('visibility');
-        $shown = (string) ($select->getValue()[0] ?? $group->visibility);
+        $shown = (string) $group->visibility;
         foreach ($select->_options as $index => $option) {
             if ((string) $option['attr']['value'] === $shown) {
                 $select->_options[$index]['text'] .= ' ' . $buttons['visibility'];
@@ -384,11 +388,64 @@ class group_settings_form extends dynamic_form {
             $errors['enrolmentkey'] = $keyerror;
         }
 
+        $context = $this->get_context_for_dynamic_submission();
+        foreach (group_rules::membership_settings_errors($group, $this->membership_values($group, $context)) as $name => $id) {
+            $errors[$name === 'messaging' ? 'enablemessaging' : $name] = get_string($id, 'local_groupdist');
+        }
+
         $errors += $this->validate_picture((int) ($data['imagefile'] ?? 0));
 
         $errors = array_merge($errors, group_handler::create()->instance_form_validation($data, $files));
         // After core's checks, so a value outside the field's own range keeps core's message.
         return $errors + $this->validate_seats($data) + $this->validate_number_ceiling($data);
+    }
+
+    /**
+     * The visibility, participation and messaging a submission would write, as
+     * {@see group_rules::membership_settings_errors()} reads them.
+     *
+     * Read from what was posted (cleaned by each element's type), not from the
+     * exported data: formslib exports a select's value outside its options as
+     * nothing, which reads the same as a value not posted. Not posted, the visibility is the stored one and
+     * messaging is left alone; posted, a value that is not a whole number is
+     * passed on as -1 so the rule refuses it. Under a visibility that hides
+     * the membership participation and messaging are written off, as core
+     * does: the form hides both there, and a hidden element still posts the
+     * value it had.
+     *
+     * @param \stdClass $group The stored group row.
+     * @param \core\context\course $context The course context.
+     * @return array Integers by 'visibility', 'participation' and, where the user may set it and it was
+     *   posted, 'messaging'.
+     */
+    private function membership_values(\stdClass $group, \core\context\course $context): array {
+        $posted = function (string $name): ?int {
+            $value = $this->_form->getSubmitValue($name);
+            if ($value === null) {
+                return null;
+            }
+            if (is_int($value)) {
+                return $value;
+            }
+            return is_string($value) && preg_match('/^\d{1,9}$/', $value) ? (int) $value : -1;
+        };
+        $values = [
+            'visibility' => $posted('visibility') ?? (int) $group->visibility,
+            'participation' => (int) !empty($this->_form->getSubmitValue('participation')),
+        ];
+        $messaging = $posted('enablemessaging');
+        if ($messaging !== null && group_rules::may_set_messaging($context)) {
+            $values['messaging'] = $messaging;
+        }
+        $hides = in_array($values['visibility'], group_rules::VISIBILITIES, true)
+            && group_rules::hides_membership($values['visibility']);
+        if ($hides) {
+            $values['participation'] = 0;
+            if (array_key_exists('messaging', $values) && in_array($values['messaging'], [0, 1], true)) {
+                $values['messaging'] = 0;
+            }
+        }
+        return $values;
     }
 
     /**
@@ -485,6 +542,21 @@ class group_settings_form extends dynamic_form {
 
         $data->id = $group->id;
         $data->courseid = $group->courseid;
+
+        /* Asked again before anything is written, the description's files
+           included: a member may have joined since validation. The record
+           always carries the visibility, so core's own guard for a hidden
+           membership runs too. */
+        $values = $this->membership_values($group, $context);
+        $refused = group_rules::membership_settings_errors($group, $values);
+        if ($refused) {
+            throw new \moodle_exception(reset($refused), 'local_groupdist');
+        }
+        $data->visibility = $values['visibility'];
+        $data->participation = $values['participation'];
+        if (array_key_exists('messaging', $values)) {
+            $data->enablemessaging = $values['messaging'];
+        }
         $data = file_postupdate_standard_editor(
             $data,
             'description',

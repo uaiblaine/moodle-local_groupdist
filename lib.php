@@ -54,6 +54,21 @@ function local_groupdist_extend_settings_navigation(settings_navigation $setting
 }
 
 /**
+ * The plugin's own icons, mapped to Font Awesome.
+ *
+ * The bulk edit bar's Columns button draws a columns glyph; core maps no icon to it, and its
+ * table icon (e/table) is the View button's (D186). There is no pix/ file behind it: every
+ * theme this plugin supports renders icons through Font Awesome.
+ *
+ * @return array Icon name => Font Awesome classes.
+ */
+function local_groupdist_get_fontawesome_icon_map(): array {
+    return [
+        'local_groupdist:columns' => 'fa-table-columns',
+    ];
+}
+
+/**
  * User preferences this plugin may set through the web service.
  *
  * @return array Preference definitions keyed by name.

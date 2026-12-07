@@ -204,7 +204,10 @@
     top: calc(100% + 0.5rem);
     right: 0;
     z-index: 20;
+    /* Sized by its widest item, not by the narrow trigger it hangs from, so a hint never squeezes its label (D185). */
+    width: max-content;
     min-width: 16rem;
+    max-width: 24rem;
     max-height: var(--lgd-layer-max, 70vh);
     overflow-y: auto;
     padding: 4px;

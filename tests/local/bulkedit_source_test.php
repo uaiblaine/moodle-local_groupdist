@@ -272,7 +272,8 @@ final class bulkedit_source_test extends \basic_testcase {
             $target
         );
         $this->assertMatchesRegularExpression(
-            '/if \(!cell \|\| \(cell\.iscore \? !cell\.iseditor : cell\.isreadonly\)\) \{\s*return \{skip: \'other\'\};/',
+            '/if \(!cell \|\| \(cell\.iscore \? !cell\.iseditor : \(cell\.isreadonly \|\| cell\.withheld\)\)\) \{'
+                . '\s*return \{skip: \'other\'\};/',
             $target
         );
         $this->assertMatchesRegularExpression(
@@ -285,6 +286,41 @@ final class bulkedit_source_test extends \basic_testcase {
         $this->assertMatchesRegularExpression(
             '/if \(target\.skip\) \{\s*plan\.skipped\.set\([^;]+;\s*\} else \{\s*plan\.targets\.push\(/',
             $this->function_body('planStage')
+        );
+    }
+
+    /**
+     * A secret column (the enrolment key, a password field) is offered by
+     * "Set a value..." only while the page holds its values, and showing one
+     * whose values the rows do not hold reads the rows again.
+     *
+     * A hidden secret column is forgotten, since rows read again while it is
+     * hidden (after a save) come back without its values.
+     *
+     * Changes that must make it fail: offering a secret field whatever the
+     * page holds; not reading the rows again when a secret column is shown,
+     * or when it is shown again after being hidden.
+     *
+     * @return void
+     */
+    public function test_a_secret_column_is_loaded_before_it_is_edited(): void {
+        $this->assertStringContainsString(
+            "const off = option.dataset.secret === '1' && !state.loadedkeys.has(option.dataset.colkey);",
+            $this->function_body('openSetValue')
+        );
+        $choose = $this->function_body('chooseColumns');
+        $this->assertStringContainsString(
+            '[...state.loadedkeys].filter((key) => !state.shown.has(key)).forEach((key) => state.loadedkeys.delete(key));',
+            $choose
+        );
+        $this->assertStringContainsString(
+            'const unloaded = [...state.shown].filter((key) => state.secretkeys.has(key) && !state.loadedkeys.has(key));',
+            $choose
+        );
+        $this->assertMatchesRegularExpression(
+            '/await Promise\.all\(loaded\.map\(\(scope\) => loadScope\(scope, true\)\)\);'
+                . '\s*unloaded\.forEach\(\(key\) => state\.loadedkeys\.add\(key\)\);/',
+            $choose
         );
     }
 

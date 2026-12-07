@@ -164,6 +164,7 @@ class get_bulkedit_rows extends external_api {
             'step' => $text('Number step'),
             'displayvalue' => $text('Formatted value of a read-only field (HTML from format_text)'),
             'empty' => $flag('Seats not set'),
+            'withheld' => $flag('A password whose column is not shown: no value, no editor'),
         ]);
     }
 

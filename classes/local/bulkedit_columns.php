@@ -105,12 +105,26 @@ final class bulkedit_columns {
     }
 
     /**
+     * Whether a group custom field holds a secret: a text field core flags as a password.
+     *
+     * Core masks such a value in its own form only; the bulk edit table holds it
+     * in the page only while its column is named shown ({@see read()}).
+     *
+     * @param \core_customfield\field_controller $field The field.
+     * @return bool True for a password-type text field.
+     */
+    public static function is_password_field(\core_customfield\field_controller $field): bool {
+        return $field->get('type') === 'text' && !empty($field->get_configdata_property('ispassword'));
+    }
+
+    /**
      * Every column of the table, in order.
      *
      * @param \core\context\course $context The course whose table this is.
      * @return array List of column descriptors: key, label, core (bool), fixed
-     *   (always shown), editable (inline, for this user), fieldid and shortname
-     *   (custom fields).
+     *   (always shown), editable (inline, for this user), secret (its values reach
+     *   the page only while it is shown: the enrolment key and password fields),
+     *   fieldid and shortname (custom fields).
      */
     public static function catalogue(\core\context\course $context): array {
         $editable = group_rules::editable_fields($context);
@@ -126,6 +140,7 @@ final class bulkedit_columns {
                 'fixed' => $key === 'group',
                 // A core column edits the group field of its own name ({@see group_rules::FIELDS}).
                 'editable' => in_array($key, $editable, true),
+                'secret' => $key === 'enrolmentkey',
                 'fieldid' => 0,
                 'shortname' => '',
             ];
@@ -139,6 +154,7 @@ final class bulkedit_columns {
                 // Seats stays visible: it is the capacity field the distribution reads.
                 'fixed' => $field['isseats'],
                 'editable' => !$field['isreadonly'],
+                'secret' => $field['ispassword'],
                 'fieldid' => $field['fieldid'],
                 'shortname' => $field['shortname'],
             ];
@@ -149,7 +165,10 @@ final class bulkedit_columns {
     }
 
     /**
-     * The default columns of a catalogue: ID, Members and every custom field.
+     * The default columns of a catalogue: ID, Members and every custom field but a secret one.
+     *
+     * A password field is left out as the enrolment key is: its values travel
+     * only while the user names its column shown.
      *
      * @param array $catalogue Columns from {@see catalogue()}.
      * @return string[] The keys, fixed ones included, in catalogue order.
@@ -157,7 +176,8 @@ final class bulkedit_columns {
     public static function default_keys(array $catalogue): array {
         $keys = [];
         foreach ($catalogue as $column) {
-            if ($column['fixed'] || !$column['core'] || in_array($column['key'], self::DEFAULT_CORE_KEYS, true)) {
+            $field = !$column['core'] && !$column['secret'];
+            if ($column['fixed'] || $field || in_array($column['key'], self::DEFAULT_CORE_KEYS, true)) {
                 $keys[] = $column['key'];
             }
         }
@@ -295,8 +315,9 @@ final class bulkedit_columns {
         }
         $shown = [];
         foreach ($catalogue as $column) {
-            // A new field arrives shown, as every custom field does by default.
-            if ($column['fixed'] || in_array($column['key'], $choice['shown'], true) || in_array($column['key'], $new, true)) {
+            // A new field arrives shown, as every custom field does by default, unless it holds a secret.
+            $arrives = !$column['secret'] && in_array($column['key'], $new, true);
+            if ($column['fixed'] || in_array($column['key'], $choice['shown'], true) || $arrives) {
                 $shown[] = $column['key'];
             }
         }
@@ -319,15 +340,22 @@ final class bulkedit_columns {
         global $DB;
 
         $fields = [];
+        $secret = [];
         foreach (group_handler::create()->get_fields() as $field) {
             $fields[$field->get('shortname')] = (int) $field->get('id');
+            if (self::is_password_field($field)) {
+                $secret[] = self::field_key((int) $field->get('id'));
+            }
         }
         $legacy = ['id' => 'idnumber', 'members' => 'members'];
         foreach ($fields as $shortname => $id) {
             $legacy['cf_' . $shortname] = self::field_key($id);
         }
         // The default set as default_keys() would build it, without a course: no core column depends on one.
-        $default = array_merge(self::DEFAULT_CORE_KEYS, array_map([self::class, 'field_key'], array_values($fields)));
+        $default = array_merge(
+            self::DEFAULT_CORE_KEYS,
+            array_diff(array_map([self::class, 'field_key'], array_values($fields)), $secret)
+        );
         $seats = isset($fields[fields::SHORTNAME_SEATS]) ? self::field_key($fields[fields::SHORTNAME_SEATS]) : '';
 
         $migrated = 0;

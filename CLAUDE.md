@@ -500,10 +500,10 @@ reviews).
     a copy silently finds no group, drops the picture rows and never freezes
     anything.
   - Visibility and participation freeze once the group has members. That is
-    core's invariant, enforced twice (the form freezes, and
-    `core_group_update_groups` throws `'The visibility of this group cannot be
-    changed as it currently has members.'`) — and since this modal is reached
-    from a bulk distribution flow, most groups here have members.
+    core's invariant, which `core_group_update_groups` enforces with
+    `'The visibility of this group cannot be changed as it currently has
+    members.'`; the freeze is display only (next bullet). Since this modal is
+    reached from a bulk distribution flow, most groups here have members.
   - **Freezing is not a guard.** A frozen element (`_persistantFreeze`) still
     exports what was posted, and a select exports a value outside its options as
     nothing, the same as a value not posted. So `membership_values()` reads the
@@ -575,9 +575,12 @@ reviews).
   rows, and a holder whose own rename is still waiting in the same call gets
   `errornamepending`/`erroridnumberpending` (a group leaves that set once
   reached, unless refused for waiting on another, so both sides of a swap say
-  so). The enrolment keys reach the page only while their column is named in
-  the shown set (`keysloaded`, closed on `[]`); showing the column stores the
-  choice, then reads the rows again. Core builds the key policy message as HTML; `group_rules` returns it as
+  so). The enrolment keys and password-type text fields (the catalogue's
+  `secret` columns) reach the page only while their column is named in the
+  shown set (`keysloaded`, a password cell's `withheld`, closed on `[]`); a
+  password field is no default column and does not arrive shown when new;
+  showing a secret column stores the choice, then reads the rows again
+  (`secretkeys`/`loadedkeys` on the shell). Core builds the key policy message as HTML; `group_rules` returns it as
   plain text, because the table writes messages with `textContent`.
   The save's field vocabulary prefixes every cell (`core_name`, `cf_name`), so a
   custom field whose shortname is a group column cannot be taken for it.
@@ -654,7 +657,8 @@ reviews).
   `autocomplete="new-password"` (owner's decision, 2026-12): the stored value is
   still in the DOM, as in core's own group form, and `moodle/course:managegroups`
   plus the destination-group rule gate the page, the web service and the modal;
-  the input type only keeps it off screen and out of the browser's autofill.
+  the input type only keeps it off screen and out of the browser's autofill, and
+  the value travels only while its column is shown (informative note 1).
 - **The audit report reads the snapshot through windows, and every number in
   it is still a fact about the whole run.** `auditreader` pages group sections
   and participants; the "why here?" lines are built for the displayed window

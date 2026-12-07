@@ -136,6 +136,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the Filters panel and the Columns menu fit the room between their button and the
+  bottom of the window (on open, resize and scroll) instead of running past it; the panel's
+  options scroll and its footer stays in view. The facet search reads "Search 12 groupings" and
+  `Search "Field"`, in sentence case. The `/` shortcut now opens the search on a Moodle page (it
+  waited for any menu of the page, and core's navbar menus always counted). In the group settings
+  dialog the lock sits beside the frozen value in the same row, and "Set a value..." has its close
+  button at the end of its header (2025100622).
 - Bulk edit: the table scrolls in a frame of its own, at most 34rem tall, with the heading row
   held at the top and the first column (the row box and the group) held at the start, so the
   group name stays in sight while scrolling across many columns. A cell reached by Tab or a

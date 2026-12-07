@@ -54,6 +54,9 @@ import {add as addToast} from 'core/toast';
 import {getString} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 
+// The gap kept between a floating layer and the viewport's bottom edge, in pixels.
+const LAYERMARGIN = 8;
+
 const SELECTORS = {
     REGION: '[data-region="local-groupdist-bulkedit"]',
     TBODY: '[data-region="rows"]',
@@ -1475,6 +1478,29 @@ const chooseColumns = (keys, isdefault) => {
 };
 
 /**
+ * Fit a floating layer into the space under its anchor: the room between the layer's own top edge
+ * and the viewport's bottom, less a margin, becomes --lgd-layer-max (the stylesheet's max-height
+ * reads it). Below a floor the layer keeps that floor and the page scrolls instead.
+ *
+ * @param {HTMLElement} layer The open panel or menu.
+ */
+const fitLayer = (layer) => {
+    if (layer.hidden) {
+        return;
+    }
+    const floor = 16 * parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
+    const room = window.innerHeight - layer.getBoundingClientRect().top - LAYERMARGIN;
+    layer.style.setProperty('--lgd-layer-max', Math.max(room, floor) + 'px');
+};
+
+/**
+ * Fit the open Filters panel and Columns menu again, after a resize or a scroll.
+ */
+const fitLayers = () => {
+    document.querySelectorAll(SELECTORS.PANEL + ', ' + SELECTORS.COLUMNMENU).forEach(fitLayer);
+};
+
+/**
  * Open or close the Columns menu.
  *
  * @param {Boolean} open Whether to open it.
@@ -1489,6 +1515,7 @@ const setMenuOpen = (open, refocus) => {
     menu.hidden = !open;
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
+        fitLayer(menu);
         const first = menu.querySelector(SELECTORS.MENUITEM);
         if (first) {
             first.focus();
@@ -1912,6 +1939,7 @@ const setPanelOpen = async(open, refocus) => {
         state.panelopening = false;
     }
     panel.hidden = false;
+    fitLayer(panel);
     const first = [...panel.querySelectorAll('button, input')].find((control) => control.tabIndex >= 0
         && !control.closest('[hidden]'));
     if (first) {
@@ -3075,7 +3103,7 @@ export const init = async() => {
     });
     document.addEventListener('keydown', (event) => {
         if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typingIn(event.target)
-                && !document.querySelector('[role="menu"]:not([hidden])')) {
+                && document.querySelector(SELECTORS.COLUMNMENU).hidden) {
             event.preventDefault();
             setSearchOpen(true, true).catch(Notification.exception);
         }
@@ -3100,6 +3128,9 @@ export const init = async() => {
     });
     measureFooter();
     window.addEventListener('resize', measureFooter);
+    // A layer that hangs from the bar is fitted again whenever the room under it changes.
+    window.addEventListener('resize', fitLayers);
+    window.addEventListener('scroll', fitLayers, true);
     watchFrame(region.querySelector(SELECTORS.GRIDFRAME));
 
     const table = region.querySelector(SELECTORS.TABLE);

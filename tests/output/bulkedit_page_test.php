@@ -18,6 +18,7 @@ namespace local_groupdist\output;
 
 use core_group\customfield\group_handler;
 use local_groupdist\local\bulkedit_columns;
+use local_groupdist\local\bulkedit_widths;
 use local_groupdist\local\fields;
 
 /**
@@ -32,6 +33,7 @@ use local_groupdist\local\fields;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \local_groupdist\output\bulkedit_page
  * @covers     \local_groupdist\local\bulkedit_columns
+ * @covers     \local_groupdist\local\bulkedit_widths
  */
 final class bulkedit_page_test extends \advanced_testcase {
     /**
@@ -985,5 +987,74 @@ final class bulkedit_page_test extends \advanced_testcase {
             $html
         );
         $this->assertStringNotContainsString('&amp;amp;', $html);
+    }
+
+    /**
+     * The shell gives every heading's width: the stored one where the user
+     * gave one, else the default, with each column's default and minimum; the
+     * row action keeps its width and carries no minimum. "Reset column widths"
+     * is disabled with nothing stored and offered once a width is (control).
+     * The rendered page escapes the widths and each handle's name once.
+     *
+     * Changes that must make it fail: reading the stored widths without the
+     * catalogue or without each column's minimum, ignoring them, or a reset
+     * offered with nothing to reset.
+     *
+     * @return void
+     */
+    public function test_the_shell_carries_the_widths_and_the_reset(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        // Renamed before any other field is created: the field generator leaves the handler's fields cached.
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        $seats = fields::get_seats_field();
+        $seats->set('name', 'Vagas & Lugares');
+        $seats->save();
+        fields::reset_field_cache();
+        $keys = $this->three_fields();
+        $room = $keys['room'][1];
+
+        $before = $this->page_context($course, [$group]);
+        $this->assertTrue($before['resetwidthsdisabled']);
+        $widths = json_decode($before['widths'], true);
+        $this->assertSame(['width' => 280, 'default' => 280, 'min' => 200], $widths['group']);
+        $this->assertSame(['width' => 110, 'default' => 110], $widths['actions']);
+
+        // A stored value naming no column of the catalogue leaves nothing to reset.
+        set_user_preference(bulkedit_widths::PREFERENCE, 'cf999999:200,nosuch:300');
+        $forged = $this->page_context($course, [$group]);
+        $this->assertTrue($forged['resetwidthsdisabled']);
+        $this->assertSame($before['widths'], $forged['widths']);
+
+        set_user_preference(bulkedit_widths::PREFERENCE, "group:90,{$room}:333,cf999999:200");
+        $after = $this->page_context($course, [$group]);
+        $this->assertFalse($after['resetwidthsdisabled']);
+        $widths = json_decode($after['widths'], true);
+        $this->assertSame(['width' => 200, 'default' => 280, 'min' => 200], $widths['group']);
+        $this->assertSame(['width' => 333, 'default' => 200, 'min' => 80], $widths[$room]);
+        $this->assertSame(['width' => 160, 'default' => 160, 'min' => 80], $widths['idnumber']);
+        $this->assertArrayNotHasKey('cf999999', $widths);
+        $this->assertArrayNotHasKey('name', $widths);
+        // Every heading the shell draws has a width, and nothing else does.
+        $this->assertEqualsCanonicalizing(
+            array_merge(['group', 'idnumber', 'members', 'actions'], array_column($after['headings'], 'key')),
+            array_keys($widths)
+        );
+
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $after);
+        $this->assertStringContainsString('data-widths="' . s($after['widths']) . '"', $html);
+        $labels = array_column($after['headings'], 'resizelabel', 'key');
+        $this->assertSame('Resize the Vagas & Lugares column', $labels[$keys['seats'][1]]);
+        $this->assertStringContainsString('aria-label="Resize the Vagas &amp; Lugares column"', $html);
+        $this->assertStringNotContainsString('&amp;amp;', $html);
+        $this->assertStringContainsString('aria-label="Resize the Group column"', $html);
+        $this->assertMatchesRegularExpression('/data-action="resetwidths"\s+aria-disabled="false"/', $html);
     }
 }

@@ -137,7 +137,10 @@ columns (group name, enrolment key, free seats, description, picture,
 visibility, participation, group messaging, groupings, created and modified),
 offers three sets (*Distribution*, *Access*, *Identity*) and *Default columns*,
 and remembers each user's choice; a custom field added later appears shown,
-marked *New*. The group's own fields are edited in place under the rules of
+marked *New*. Each column but the row's *Edit* can be resized by dragging the
+handle at its heading's edge, or from the keyboard (Left and Right move it 16
+pixels, Home or a double click restores its default); the widths are kept per
+user, and *Reset column widths* in the **Columns** menu puts every column back. The group's own fields are edited in place under the rules of
 core's group form: the name (required, unique in the course), the ID number
 (unique, and only with `moodle/course:changeidnumber`), the enrolment key (the
 site's key policy, unique in the course, and in the page only while its column
@@ -268,9 +271,11 @@ The plugin keeps personal data in two tables, the audit log:
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group
 memberships of each run into core's `groups_members` table, stamped with its
-component, and stores one user preference, `local_groupdist_bulkedit_columns`
+component, and stores two user preferences, `local_groupdist_bulkedit_columns`
 (the columns the user shows on the bulk edit table and the custom fields the
-user has seen there), kept until the user changes it or is deleted. Upgrading
+user has seen there) and `local_groupdist_bulkedit_widths` (the widths, in
+pixels, the user gave those columns), each kept until the user changes it or is
+deleted, and removed when the plugin is uninstalled. Upgrading
 from an earlier release moves the old `local_groupdist_bulkedit_hiddencols`
 preference into it and removes the old one.
 

@@ -790,6 +790,68 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     }
 }
 
+/* Resizable columns (data-report.md, "Grid" and "Resize handle", D124, D162). bulkedit.js gives the
+   table one <col> per shown column, their sum in --lgd-grid-w and "is-sized"; without JavaScript the
+   table keeps its automatic layout. Only the wide layout reads them: under 721 px the rows are cards.
+   A sized cell clips what overflows, and the clip margin keeps a focus ring and the handle's outer
+   half in sight. The lock popover is fixed and lives outside the table, so no cell clips it. */
+@media (min-width: 721px) {
+    .local-groupdist-bulkedit .local-groupdist-bulktable.is-sized {
+        table-layout: fixed;
+        width: var(--lgd-grid-w);
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-bulktable.is-sized th,
+    .local-groupdist-bulkedit .local-groupdist-bulktable.is-sized td {
+        overflow: clip;
+        overflow-clip-margin: 0.25rem;
+        text-overflow: ellipsis;
+    }
+
+    /* An editor shrinks with its column and never grows past it (the number input is 5.5rem wide). */
+    .local-groupdist-bulkedit .local-groupdist-bulktable.is-sized [data-fieldtype] {
+        max-width: 100%;
+    }
+
+    /* The group's name follows its column's width instead of the automatic layout's 20rem cap. */
+    .local-groupdist-bulkedit .local-groupdist-bulktable.is-sized .local-groupdist-gcell {
+        max-width: none;
+    }
+}
+
+/* The handle on each heading's end edge: 9 px wide, a 1 px line over the middle half, a 3 px stroke the
+   heading's height while hovered, focused or dragged. The heading cell is sticky, which places it. */
+.local-groupdist-bulkedit .local-groupdist-resize {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    z-index: 3;
+    width: 9px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-resize::after {
+    content: "";
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 4px;
+    width: 1px;
+    background: var(--lgd-line);
+}
+
+.local-groupdist-bulkedit .local-groupdist-resize:hover::after,
+.local-groupdist-bulkedit .local-groupdist-resize:focus-visible::after,
+.local-groupdist-bulkedit .local-groupdist-resize.is-active::after {
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 3px;
+    background: var(--lgd-brand-fill);
+}
+
 /* The selection (data-report.md, "Selection variant", D129 to D132, D164, D165): the browser's own
    check box leads the first column, and a selected row sits on brand-tint. The unsaved cell's rule
    below has the same specificity and comes later, so an unsaved cell keeps its tint in a selected row. */

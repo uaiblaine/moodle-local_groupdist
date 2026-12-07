@@ -956,6 +956,8 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_context(\core\context\course::instance($course->id));
         $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
         $this->assertStringContainsString('data-region="optionlabel">A &amp; B</span>', $html);
+        // Columns draws the columns glyph, not the table icon of a View button (D186).
+        $this->assertMatchesRegularExpression('~id="local-groupdist-columnsbutton".*?fa-table-columns~s', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
         $this->assertStringContainsString('data-region="facetsearch"', $html);
     }

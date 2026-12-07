@@ -330,7 +330,7 @@ final class audit_test extends \advanced_testcase {
     }
 
     /**
-     * Pseudonymised rows render as removed participants.
+     * Pseudonymised rows render as a deleted or anonymised user.
      */
     public function test_detail_shows_removed_participant(): void {
         global $DB;

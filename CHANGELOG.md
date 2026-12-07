@@ -136,6 +136,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The distribution log names a participant or an applier who can no longer be identified
+  "Deleted or anonymised user" instead of "Removed participant", which read as somebody who had
+  only left the course. A deleted account and a privacy erasure are stored alike (the account's
+  deletion pseudonymises the log), so one label covers both (2024100727).
 - Bulk edit: the Columns button draws a columns icon (Font Awesome's table-columns, mapped by
   the plugin) instead of the table icon, which reads as a table/cards view switch (2024100724).
 - Bulk edit: the Columns menu is as wide as its widest item (up to 24rem) instead of its

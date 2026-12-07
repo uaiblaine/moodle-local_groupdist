@@ -137,7 +137,9 @@ columns (group name, enrolment key, free seats, description, picture,
 visibility, participation, group messaging, groupings, created and modified),
 offers three sets (*Distribution*, *Access*, *Identity*) and *Default columns*,
 and remembers each user's choice; a custom field added later appears shown,
-marked *New*. Each column but the row's *Edit* can be resized by dragging the
+marked *New*. A password-type text field is the exception, like the enrolment
+key: it is no default column, arrives hidden, and its values are in the page
+only while its column is shown. Each column but the row's *Edit* can be resized by dragging the
 handle at its heading's edge, or from the keyboard (Left and Right move it 16
 pixels, Home or a double click restores its default); the widths are kept per
 user, and *Reset column widths* in the **Columns** menu puts every column back. The group's own fields are edited in place under the rules of

@@ -294,7 +294,13 @@
         </div>
     </div>
 
-    <div class="table-responsive card local-groupdist-tablewrap">
+    {{!
+        The Design System's grid frame (data-report.md, "Grid", D124): it scrolls both ways at
+        most 34rem tall, never the page, with the heading row and the first column sticky. The
+        dock stays outside it, sticky to the window, so the page keeps the dock's reservation and
+        bulkedit.js gives the frame its own for the heading and the first column.
+    }}
+    <div class="local-groupdist-tablewrap" data-region="gridframe">
         <table class="table generaltable local-groupdist-bulktable mb-0">
             <thead>
                 <tr>

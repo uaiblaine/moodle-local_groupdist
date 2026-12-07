@@ -136,6 +136,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the Columns button draws a columns icon (Font Awesome's table-columns, mapped by
+  the plugin) instead of the table icon, which reads as a table/cards view switch (2026042025).
 - Bulk edit: the Columns menu is as wide as its widest item (up to 24rem) instead of its
   16rem minimum, so a hint such as "Edit in the first column" no longer squeezes its column's
   name onto three lines (2026042024).

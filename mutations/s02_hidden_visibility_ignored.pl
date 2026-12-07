@@ -1,2 +1,2 @@
-# Participation and messaging are accepted on under a visibility that hides the membership.
-s/if \(group_rules::hides_membership\(\$visibility\)\) \{/if (false) {/;
+# Participation is accepted on under a visibility that hides the membership.
+s/            if \(self::hides_membership\(\$visibility\)\) \{/            if (false) {/;

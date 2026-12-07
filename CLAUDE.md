@@ -504,6 +504,14 @@ reviews).
     `core_group_update_groups` throws `'The visibility of this group cannot be
     changed as it currently has members.'`) — and since this modal is reached
     from a bulk distribution flow, most groups here have members.
+  - **Freezing is not a guard.** A frozen element (`_persistantFreeze`) still
+    exports what was posted, and a select exports a value outside its options as
+    nothing, the same as a value not posted. So `membership_values()` reads the
+    three settings from the raw post, `validation()` and
+    `process_dynamic_submission()` both ask
+    `group_rules::membership_settings_errors()` (the save again under the
+    members of that moment), and `definition_after_data()` sets the stored
+    values before freezing (audit round 4, F-12/F-13).
 - **Two deliberate divergences from core's group form, both safety.** The
   picture upload is validated: core accepts any file and lets
   `process_new_icon()` fail, and that failure path **deletes the group's

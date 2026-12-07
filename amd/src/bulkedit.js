@@ -893,7 +893,43 @@ const measureFooter = () => {
     const region = document.querySelector(SELECTORS.REGION);
     const footer = document.getElementById('sticky-footer');
     const sticks = footer && ['fixed', 'sticky'].includes(window.getComputedStyle(footer).position);
-    region.style.setProperty('--lgd-footer-h', (sticks ? footer.offsetHeight : 0) + 'px');
+    const height = sticks ? footer.offsetHeight : 0;
+    region.style.setProperty('--lgd-footer-h', height + 'px');
+    return height;
+};
+
+/**
+ * The element the page scrolls in: Boost's #page under the drawers layout, else the document.
+ *
+ * @param {Element} element An element inside the page.
+ * @returns {Element} Its nearest scrolling ancestor.
+ */
+const scroller = (element) => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+        const overflow = window.getComputedStyle(node).overflowY;
+        if (['auto', 'scroll'].includes(overflow) && node.scrollHeight > node.clientHeight) {
+            return node;
+        }
+    }
+    return document.scrollingElement || document.documentElement;
+};
+
+/**
+ * While the dock shows, keep the strip it and core's sticky footer cover out of
+ * scrolling's reach: a row brought into view, by Tab or by a click, then lands
+ * above the dock instead of under it (WCAG 2.4.11, focus not obscured).
+ *
+ * @param {Element} dock The dock.
+ * @param {Number} footer The sticky footer's height, 0 when it does not stick.
+ */
+const reserveDockSpace = (dock, footer) => {
+    const target = scroller(dock);
+    if (dock.hidden) {
+        target.style.removeProperty('scroll-padding-bottom');
+        return;
+    }
+    // The dock's own height, the footer under it, and the 12 px gap on either side of the dock.
+    target.style.setProperty('scroll-padding-bottom', (dock.offsetHeight + footer + 24) + 'px');
 };
 
 /**
@@ -920,11 +956,13 @@ const drawSelection = async() => {
     const dock = region.querySelector(SELECTORS.DOCK);
     if (count === 0) {
         dock.hidden = true;
+        reserveDockSpace(dock, 0);
         return;
     }
     region.querySelector(SELECTORS.DOCKCOUNT).textContent = await getString('selectedonpage', 'local_groupdist', count);
-    measureFooter();
+    const footer = measureFooter();
     dock.hidden = false;
+    reserveDockSpace(dock, footer);
 };
 
 /**

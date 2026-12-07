@@ -145,6 +145,35 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * While the dock shows, its strip and the sticky footer's are scroll
+     * padding of the page's scroller, so a row brought into view by Tab or a
+     * click is not left under the dock (WCAG 2.4.11); the padding goes with
+     * the dock.
+     *
+     * Changes that must make it fail: dropping the reservation when the dock
+     * shows; leaving it in place once the dock is hidden.
+     *
+     * @return void
+     */
+    public function test_the_dock_keeps_its_strip_out_of_scrolling_reach(): void {
+        $draw = $this->function_body('drawSelection');
+        $this->assertMatchesRegularExpression(
+            '/dock\.hidden = true;\s*reserveDockSpace\(dock, 0\);\s*return;/',
+            $draw
+        );
+        $this->assertMatchesRegularExpression(
+            '/const footer = measureFooter\(\);\s*dock\.hidden = false;\s*reserveDockSpace\(dock, footer\);/',
+            $draw
+        );
+        $reserve = $this->function_body('reserveDockSpace');
+        $this->assertStringContainsString("target.style.removeProperty('scroll-padding-bottom');", $reserve);
+        $this->assertStringContainsString(
+            "target.style.setProperty('scroll-padding-bottom', (dock.offsetHeight + footer + 24) + 'px');",
+            $reserve
+        );
+    }
+
+    /**
      * The selection belongs to the page on screen: another scope, search,
      * filter, sort, page or page size empties it, and a re-read of the same
      * page keeps only the rows it still draws.

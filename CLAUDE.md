@@ -605,6 +605,27 @@ reviews).
   markup inside the page, not `core/modal`: a press outside must close it only
   while it holds no choice. The dock's `bottom` adds core's sticky footer's
   height, measured into `--lgd-footer-h`.
+- **The bulk edit bar is the Design System's filter bar, and its hooks are `data-*`, not
+  classes.** `bulkedit.js` finds the scope (`data-region="scope"`, drawn only while groups are
+  selected, so every listener on it is guarded), the count, Filters (`data-action="filters"`, its
+  name carries the count in force because the badge is `aria-hidden`), Columns, the search box
+  (`data-region="searchbox"`, drawn open by the server and folded by the script: Behat opens it with
+  "Search groups by name" first) and the panel's options (`data-action="facetoption"`, buttons with
+  `aria-checked` in a radio group or `aria-pressed`; there are no inputs to `change`). The panel's
+  draft and "Show N" keep their meaning; a searched list (Groupings always) has no "Any" row, so
+  pressing its chosen row releases it. The panel hangs from the bar, and the chips row is the bar's
+  sibling, so the panel never drops below the chips. The scope's thumb is positioned inline from
+  `offsetLeft` (the RTL pass would flip a stylesheet `left`), and every keyframe move is vertical or a
+  logical margin for the same reason.
+- **The lock popover has two callers and one home.** `openLockPopover()` serves the table's lock and
+  the settings modal's (`local_groupdist/form_lock`, added after each frozen setting by
+  `group_settings_form::add_lock_buttons()`, once however often the late definition runs); the modal's
+  lock carries the facts the table reads from its row (`lockFacts()`). While open from the modal the
+  popover moves into the modal's root (D181: core's dialog sits above z 1040, and its focus lock
+  traps there); `closeLockPopover()` always puts it back into the page, and the modal's root closes
+  it on Escape (capture) and on `ModalEvents.hidden`, since ModalForm destroys the root on hide. The
+  popover's own Escape stops propagation, or core's modal would close with it. The tokens are
+  declared on `.local-groupdist-pop` and `.local-groupdist-formlock` as well as the page root.
 - **Bulk edit saves are payload-bounded by design**: only dirty cells travel,
   the client slices sequential chunks of 100 and `save_group_fields` rejects
   calls above `MAX_CHANGES` (200). Partial cell saves are safe because

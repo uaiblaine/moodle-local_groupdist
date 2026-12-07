@@ -136,6 +136,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: a course without groupings has no *Groupings* filter (its "No grouping" held every
+  group, and its search read "Search 0 groupings"). In the group settings dialog the
+  participation lock sits beside the help button instead of inside the checkbox's label, so
+  a screen reader no longer reads the lock's name as part of the setting (2025100623).
 - Bulk edit: the Filters panel and the Columns menu fit the room between their button and the
   bottom of the window (on open, resize and scroll) instead of running past it; the panel's
   options scroll and its footer stays in view. The facet search reads "Search 12 groupings" and

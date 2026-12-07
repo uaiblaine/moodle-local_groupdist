@@ -1,0 +1,49 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_groupdist/form_lock
+
+    The lock button the group settings modal draws after a frozen visibility
+    or participation: the table's lock button (bulkedit_corecell), carrying
+    the facts the table reads from the row, so bulkedit.js opens the same
+    popover from either. aria-controls is set by the script when the popover
+    opens, as the popover is not part of this form.
+
+    Context variables required for this template:
+    * lockkind string visibility or participation.
+    * label string The button's name, "Why {setting} is locked for {group}", plain.
+    * groupid int The group id.
+    * groupname string The group name, plain.
+    * members int How many members the group has.
+    * visibility int The group's stored visibility.
+
+    Example context (json):
+    {
+        "lockkind": "visibility",
+        "label": "Why visibility is locked for Ana & Bruno",
+        "groupid": 7,
+        "groupname": "Ana & Bruno",
+        "members": 12,
+        "visibility": 0
+    }
+}}
+<span class="local-groupdist-formlock">
+    <button type="button" class="local-groupdist-lockbtn local-groupdist-tip" data-action="explainlock"
+            data-lockkind="{{lockkind}}" data-groupid="{{groupid}}" data-groupname="{{groupname}}"
+            data-members="{{members}}" data-visibility="{{visibility}}" aria-expanded="false" aria-label="{{label}}"
+            data-local-groupdist-tip="{{#str}} locktooltip, local_groupdist {{/str}}">{{#pix}} t/locked, core {{/pix}}</button>
+</span>

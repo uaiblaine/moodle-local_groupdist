@@ -199,8 +199,9 @@ class bulkedit_page implements \renderable, \templatable {
                 'isnumber' => $isnumber,
                 'istext' => $type === 'text',
                 /* A password-type text field stays inline-editable (core's own group
-                   form puts the stored value in a password input too), drawn as one. */
-                'ispassword' => $type === 'text' && !empty($field->get_configdata_property('ispassword')),
+                   form puts the stored value in a password input too), drawn as one,
+                   and its value travels only while its column is shown ({@see build_row()}). */
+                'ispassword' => bulkedit_columns::is_password_field($field),
                 'isselect' => $type === 'select',
                 'ischeckbox' => $type === 'checkbox',
                 'isreadonly' => $computed || !in_array($type, self::INLINE_TYPES, true),
@@ -572,7 +573,9 @@ class bulkedit_page implements \renderable, \templatable {
             $checked = false;
             $sortvalue = '';
             $options = array_map(fn(array $option): array => $option + ['selected' => false], $column['options']);
-            if ($data) {
+            // A password reaches the page only while its column is named shown, as the keys do: [] loads none.
+            $withheld = $column['ispassword'] && !in_array($column['key'], $shown, true);
+            if ($data && !$withheld) {
                 $value = $data->get_value();
                 if ($column['isnumber']) {
                     $rawvalue = ($value === null || $value === '') ? '' : (string) (float) $value;
@@ -623,6 +626,8 @@ class bulkedit_page implements \renderable, \templatable {
                 'empty' => $column['isseats'] && $rawvalue === '',
                 'sortvalue' => $sortvalue,
                 'sorttype' => self::field_sort_type($column),
+                // No editor and no value: the client reads the rows again when the column is shown.
+                'withheld' => $withheld,
             ]);
         }
 
@@ -892,6 +897,10 @@ class bulkedit_page implements \renderable, \templatable {
         $selectedids = array_map(fn(\stdClass $group): int => (int) $group->id, $this->groups);
         // The fields "Set a value..." offers: every column the table draws as an editor for this user.
         $bulkfields = [];
+        $secretkeys = array_values(array_column(
+            array_filter($catalogue, fn(array $column): bool => $column['secret']),
+            'key'
+        ));
         foreach ($catalogue as $column) {
             if (!$column['editable']) {
                 continue;
@@ -901,8 +910,8 @@ class bulkedit_page implements \renderable, \templatable {
                 'key' => $column['key'],
                 'label' => $column['label'],
                 'field' => $field ? $field['field'] : 'core_' . $column['key'],
-                // The keys are editors only while the page holds them ({@see editor()}).
-                'needskeys' => $column['key'] === 'enrolmentkey',
+                // A secret column's cells are editors only while the page holds its values ({@see build_row()}).
+                'secret' => $column['secret'],
             ];
         }
 
@@ -937,7 +946,9 @@ class bulkedit_page implements \renderable, \templatable {
             'seatslabel' => fields::get_seats_label(),
             'seatsshortname' => fields::SHORTNAME_SEATS,
             'nameedit' => in_array('name', $shown, true),
-            'keysloaded' => in_array('enrolmentkey', $shown, true),
+            // The secret columns, and those whose values this page holds: the stored choice names them shown.
+            'secretkeys' => implode(',', $secretkeys),
+            'loadedkeys' => implode(',', array_values(array_intersect($secretkeys, $shown))),
             'lockpopover' => self::lock_popover_context(),
             // Plain JSON, escaped once by the template's double stash; bulkedit.js parses the attribute.
             'widths' => json_encode($widths),

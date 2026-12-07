@@ -93,6 +93,53 @@ final class bulkedit_columns_test extends \advanced_testcase {
     }
 
     /**
+     * A password-type text field is no default column and does not arrive
+     * shown when it is new, as the enrolment key is no default column: its
+     * value reaches the page only while its column is named shown. A new plain
+     * field arrives shown under the same choice (control).
+     *
+     * Changes that must make it fail: dropping the secret test from
+     * default_keys() or from read()'s new-field arm.
+     *
+     * @return void
+     */
+    public function test_a_password_field_is_shown_only_when_chosen(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $ids = $this->fields();
+        $cfgenerator = $this->getDataGenerator()->get_plugin_generator('core_customfield');
+        $category = $cfgenerator->create_category(['component' => 'core_group', 'area' => 'group', 'itemid' => 0]);
+        $make = fn(string $shortname, int $ispassword): int => (int) $cfgenerator->create_field([
+            'categoryid' => $category->get('id'),
+            'type' => 'text',
+            'shortname' => $shortname,
+            'configdata' => ['ispassword' => $ispassword, 'maxlength' => 255],
+        ])->get('id');
+        $pin = bulkedit_columns::field_key($make('pin', 1));
+        $desk = bulkedit_columns::field_key($make('desk', 0));
+        $catalogue = bulkedit_columns::catalogue(\core\context\course::instance($course->id));
+        $secret = array_column($catalogue, 'secret', 'key');
+        $this->assertTrue($secret[$pin]);
+        $this->assertTrue($secret['enrolmentkey']);
+        $this->assertFalse($secret[$desk]);
+
+        $this->assertNotContains($pin, bulkedit_columns::default_keys($catalogue));
+        $this->assertContains($desk, bulkedit_columns::default_keys($catalogue));
+        $this->assertNotContains($pin, bulkedit_columns::read($catalogue)['shown']);
+
+        // Both fields are new to a user who knows only the earlier ones.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'members;' . implode(',', $ids));
+        $read = bulkedit_columns::read($catalogue);
+        $this->assertNotContains($pin, $read['shown']);
+        $this->assertContains($desk, $read['shown']);
+
+        // Control: named shown, it is shown.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'members,' . $pin . ';*');
+        $this->assertContains($pin, bulkedit_columns::read($catalogue)['shown']);
+    }
+
+    /**
      * Group messaging is offered only where core lets the user manage group
      * conversations: not with site messaging off, and then the Access set
      * leaves it out. With messaging on it is offered (control).
@@ -302,6 +349,7 @@ final class bulkedit_columns_test extends \advanced_testcase {
      * The legacy hidden columns become the default minus those, Seats and
      * unknown keys left out; a user with nothing hidden keeps "default"; a user
      * who already has the new preference keeps it. Every legacy row is gone.
+     * A password field is no default column, so the hider does not get it shown.
      *
      * @return void
      */
@@ -309,6 +357,14 @@ final class bulkedit_columns_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         $ids = $this->fields();
+        $cfgenerator = $this->getDataGenerator()->get_plugin_generator('core_customfield');
+        $category = $cfgenerator->create_category(['component' => 'core_group', 'area' => 'group', 'itemid' => 0]);
+        $ids['pin'] = (int) $cfgenerator->create_field([
+            'categoryid' => $category->get('id'),
+            'type' => 'text',
+            'shortname' => 'pin',
+            'configdata' => ['ispassword' => 1, 'maxlength' => 255],
+        ])->get('id');
         $hider = $this->getDataGenerator()->create_user();
         $nothing = $this->getDataGenerator()->create_user();
         $chosen = $this->getDataGenerator()->create_user();

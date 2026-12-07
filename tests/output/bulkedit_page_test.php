@@ -888,6 +888,27 @@ final class bulkedit_page_test extends \advanced_testcase {
     }
 
     /**
+     * A course without groupings has no Groupings facet: its "No grouping"
+     * would hold every group and its search would find nothing. The first
+     * grouping brings the facet back.
+     *
+     * @return void
+     */
+    public function test_no_groupings_facet_without_a_grouping(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+
+        $keys = array_column($this->page_context($course, [$group])['facets'], 'key');
+        $this->assertNotContains('grouping', $keys);
+        $this->assertContains('picture', $keys);
+
+        $this->getDataGenerator()->create_grouping(['courseid' => $course->id]);
+        $this->assertContains('grouping', array_column($this->page_context($course, [$group])['facets'], 'key'));
+    }
+
+    /**
      * The Filters panel offers the facets of the brief, the groupings by
      * plain name escaped once, and every custom select and check box field;
      * the headings say which columns sort, never a secret or an image.

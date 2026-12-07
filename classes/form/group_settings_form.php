@@ -228,10 +228,13 @@ class group_settings_form extends dynamic_form {
      * the setting is locked and how to change it.
      *
      * Core's templates print a frozen select's chosen option text, and a frozen
-     * checkbox's text, unescaped; the button is appended to that text, so the
-     * frozen element keeps posting exactly what it posted alone (the hidden
-     * input of the select, the frozen value of the checkbox) and no row is
-     * added or moved.
+     * checkbox's help button, unescaped; the button is appended to that markup,
+     * so the frozen element keeps posting exactly what it posted alone (the
+     * hidden input of the select, the frozen value of the checkbox) and no row
+     * is added or moved. The checkbox's lock goes beside its help button, not
+     * into its text: core prints the text in the checkbox's label (or its
+     * aria-describedby), and the lock's name would be read as part of the
+     * setting's.
      *
      * @param \stdClass $group The group record.
      * @param \core\context\course $context The course.
@@ -268,7 +271,7 @@ class group_settings_form extends dynamic_form {
         }
 
         $checkbox = $mform->getElement('participation');
-        $checkbox->setText($checkbox->getText() . ' ' . $buttons['participation']);
+        $checkbox->_helpbutton = $buttons['participation'] . ' ' . $checkbox->getHelpButton();
     }
 
     /**

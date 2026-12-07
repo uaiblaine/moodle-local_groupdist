@@ -377,12 +377,14 @@
 
     {{!
         "Set a value..." (data-report.md, "Bulk dock", D135): core's modal look,
-        drawn inside the page so its tokens reach it. It stages one value as
+        drawn inside the page so its tokens reach it. The wrapper carries "modal":
+        Bootstrap 5 declares the background, border and padding of .modal-content
+        as variables on .modal, and without it the dialog is drawn bare. It stages one value as
         unsaved edits on the selected rows whose cell is editable; nothing is
         written until "Save changes". The value editor is drawn by bulkedit.js
         with the partial the cells use for that field.
     }}
-    <div class="local-groupdist-dialogwrap" data-region="setvaluedialog" hidden>
+    <div class="local-groupdist-dialogwrap modal" data-region="setvaluedialog" hidden>
         <div class="local-groupdist-dialogbackdrop" data-region="setvaluebackdrop"></div>
         <div class="modal-dialog local-groupdist-dialog" id="local-groupdist-setvalue" role="dialog" aria-modal="true"
              aria-labelledby="local-groupdist-setvalue-title">

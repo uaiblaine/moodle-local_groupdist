@@ -32,8 +32,9 @@ use local_groupdist\local\runlog;
  * field values, cohort and group membership flags), the planned group and
  * the write outcome. Deletion requests pseudonymise the rows (userid zeroed,
  * values blanked) instead of removing them, so run counts and group
- * compositions stay intact for the remaining participants. The bulk edit
- * column preference is the other personal data the plugin keeps itself.
+ * compositions stay intact for the remaining participants. The two bulk
+ * edit preferences (the columns shown and their widths) are the other
+ * personal data the plugin keeps itself.
  *
  * A run's warnings can name a rule value (the value a keep-apart rule could
  * not spread, the value of a keep-together cluster that was split). Such a
@@ -87,6 +88,10 @@ class provider implements
         $collection->add_user_preference(
             \local_groupdist\local\bulkedit_columns::PREFERENCE,
             'privacy:metadata:preference:bulkeditcols'
+        );
+        $collection->add_user_preference(
+            \local_groupdist\local\bulkedit_widths::PREFERENCE,
+            'privacy:metadata:preference:bulkeditwidths'
         );
 
         $collection->add_subsystem_link('core_group', [], 'privacy:metadata:core_group');
@@ -290,20 +295,21 @@ class provider implements
     }
 
     /**
-     * Export the user preference.
+     * Export the user preferences that are set.
      *
      * @param int $userid The user id.
      * @return void
      */
     public static function export_user_preferences(int $userid): void {
-        $value = get_user_preferences(\local_groupdist\local\bulkedit_columns::PREFERENCE, null, $userid);
-        if ($value !== null) {
-            writer::export_user_preference(
-                'local_groupdist',
-                \local_groupdist\local\bulkedit_columns::PREFERENCE,
-                $value,
-                get_string('privacy:metadata:preference:bulkeditcols', 'local_groupdist')
-            );
+        $preferences = [
+            \local_groupdist\local\bulkedit_columns::PREFERENCE => 'privacy:metadata:preference:bulkeditcols',
+            \local_groupdist\local\bulkedit_widths::PREFERENCE => 'privacy:metadata:preference:bulkeditwidths',
+        ];
+        foreach ($preferences as $name => $description) {
+            $value = get_user_preferences($name, null, $userid);
+            if ($value !== null) {
+                writer::export_user_preference('local_groupdist', $name, $value, get_string($description, 'local_groupdist'));
+            }
         }
     }
 }

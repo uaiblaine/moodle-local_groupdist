@@ -6,8 +6,9 @@ implemented (2026100516), stage 2 (inline editing of the group's own fields unde
 popover, the save's `field` vocabulary) is implemented (2026100517) except the lock popover inside the
 settings modal, stage 3 (the rows web service, the client model with search, filters, sort, paging and
 the status line, "Apply to all" over the filtered rows) is implemented (2026100518), and stage 4 (the selection, the
-bulk dock and "Set a value…", which replace the Seats card) is implemented (2026100519); what stays open is the lock
-popover inside the settings modal and O10 (resizable columns)**. A custom field's column key is `cf<id>`, so the stored
+bulk dock and "Set a value…", which replace the Seats card) is implemented (2026100519), and O10 (resizable columns
+whose widths are kept per user) is implemented (2026100523); what stays open is the lock popover inside the settings
+modal**. A custom field's column key is `cf<id>`, so the stored
 preference stays within its 1333 characters; the save's `field` names of section 5 are a separate vocabulary. Mockup:
 [`mockups/bulk-edit-columns.html`](mockups/bulk-edit-columns.html). It is live: the filter bar, the Filters
 panel, the Columns menu, sorting, the pager, inline editing, selection with the dock and a simulated save all

@@ -747,11 +747,12 @@ class bulkedit_page implements \renderable, \templatable {
 
     /**
      * The Filters panel's facets: each with its options, counted by the client
-     * over the rows it loaded. A facet whose options are many is searched.
+     * over the rows it loaded. Groupings, whose number the course decides, and
+     * any facet whose options are many are a search above a list of check rows.
      *
      * @param \core\context\course $context The course.
      * @param array $columns Field column descriptors from {@see get_field_columns()}.
-     * @return array List of facets: key, label, multi, searchable, options (value, label).
+     * @return array List of facets: key, label, multi, searchable, options (value, label, isany).
      */
     protected function facets(\core\context\course $context, array $columns): array {
         $str = fn(string $id, $a = null): string => get_string($id, 'local_groupdist', $a);
@@ -801,12 +802,12 @@ class bulkedit_page implements \renderable, \templatable {
                 'options' => array_merge($choices($any), $choices($options))];
         }
         foreach ($facets as &$facet) {
-            // The Design System's filter panel searches a list longer than eight choices.
-            $facet['searchable'] = count($facet['options']) > 9;
-            $facet['options'] = array_map(fn(array $option): array => $option + [
-                'isany' => $option['value'] === '',
-                'id' => 'local-groupdist-facet-' . $facet['key'] . '-' . ($option['value'] === '' ? 'any' : $option['value']),
-            ], $facet['options']);
+            // The Design System's filter panel searches a list longer than eight choices, and Groupings always.
+            $facet['searchable'] = $facet['key'] === 'grouping' || count($facet['options']) > 9;
+            $facet['options'] = array_map(
+                fn(array $option): array => $option + ['isany' => $option['value'] === ''],
+                $facet['options']
+            );
         }
         return $facets;
     }

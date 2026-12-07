@@ -31,7 +31,8 @@
       idhidden, membershidden, cells); idcell and a core cell are
       local_groupdist/bulkedit_corecell contexts (iscore, field when editable),
       a custom field cell is a local_groupdist/bulkedit_fieldeditor context
-      with key, field, shortname, label, isreadonly and displayvalue besides;
+      with key, field, shortname, label, isreadonly, displayvalue and withheld
+      (a password whose column is not shown: no value and no editor) besides;
       selectlabel names the row box of the selection, which bulkedit.js checks
 
     Example context (json):
@@ -86,6 +87,7 @@
                     "displayvalue": "",
                     "checked": false,
                     "empty": false,
+                    "withheld": false,
                     "options": []
                 },
                 {
@@ -164,8 +166,12 @@
             {{/iscore}}
             {{^iscore}}
             <td data-colkey="{{key}}" data-shortname="{{shortname}}" data-label="{{label}}"
-                {{^isreadonly}}data-field="{{field}}"{{/isreadonly}}
+                {{^isreadonly}}{{^withheld}}data-field="{{field}}"{{/withheld}}{{/isreadonly}}
                 class="{{#empty}}table-warning{{/empty}}{{#hidden}} local-groupdist-colhidden{{/hidden}}">
+                {{#withheld}}
+                <span class="local-groupdist-coretext text-muted">{{#str}} passwordreload, local_groupdist {{/str}}</span>
+                {{/withheld}}
+                {{^withheld}}
                 {{> local_groupdist/bulkedit_fieldeditor }}
                 {{#isreadonly}}
                 <span class="local-groupdist-readonly small">{{{displayvalue}}}</span>
@@ -173,6 +179,7 @@
                 {{^isreadonly}}
                 <span class="local-groupdist-editedmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
                 {{/isreadonly}}
+                {{/withheld}}
             </td>
             {{/iscore}}
             {{/cells}}

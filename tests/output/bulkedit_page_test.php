@@ -394,8 +394,13 @@ final class bulkedit_page_test extends \advanced_testcase {
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
         $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
-        $this->create_group_field('text', 'secret', ['ispassword' => 1, 'maxlength' => 255]);
+        $secretfield = $this->create_group_field('text', 'secret', ['ispassword' => 1, 'maxlength' => 255]);
         $this->create_group_field('text', 'room', ['ispassword' => 0, 'maxlength' => 255]);
+        // A password field is in the page only while its column is shown.
+        set_user_preference(
+            bulkedit_columns::PREFERENCE,
+            'members,' . bulkedit_columns::field_key((int) $secretfield->get('id')) . ';*'
+        );
 
         $columns = array_column(bulkedit_page::get_field_columns(), null, 'shortname');
         $this->assertTrue($columns['secret']['ispassword']);
@@ -878,13 +883,61 @@ final class bulkedit_page_test extends \advanced_testcase {
         set_user_preference(bulkedit_columns::PREFERENCE, 'name,members;*');
         $html = $render();
         $this->assertStringNotContainsString($key, $html);
-        $this->assertStringContainsString('data-keysloaded="0"', $html);
+        $this->assertStringContainsString('data-loadedkeys=""', $html);
 
         // Control: with the column shown, the key is the editor's value.
         set_user_preference(bulkedit_columns::PREFERENCE, 'name,members,enrolmentkey;*');
         $html = $render();
         $this->assertStringContainsString('value="' . $key . '"', $html);
         $this->assertStringContainsString('type="password"', $html);
+    }
+
+    /**
+     * A password-type text field is in the rendered page only while its column
+     * is shown, as the enrolment key is: hidden, its cell is no editor and
+     * carries no value, and "Set a value..." marks it as needing the column.
+     * Shown, the page holds it as a password editor (control).
+     *
+     * Changes that must make it fail: filling the cell whatever the stored
+     * choice, or drawing a withheld cell as an editor (the save would then
+     * read its empty value as a change).
+     *
+     * @return void
+     */
+    public function test_a_password_field_is_in_the_page_only_while_shown(): void {
+        global $PAGE;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $pin = $this->create_group_field('text', 'pin', ['ispassword' => 1, 'maxlength' => 255]);
+        group_handler::create()->instance_form_save((object) ['id' => $group->id, 'customfield_pin' => 'Pin-Secret-73']);
+        $pinkey = bulkedit_columns::field_key((int) $pin->get('id'));
+        $PAGE->set_url('/local/groupdist/bulkedit.php');
+        $PAGE->set_context(\core\context\course::instance($course->id));
+        $renderer = $PAGE->get_renderer('core');
+
+        $cell = function (string $html): string {
+            $this->assertSame(1, preg_match('/<td data-colkey="cf\d+" data-shortname="pin"[^>]*>/', $html, $match));
+            return $match[0];
+        };
+
+        set_user_preference(bulkedit_columns::PREFERENCE, 'name,members;*');
+        $html = $this->render_page($renderer, $course, [$group]);
+        $this->assertStringNotContainsString('Pin-Secret-73', $html);
+        $this->assertStringNotContainsString('data-field=', $cell($html));
+        $this->assertStringContainsString('data-loadedkeys=""', $html);
+        $this->assertMatchesRegularExpression(
+            '/<option value="cf_pin" data-colkey="' . $pinkey . '" data-secret="1">/',
+            $html
+        );
+
+        // Control: with the column shown, the password is the editor's value.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'name,members,' . $pinkey . ';*');
+        $html = $this->render_page($renderer, $course, [$group]);
+        $this->assertStringContainsString('value="Pin-Secret-73"', $html);
+        $this->assertStringContainsString('data-field="cf_pin"', $cell($html));
+        $this->assertStringContainsString('data-loadedkeys="' . $pinkey . '"', $html);
     }
 
     /**
@@ -1044,7 +1097,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         $html = $this->render_page($PAGE->get_renderer('core'), $course, [$group]);
         $this->assertStringContainsString('<span class="visually-hidden">Select Ana &amp; Bruno</span>', $html);
         $this->assertMatchesRegularExpression(
-            '/<option value="core_enrolmentkey" data-colkey="enrolmentkey" data-needskeys="1">/',
+            '/<option value="core_enrolmentkey" data-colkey="enrolmentkey" data-secret="1">/',
             $html
         );
         $this->assertStringNotContainsString('&amp;amp;', $html);

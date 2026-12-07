@@ -203,6 +203,68 @@ final class get_bulkedit_rows_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * A password-type text field's value travels only while the stored choice
+     * shows its column, as the enrolment key does: not under the default
+     * columns, which leave such a field out, nor under a choice that hides it.
+     * A plain text field beside it travels under the same calls (control), and
+     * so does the password once its column is stored as shown.
+     *
+     * Changes that must make it fail: filling a password cell whatever the
+     * stored choice, or putting password fields back in the default columns.
+     *
+     * @return void
+     */
+    public function test_a_password_field_travels_only_while_its_column_is_stored_as_shown(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        [$course, $groups] = $this->make_course(['Group A']);
+        $cfgenerator = $this->getDataGenerator()->get_plugin_generator('core_customfield');
+        $category = $cfgenerator->create_category(['component' => 'core_group', 'area' => 'group', 'itemid' => 0]);
+        $pin = $cfgenerator->create_field([
+            'categoryid' => $category->get('id'),
+            'type' => 'text',
+            'shortname' => 'pin',
+            'configdata' => ['ispassword' => 1, 'maxlength' => 255],
+        ]);
+        $room = $cfgenerator->create_field([
+            'categoryid' => $category->get('id'),
+            'type' => 'text',
+            'shortname' => 'room',
+            'configdata' => ['ispassword' => 0, 'maxlength' => 255],
+        ]);
+        group_handler::create()->instance_form_save((object) [
+            'id' => $groups[0]->id,
+            'customfield_pin' => 'Pin-Secret-73',
+            'customfield_room' => 'Room-Plain-41',
+        ]);
+        $pinkey = bulkedit_columns::field_key((int) $pin->get('id'));
+        $roomkey = bulkedit_columns::field_key((int) $room->get('id'));
+        $cells = function (array $response): array {
+            $this->assertFalse($response['error'], json_encode($response['exception'] ?? ''));
+            return array_column($response['data']['rows'][0]['cells'], null, 'key');
+        };
+
+        // The default columns: the plain field travels, the password does not.
+        unset_user_preference(bulkedit_columns::PREFERENCE);
+        $response = $this->call((int) $course->id, 'all');
+        $this->assertStringNotContainsString('Pin-Secret-73', json_encode($response['data']));
+        $this->assertSame('Room-Plain-41', $cells($response)[$roomkey]['value']);
+        $this->assertTrue($cells($response)[$pinkey]['withheld']);
+
+        // A choice that hides it, with the field known.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'members,' . $roomkey . ';*');
+        $response = $this->call((int) $course->id, 'all');
+        $this->assertStringNotContainsString('Pin-Secret-73', json_encode($response['data']));
+        $this->assertSame('Room-Plain-41', $cells($response)[$roomkey]['value']);
+
+        // Control: with the column stored as shown, the password is the editor's value.
+        set_user_preference(bulkedit_columns::PREFERENCE, 'members,' . $roomkey . ',' . $pinkey . ';*');
+        $response = $this->call((int) $course->id, 'all');
+        $this->assertSame('Pin-Secret-73', $cells($response)[$pinkey]['value']);
+        $this->assertFalse($cells($response)[$pinkey]['withheld']);
+    }
+
+    /**
      * An unknown scope is refused before anything is read; both known ones answer (control).
      *
      * Changes that must make it fail: dropping the scope allowlist (an unknown scope then reads as "selected").

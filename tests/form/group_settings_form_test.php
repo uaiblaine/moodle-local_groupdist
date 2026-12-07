@@ -820,6 +820,9 @@ final class group_settings_form_test extends \advanced_testcase {
      * @return array The response of call_external_function().
      */
     private function call_modal(int $groupid, array $submitted = []): array {
+        global $OUTPUT;
+        // Each call runs on a new page, which only a bootstrap renderer initialises (as in a request).
+        $OUTPUT = new \bootstrap_renderer();
         $_POST['sesskey'] = sesskey();
         $data = ['groupid' => $groupid] + $submitted;
         if ($submitted) {
@@ -830,6 +833,197 @@ final class group_settings_form_test extends \advanced_testcase {
             'form' => group_settings_form::class,
             'formdata' => http_build_query($data, '', '&'),
         ]);
+    }
+
+    /**
+     * The values a browser posts for a group's settings dialog, untouched.
+     *
+     * @param \stdClass $group The stored group row.
+     * @param array $changes Values to post instead.
+     * @return array The submitted values.
+     */
+    private function untouched_post(\stdClass $group, array $changes = []): array {
+        return $changes + [
+            'name' => $group->name,
+            'idnumber' => (string) $group->idnumber,
+            'description_editor' => ['text' => '', 'format' => FORMAT_HTML, 'itemid' => 0],
+            'enrolmentkey' => '',
+            'visibility' => (int) $group->visibility,
+            'participation' => (int) $group->participation,
+            'enablemessaging' => 0,
+        ];
+    }
+
+    /**
+     * F-12: a populated group's visibility and participation stay as stored
+     * whatever the dialog posts. Core's form only freezes the two elements,
+     * and a frozen element still exports what was posted, so the refusal is
+     * the server's: through the real door (core_form_dynamic_form) the change
+     * is refused and the row is unchanged. Controls in the same test: the
+     * stored values round-trip on the populated group (a rename saves), and
+     * the same change saves once the group is empty.
+     *
+     * @return void
+     */
+    public function test_a_populated_group_keeps_its_visibility_and_participation(): void {
+        global $DB;
+        [$course, $group] = $this->setup_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $this->assertEquals(GROUPS_VISIBILITY_ALL, $stored->visibility);
+        $this->assertEquals(1, $stored->participation);
+
+        foreach ([['visibility' => GROUPS_VISIBILITY_NONE], ['participation' => 0]] as $change) {
+            $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, $change));
+            $this->assertFalse($response['error'], json_encode($response));
+            $this->assertFalse($response['data']['submitted'], json_encode($change) . ' was saved');
+            $this->assertStringContainsString(get_string('errorlockedmembers', 'local_groupdist'), $response['data']['html']);
+            $now = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+            $this->assertEquals(GROUPS_VISIBILITY_ALL, $now->visibility);
+            $this->assertEquals(1, $now->participation);
+        }
+
+        // Control: the stored values round-trip, so the populated group can still be renamed.
+        $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, ['name' => 'Renamed']));
+        $this->assertTrue($response['data']['submitted'], json_encode($response));
+        $this->assertSame('Renamed', $DB->get_field('groups', 'name', ['id' => $group->id]));
+
+        // Control: empty, the same change saves.
+        groups_remove_member($group->id, $user->id);
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, ['visibility' => GROUPS_VISIBILITY_NONE]));
+        $this->assertTrue($response['data']['submitted'], json_encode($response));
+        $this->assertEquals(GROUPS_VISIBILITY_NONE, $DB->get_field('groups', 'visibility', ['id' => $group->id]));
+    }
+
+    /**
+     * F-12, the race: a member who joins between validation and the save
+     * locks the settings too. The save asks the rule again before writing and
+     * refuses with the row unchanged; control: without the member it writes.
+     *
+     * @return void
+     */
+    public function test_a_member_joining_before_the_save_still_locks_the_settings(): void {
+        global $DB;
+        [$course, $group] = $this->setup_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $post = $this->untouched_post($stored, ['visibility' => GROUPS_VISIBILITY_NONE]);
+
+        $form = $this->make_form((int) $group->id, $post);
+        $this->assertTrue($form->is_validated(), 'Did not validate: ' . json_encode($this->mform($form)->_errors));
+        groups_add_member($group->id, $user->id);
+        try {
+            $form->process_dynamic_submission();
+            $this->fail('A change to a populated group was saved.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('errorlockedmembers', $e->errorcode);
+        }
+        $this->assertEquals(GROUPS_VISIBILITY_ALL, $DB->get_field('groups', 'visibility', ['id' => $group->id]));
+
+        // Control: the same form, still empty at the save, writes.
+        groups_remove_member($group->id, $user->id);
+        $form = $this->make_form((int) $group->id, $post);
+        $this->assertTrue($form->is_validated());
+        $form->process_dynamic_submission();
+        $this->assertEquals(GROUPS_VISIBILITY_NONE, $DB->get_field('groups', 'visibility', ['id' => $group->id]));
+    }
+
+    /**
+     * F-13: a visibility outside core's four exports as nothing, and core's
+     * groups_update_group() then skips its guard that turns participation and
+     * messaging off under a visibility hiding the membership. The dialog
+     * refuses an unknown visibility and an unknown messaging value, with the
+     * row and the conversation as they were. Participation and messaging
+     * posted on under such a visibility are written off, as core does: the
+     * form hides both there and a hidden element still posts, so a teacher who
+     * hides a group's membership posts them on (the interface's own sequence,
+     * checked too). Control in the same test: a visibility that shows the
+     * membership saves both on.
+     *
+     * @return void
+     */
+    public function test_a_hidden_membership_keeps_participation_and_messaging_off(): void {
+        global $DB;
+        [$course] = $this->setup_course();
+        $group = $this->getDataGenerator()->create_group([
+            'courseid' => $course->id,
+            'visibility' => GROUPS_VISIBILITY_OWN,
+            'participation' => 0,
+        ]);
+        $context = \core\context\course::instance($course->id);
+        $this->assertTrue(\local_groupdist\local\group_rules::may_set_messaging($context));
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $messaging = fn(): bool => \local_groupdist\local\group_rules::messaging_enabled((int) $group->id, $context);
+        $unchanged = function (string $case) use ($DB, $group, $messaging): void {
+            $now = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+            $this->assertEquals(GROUPS_VISIBILITY_OWN, $now->visibility, $case);
+            $this->assertEquals(0, $now->participation, $case);
+            $this->assertFalse($messaging(), $case);
+        };
+
+        $forged = [
+            ['visibility' => 999, 'participation' => 1, 'enablemessaging' => 1],
+            ['visibility' => GROUPS_VISIBILITY_ALL, 'participation' => 1, 'enablemessaging' => 7],
+        ];
+        foreach ($forged as $change) {
+            $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, $change));
+            $this->assertFalse($response['error'], json_encode($response));
+            $this->assertFalse($response['data']['submitted'], json_encode($change) . ' was saved');
+            $this->assertStringContainsString(get_string('errorinvalidchoice', 'local_groupdist'), $response['data']['html']);
+            $unchanged(json_encode($change));
+        }
+
+        // Posted on under a hidden membership: saved, and written off.
+        foreach ([['participation' => 1], ['enablemessaging' => 1]] as $change) {
+            $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, $change));
+            $this->assertTrue($response['data']['submitted'], json_encode($response));
+            $unchanged(json_encode($change));
+        }
+
+        // Control: a visibility that shows the membership saves both on.
+        $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, [
+            'visibility' => GROUPS_VISIBILITY_ALL,
+            'participation' => 1,
+            'enablemessaging' => 1,
+        ]));
+        $this->assertTrue($response['data']['submitted'], json_encode($response));
+        $this->assertEquals(1, $DB->get_field('groups', 'participation', ['id' => $group->id]));
+        $this->assertTrue($messaging());
+
+        // The interface's own sequence: hiding the membership posts the two hidden settings on, and saves them off.
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+        $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, [
+            'visibility' => GROUPS_VISIBILITY_OWN,
+            'participation' => 1,
+            'enablemessaging' => 1,
+        ]));
+        $this->assertTrue($response['data']['submitted'], json_encode($response));
+        $unchanged('hiding the membership');
+    }
+
+    /**
+     * A populated group's frozen visibility shows the stored value, also when
+     * the dialog is drawn again after a refused post that carried another one.
+     *
+     * @return void
+     */
+    public function test_a_locked_visibility_shows_the_stored_value_after_a_refusal(): void {
+        global $DB;
+        [$course, $group] = $this->setup_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+        $stored = $DB->get_record('groups', ['id' => $group->id], '*', MUST_EXIST);
+
+        $response = $this->call_modal((int) $group->id, $this->untouched_post($stored, [
+            'name' => '',
+            'visibility' => GROUPS_VISIBILITY_NONE,
+        ]));
+        $this->assertFalse($response['data']['submitted']);
+        $html = $response['data']['html'];
+        $this->assertStringContainsString('type="hidden" name="visibility" value="' . GROUPS_VISIBILITY_ALL . '"', $html);
+        $this->assertStringNotContainsString('name="visibility" value="' . GROUPS_VISIBILITY_NONE . '"', $html);
     }
 
     /**

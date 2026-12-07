@@ -101,6 +101,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Bulk edit: the bar above the table follows the fleet Design System. The scope is a segmented
+  control (*Selected* and *All groups*, each with its count, drawn only while groups are selected)
+  whose chosen cell sits on a sliding thumb; the result count reads *{n} groups*; *Filters* and
+  *Columns* are icon buttons in one capsule, *Filters* with a badge counting the filters in force;
+  the search is a button that opens its field in place, with an eraser (*Clear text*), `/` to open
+  it and Escape to fold it, and a text in force shows as a chip while the field is folded.
+  The *Filters* panel is a popover 22rem wide under the bar's end, its options toggle chips with
+  their counts, *Groupings* (and any facet with more than eight choices) a search above a list of
+  check rows, with *Clear filters* and *Show N* in its footer. The status line holds the unsaved
+  changes, or *No unsaved changes*, at its start and the legend at its end, whose swatches are now
+  painted (they were transparent on Moodle 5.x) (2025100621).
+- Bulk edit: the group settings window shows the table's lock button beside a frozen visibility
+  and participation; it opens the same popover, which says why the setting is locked and how to
+  change it, and Escape closes the popover before the window.
+- Bulk edit: toggles change state with a short transition, and the *Columns* menu, the *Filters*
+  panel, the lock popover, the *Set a value…* dialog and the search field open with a short fade
+  and move, unless the reader's system asks for reduced motion.
 - Bulk edit: the *Only groups without seats* check box is replaced by the *Seats* facet of the
   *Filters* panel (*Not set*).
 - The rule builder no longer offers text area and date custom profile fields as sources: their
@@ -119,6 +136,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the Filters panel and the Columns menu fit the room between their button and the
+  bottom of the window (on open, resize and scroll) instead of running past it; the panel's
+  options scroll and its footer stays in view. The facet search reads "Search 12 groupings" and
+  `Search "Field"`, in sentence case. The `/` shortcut now opens the search on a Moodle page (it
+  waited for any menu of the page, and core's navbar menus always counted). In the group settings
+  dialog the lock sits beside the frozen value in the same row, and "Set a value..." has its close
+  button at the end of its header (2025100622).
 - Bulk edit: the table scrolls in a frame of its own, at most 34rem tall, with the heading row
   held at the top and the first column (the row box and the group) held at the start, so the
   group name stays in sight while scrolling across many columns. A cell reached by Tab or a

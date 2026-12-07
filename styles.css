@@ -77,13 +77,23 @@
 
 /* Bulk edit table. */
 
-.local-groupdist-swatch {
+.local-groupdist-bulkedit .local-groupdist-swatch {
     display: inline-block;
-    width: 0.85rem;
-    height: 0.85rem;
-    border-radius: 3px;
-    border: 1px solid rgba(0, 0, 0, 0.15);
+    width: 14px;
+    height: 14px;
+    border: 1px solid transparent;
+    border-radius: var(--lgd-radius-xs);
     vertical-align: -2px;
+}
+
+.local-groupdist-bulkedit .local-groupdist-swatch-warning {
+    border-color: var(--lgd-warning-edge);
+    background: var(--lgd-warning-tint);
+}
+
+.local-groupdist-bulkedit .local-groupdist-swatch-danger {
+    border-color: var(--lgd-danger-edge);
+    background: var(--lgd-danger-tint);
 }
 
 .local-groupdist-bulktable td {
@@ -116,8 +126,14 @@
     width: 5.5rem;
 }
 
-.local-groupdist-dirtycount {
-    color: var(--bs-warning-text-emphasis, #b25e09);
+.local-groupdist-bulkedit .local-groupdist-dirtycount {
+    color: var(--lgd-warning-ink);
+    font-weight: 600;
+}
+
+.local-groupdist-bulkedit .local-groupdist-dirtycount.is-clean {
+    color: var(--lgd-ink-muted);
+    font-weight: 400;
 }
 
 /* Qualified by the table so it also wins over the narrow layout's `td { display: block; }`. */
@@ -126,8 +142,11 @@
 }
 
 /* The fleet Design System's tokens for the bulk edit page (moodle-dev docs/design-system/tokens.md),
-   each read through the theme_dimensions chain, then Bootstrap's own variable, then a literal. */
-.local-groupdist-bulkedit {
+   each read through the theme_dimensions chain, then Bootstrap's own variable, then a literal. Declared
+   on the lock popover and on the settings modal's lock too, which live outside the page's root (D181). */
+.local-groupdist-bulkedit,
+.local-groupdist-pop,
+.local-groupdist-formlock {
     --lgd-surface: var(--dimensions-surface, var(--bs-body-bg, #fff));
     --lgd-line: var(--dimensions-line, var(--bs-border-color, #dee2e6));
     --lgd-control-line: var(--dimensions-control-line, var(--bs-gray-500, #8f959e));
@@ -148,17 +167,31 @@
     --lgd-warning-ink: var(--dimensions-warning-ink, var(--bs-warning-text-emphasis, #664d03));
     --lgd-warning-tint: var(--dimensions-warning-tint, var(--bs-warning-bg-subtle, #fff3cd));
     --lgd-warning-edge: var(--dimensions-warning-edge, var(--bs-warning-border-subtle, #ffe69c));
+    --lgd-danger-tint: var(--dimensions-danger-tint, var(--bs-danger-bg-subtle, #f8d7da));
+    --lgd-danger-edge: var(--dimensions-danger-edge, var(--bs-danger-border-subtle, #f1aeb5));
+    --lgd-surface-inset: var(--dimensions-surface-inset, var(--bs-secondary-bg, #e9ecef));
     --lgd-radius-sm: var(--dimensions-radius-sm, 6px);
     --lgd-radius-lg: var(--dimensions-radius-lg, 12px);
     --lgd-motion-fast: 150ms;
+    --lgd-motion-base: 250ms;
+    --lgd-motion-ease: cubic-bezier(0.4, 0, 0.2, 1);
+    /* The height of a control inside the bar's platters and capsules; a finger gets more (filter-bar.md). */
+    --lgd-bar-inner: 2rem;
     --lgd-focus-ring: var(--dimensions-focus-ring, var(--bs-emphasis-color, #000));
     --lgd-focus-width: var(--dimensions-focus-width, 2px);
     --lgd-radius-xs: var(--dimensions-radius-xs, 4px);
     --lgd-radius-md: var(--dimensions-radius-md, 8px);
+    --lgd-elevation-sm: var(--dimensions-elevation-sm, 0 1px 2px rgba(7, 0, 147, 0.08), 0 1px 3px rgba(7, 0, 147, 0.06));
     --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, 0.1));
     --lgd-shadow: var(--dimensions-shadow, rgba(0, 0, 0, 0.1));
     /* Core's modal backdrop, black at half opacity in both colour modes. */
     --lgd-backdrop: var(--bs-black, #000);
+}
+
+@media (pointer: coarse) {
+    .local-groupdist-bulkedit {
+        --lgd-bar-inner: 2.25rem;
+    }
 }
 
 /* The Columns menu: the Design System's choice menu (menu.md, D113, D127, D183). */
@@ -166,20 +199,13 @@
     position: relative;
 }
 
-.local-groupdist-colmenu .local-groupdist-colbutton .icon {
-    width: 0.75rem;
-    height: 0.75rem;
-    font-size: 0.75rem;
-    margin: 0 0 0 0.25rem;
-}
-
 .local-groupdist-colmenu .local-groupdist-menu {
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + 0.5rem);
     right: 0;
     z-index: 20;
     min-width: 16rem;
-    max-height: 70vh;
+    max-height: var(--lgd-layer-max, 70vh);
     overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--lgd-line);
@@ -281,7 +307,7 @@
     height: 12px;
     margin: 0;
     font-size: 12px;
-    visibility: hidden;
+    opacity: 0;
 }
 
 .local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box {
@@ -291,7 +317,7 @@
 }
 
 .local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box .icon {
-    visibility: visible;
+    opacity: 1;
     color: var(--lgd-on-brand-fill);
 }
 
@@ -327,9 +353,27 @@
 
 /* Bulk edit on narrow screens: rows become stacked cards. */
 @media (max-width: 720px) {
-    .local-groupdist-legend,
-    .local-groupdist-colmenu {
+    .local-groupdist-bulkedit .local-groupdist-legend,
+    .local-groupdist-bulkedit .local-groupdist-colmenu {
         display: none;
+    }
+
+    /* The panel hangs under the control row at the bar's full width (filter-panel.md, narrow). */
+    .local-groupdist-bulkedit .local-groupdist-fpanel {
+        left: 0;
+        width: auto;
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-search.is-open {
+        flex: 1 1 0;
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-search.is-open .local-groupdist-search-field {
+        flex: 1 1 0;
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-search-input {
+        width: 100%;
     }
 
     .local-groupdist-bulktable,
@@ -891,11 +935,13 @@
 }
 
 /* The fleet's CSS tooltip (tooltip.md): the reveal and lock buttons name themselves on hover and focus. */
-.local-groupdist-bulkedit .local-groupdist-tip {
+.local-groupdist-bulkedit .local-groupdist-tip,
+.local-groupdist-formlock .local-groupdist-tip {
     position: relative;
 }
 
-.local-groupdist-bulkedit .local-groupdist-tip::after {
+.local-groupdist-bulkedit .local-groupdist-tip::after,
+.local-groupdist-formlock .local-groupdist-tip::after {
     content: attr(data-local-groupdist-tip);
     position: absolute;
     bottom: calc(100% + 0.5rem);
@@ -911,11 +957,11 @@
     line-height: 1.35;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--lgd-motion-fast) ease;
     z-index: 20;
 }
 
-.local-groupdist-bulkedit .local-groupdist-tip::before {
+.local-groupdist-bulkedit .local-groupdist-tip::before,
+.local-groupdist-formlock .local-groupdist-tip::before {
     content: "";
     position: absolute;
     bottom: calc(100% - 0.125rem);
@@ -925,22 +971,46 @@
     border-top-color: var(--lgd-ink);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--lgd-motion-fast) ease;
     z-index: 21;
 }
 
 .local-groupdist-bulkedit .local-groupdist-tip:hover::after,
+.local-groupdist-formlock .local-groupdist-tip:hover::after,
 .local-groupdist-bulkedit .local-groupdist-tip:hover::before,
+.local-groupdist-formlock .local-groupdist-tip:hover::before,
 .local-groupdist-bulkedit .local-groupdist-tip:focus-visible::after,
-.local-groupdist-bulkedit .local-groupdist-tip:focus-visible::before {
+.local-groupdist-formlock .local-groupdist-tip:focus-visible::after,
+.local-groupdist-bulkedit .local-groupdist-tip:focus-visible::before,
+.local-groupdist-formlock .local-groupdist-tip:focus-visible::before {
     opacity: 1;
     transition-delay: 100ms;
 }
 
 .local-groupdist-bulkedit .local-groupdist-tip[aria-expanded="true"]::after,
-.local-groupdist-bulkedit .local-groupdist-tip[aria-expanded="true"]::before {
+.local-groupdist-formlock .local-groupdist-tip[aria-expanded="true"]::after,
+.local-groupdist-bulkedit .local-groupdist-tip[aria-expanded="true"]::before,
+.local-groupdist-formlock .local-groupdist-tip[aria-expanded="true"]::before {
     opacity: 0;
     transition-delay: 0ms;
+}
+
+/* Under its control (a control at the page's top), and anchored at the end near the bar's end edge (D182). */
+.local-groupdist-bulkedit .local-groupdist-tip-below::after {
+    top: calc(100% + 0.5rem);
+    bottom: auto;
+}
+
+.local-groupdist-bulkedit .local-groupdist-tip-below::before {
+    top: calc(100% - 0.125rem);
+    bottom: auto;
+    border-top-color: transparent;
+    border-bottom-color: var(--lgd-ink);
+}
+
+.local-groupdist-bulkedit .local-groupdist-tip-end::after {
+    right: 0;
+    left: auto;
+    transform: none;
 }
 
 /* The reveal and lock buttons beside a field (icon-button.md, "Beside a field", D179, D180). */
@@ -969,7 +1039,8 @@
     color: var(--lgd-brand-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-lockbtn {
+.local-groupdist-bulkedit .local-groupdist-lockbtn,
+.local-groupdist-formlock .local-groupdist-lockbtn {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -984,24 +1055,29 @@
     vertical-align: middle;
 }
 
-.local-groupdist-bulkedit .local-groupdist-lockbtn:hover {
+.local-groupdist-bulkedit .local-groupdist-lockbtn:hover,
+.local-groupdist-formlock .local-groupdist-lockbtn:hover {
     background: var(--lgd-hover);
     color: var(--lgd-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-lockbtn[aria-expanded="true"] {
+.local-groupdist-bulkedit .local-groupdist-lockbtn[aria-expanded="true"],
+.local-groupdist-formlock .local-groupdist-lockbtn[aria-expanded="true"] {
     background: var(--lgd-brand-tint);
     color: var(--lgd-brand-ink);
 }
 
 .local-groupdist-bulkedit .local-groupdist-reveal .icon,
-.local-groupdist-bulkedit .local-groupdist-lockbtn .icon {
+.local-groupdist-bulkedit .local-groupdist-lockbtn .icon,
+.local-groupdist-formlock .local-groupdist-lockbtn .icon {
     margin: 0;
 }
 
 .local-groupdist-bulkedit .local-groupdist-reveal:focus-visible,
 .local-groupdist-bulkedit .local-groupdist-lockbtn:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-pop-close:focus-visible {
+.local-groupdist-formlock .local-groupdist-lockbtn:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-pop-close:focus-visible,
+.local-groupdist-pop .local-groupdist-pop-close:focus-visible {
     outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
     outline-offset: 2px;
 }
@@ -1014,7 +1090,7 @@
 }
 
 /* The explaining popover of a lock (panel-popover-sheet.md, "Explaining popover", D180). */
-.local-groupdist-bulkedit .local-groupdist-pop {
+.local-groupdist-pop {
     position: fixed;
     z-index: 1040;
     width: 22rem;
@@ -1030,25 +1106,26 @@
     line-height: 1.45;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop[hidden] {
+.local-groupdist-pop[hidden] {
     display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-head {
+.local-groupdist-pop .local-groupdist-pop-head {
     display: flex;
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.75rem 0.75rem 0.25rem 1rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-title {
+.local-groupdist-pop .local-groupdist-pop-title {
     flex: 1 1 auto;
     margin: 0;
     font-size: 1rem;
     font-weight: 600;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-close {
+.local-groupdist-bulkedit .local-groupdist-pop-close,
+.local-groupdist-pop .local-groupdist-pop-close {
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -1062,15 +1139,21 @@
     color: var(--lgd-ink-muted);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-close .icon {
+.local-groupdist-pop .local-groupdist-pop-close .icon,
+.local-groupdist-pop .local-groupdist-pop-close .icon {
     margin: 0;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-body {
+/* Bootstrap 5.3's .modal-header does not push its last child to the end: the close button does. */
+.local-groupdist-bulkedit .local-groupdist-dialog .local-groupdist-pop-close {
+    margin-inline-start: auto;
+}
+
+.local-groupdist-pop .local-groupdist-pop-body {
     padding: 0 1rem 1rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-lead {
+.local-groupdist-pop .local-groupdist-pop-lead {
     display: flex;
     gap: 0.375rem;
     align-items: flex-start;
@@ -1081,183 +1164,304 @@
     color: var(--lgd-warning-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-lead .icon {
+.local-groupdist-pop .local-groupdist-pop-lead .icon {
     margin: 0.125rem 0 0;
     color: var(--lgd-warning-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-sub {
+.local-groupdist-pop .local-groupdist-pop-sub {
     margin: 0.875rem 0 0.25rem;
     font-size: 0.875rem;
     font-weight: 600;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-options {
+.local-groupdist-pop .local-groupdist-pop-options {
     margin: 0.75rem 0 0;
     padding: 0;
     list-style: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-options > li {
+.local-groupdist-pop .local-groupdist-pop-options > li {
     padding: 0.375rem 0.5rem;
     border-radius: var(--lgd-radius-md);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-options > li.is-current {
+.local-groupdist-pop .local-groupdist-pop-options > li.is-current {
     background: var(--lgd-surface-alt);
     box-shadow: inset 0 0 0 1px var(--lgd-line);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-option {
+.local-groupdist-pop .local-groupdist-pop-option {
     font-weight: 600;
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-current {
+.local-groupdist-pop .local-groupdist-pop-current {
     margin-inline-start: 0.375rem;
     font-size: 0.75rem;
     font-weight: 600;
     color: var(--lgd-brand-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-pop-desc {
+.local-groupdist-pop .local-groupdist-pop-desc {
     display: block;
     color: var(--lgd-ink-muted);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .local-groupdist-bulkedit .local-groupdist-tip::after,
-    .local-groupdist-bulkedit .local-groupdist-tip::before {
-        transition: none;
-    }
-}
-
-/* The bulk edit filter bar (the Design System's filter line): scope, count, Filters, Columns, search. */
+/* The bulk edit filter bar (filter-bar.md): the scope, a spacer, the cluster (the result count and a capsule
+   with Filters and Columns), the search capsule. The Filters panel and the Columns menu hang from it. */
 .local-groupdist-bulkedit .local-groupdist-filterbar {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.75rem;
 }
 
+.local-groupdist-bulkedit .local-groupdist-bar-spacer {
+    flex: 1 1 0;
+}
+
+/* The scope (segmented-control.md): a platter of cells, the chosen one on a surface thumb (D174, D184). */
 .local-groupdist-bulkedit .local-groupdist-seg {
+    position: relative;
     display: inline-flex;
-    padding: 2px;
-    gap: 2px;
-    border: 1px solid var(--lgd-control-line);
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border: 1px solid transparent;
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface-inset);
+}
+
+/* Its left, width and transform are set by bulkedit.js from the chosen cell, inline, so the RTL pass leaves
+   the measured position alone. */
+.local-groupdist-bulkedit .local-groupdist-seg-thumb {
+    position: absolute;
+    top: 0.1875rem;
+    display: none;
+    height: var(--lgd-bar-inner);
     border-radius: var(--lgd-radius-md);
-    background: var(--lgd-surface-alt);
+    background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-sm);
+    pointer-events: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg.has-thumb .local-groupdist-seg-thumb {
+    display: block;
 }
 
 .local-groupdist-bulkedit .local-groupdist-seg-item {
-    padding: 0.2rem 0.75rem;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: var(--lgd-bar-inner);
+    padding: 0 0.75rem;
     border: 0;
-    border-radius: var(--lgd-radius-sm);
+    border-radius: var(--lgd-radius-md);
     background: transparent;
     color: var(--lgd-ink-muted);
     font-size: 0.875rem;
-    transition: background-color var(--lgd-motion-fast), color var(--lgd-motion-fast);
+    font-weight: 500;
+    white-space: nowrap;
 }
 
 .local-groupdist-bulkedit .local-groupdist-seg-item[aria-checked="true"] {
     background: var(--lgd-surface);
-    color: var(--lgd-brand-ink);
+    color: var(--lgd-ink);
     font-weight: 600;
-    box-shadow: var(--lgd-elevation-md);
+    box-shadow: var(--lgd-elevation-sm);
 }
 
-.local-groupdist-bulkedit .local-groupdist-seg-item[aria-disabled="true"] {
-    color: var(--lgd-ink-faint);
-    cursor: not-allowed;
+/* With the thumb drawn, it is the chosen cell's ground. */
+.local-groupdist-bulkedit .local-groupdist-seg.has-thumb .local-groupdist-seg-item[aria-checked="true"] {
+    background: transparent;
+    box-shadow: none;
+}
+
+.local-groupdist-bulkedit .local-groupdist-seg-item small,
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt small,
+.local-groupdist-bulkedit .local-groupdist-fpanel-row small {
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--lgd-ink-muted);
 }
 
 .local-groupdist-bulkedit .local-groupdist-seg-item:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-iconbtn:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-eraser:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt:focus-visible,
 .local-groupdist-bulkedit .local-groupdist-sort:focus-visible,
 .local-groupdist-bulkedit .local-groupdist-linkbutton:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-chip-remove:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-search-clear:focus-visible {
+.local-groupdist-bulkedit .local-groupdist-chip-remove:focus-visible {
     outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
     outline-offset: 2px;
 }
 
+/* The cluster: the result count on the inset ground, beside the capsule. */
+.local-groupdist-bulkedit .local-groupdist-cluster {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface-inset);
+}
+
 .local-groupdist-bulkedit .local-groupdist-count {
+    padding: 0 0.5rem 0 0.75rem;
     color: var(--lgd-ink-muted);
     font-size: 0.875rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
-.local-groupdist-bulkedit .local-groupdist-filtersbutton .icon {
-    margin-right: 0.25rem;
+.local-groupdist-bulkedit .local-groupdist-count:empty {
+    padding: 0;
 }
 
-.local-groupdist-bulkedit .local-groupdist-counter {
-    display: inline-block;
-    min-width: 1.25rem;
-    margin-left: 0.25rem;
-    padding: 0 0.3rem;
-    border-radius: var(--lgd-radius-xs);
+.local-groupdist-bulkedit .local-groupdist-capsule {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface);
+    box-shadow: var(--lgd-elevation-sm);
+}
+
+/* Icon buttons (icon-button.md): at rest ink-muted on nothing; open, brand-tint. */
+.local-groupdist-bulkedit .local-groupdist-iconbtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-width: var(--lgd-bar-inner);
+    height: var(--lgd-bar-inner);
+    padding: 0 0.375rem;
+    border: 0;
+    border-radius: var(--lgd-radius-md);
+    background: transparent;
+    color: var(--lgd-ink-muted);
+}
+
+.local-groupdist-bulkedit .local-groupdist-iconbtn:hover {
+    background: var(--lgd-surface-alt);
+    color: var(--lgd-ink);
+}
+
+.local-groupdist-bulkedit .local-groupdist-iconbtn[aria-expanded="true"] {
+    background: var(--lgd-brand-tint);
+    color: var(--lgd-brand-ink);
+}
+
+.local-groupdist-bulkedit .local-groupdist-iconbtn .icon,
+.local-groupdist-bulkedit .local-groupdist-search-field .icon,
+.local-groupdist-bulkedit .local-groupdist-eraser .icon {
+    margin: 0;
+}
+
+/* The menu's chevron, 12 px, turned while its menu is open. */
+.local-groupdist-bulkedit .local-groupdist-iconbtn .icon + .icon {
+    width: 0.75rem;
+    height: 0.75rem;
+    font-size: 0.75rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-iconbtn[aria-expanded="true"] .icon + .icon {
+    transform: rotate(180deg);
+}
+
+/* The loud counter on Filters (counter.md): the only round shape on the bar. */
+.local-groupdist-bulkedit .local-groupdist-badge {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.25rem;
+    border-radius: 50rem;
     background: var(--lgd-brand-fill);
     color: var(--lgd-on-brand-fill);
     font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1rem;
+    text-align: center;
     font-variant-numeric: tabular-nums;
 }
 
-.local-groupdist-bulkedit .local-groupdist-counter[hidden] {
+.local-groupdist-bulkedit .local-groupdist-badge[hidden] {
     display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-search {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 14rem;
-    margin-left: auto;
-    padding: 0.15rem 0.5rem;
-    border: 1px solid var(--lgd-control-line);
-    border-radius: var(--lgd-radius-md);
-    background: var(--lgd-surface);
+/* The search capsule: a button, and the field it opens in place. */
+.local-groupdist-bulkedit .local-groupdist-search.is-open [data-action="opensearch"],
+.local-groupdist-bulkedit .local-groupdist-search-field[hidden] {
+    display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-search .icon {
-    margin: 0;
+.local-groupdist-bulkedit .local-groupdist-search-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: var(--lgd-bar-inner);
+    padding: 0 0.5rem;
+    border-radius: var(--lgd-radius-md);
+    background: var(--lgd-surface-inset);
     color: var(--lgd-ink-muted);
 }
 
+.local-groupdist-bulkedit .local-groupdist-search-field:focus-within {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: 2px;
+}
+
 .local-groupdist-bulkedit .local-groupdist-search-input {
-    flex: 1 1 auto;
-    min-width: 0;
+    width: 190px;
+    min-width: 60px;
     border: 0;
     background: transparent;
     color: var(--lgd-ink);
+    font-size: 0.875rem;
     outline: 0;
 }
 
-.local-groupdist-bulkedit .local-groupdist-search:focus-within {
-    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
-    outline-offset: 1px;
+.local-groupdist-bulkedit .local-groupdist-search-input::-webkit-search-cancel-button {
+    display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-search-clear,
-.local-groupdist-bulkedit .local-groupdist-chip-remove {
-    padding: 0 0.25rem;
+.local-groupdist-bulkedit .local-groupdist-eraser {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
     border: 0;
     border-radius: var(--lgd-radius-xs);
     background: transparent;
     color: var(--lgd-ink-muted);
-    line-height: 1;
 }
 
-.local-groupdist-bulkedit .local-groupdist-search-clear[hidden] {
+.local-groupdist-bulkedit .local-groupdist-eraser:hover {
+    background: var(--lgd-surface-alt);
+    color: var(--lgd-ink);
+}
+
+.local-groupdist-bulkedit .local-groupdist-eraser[hidden] {
     display: none;
 }
 
-/* The active filters, one removable chip per chosen value. */
+/* The chips of the filters in force and of the search text, on a row of their own after the bar. */
 .local-groupdist-bulkedit .local-groupdist-chips {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.375rem;
-    margin-bottom: 0.5rem;
+    margin: -0.25rem 0 0.75rem;
 }
 
 .local-groupdist-bulkedit .local-groupdist-chips[hidden] {
@@ -1267,18 +1471,25 @@
 .local-groupdist-bulkedit .local-groupdist-chip {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.1rem 0.25rem 0.1rem 0.5rem;
+    gap: 0.375rem;
+    height: 1.75rem;
+    padding: 0 0.375rem 0 0.5rem;
     border: 1px solid var(--lgd-brand-edge);
     border-radius: var(--lgd-radius-sm);
     background: var(--lgd-brand-tint);
     color: var(--lgd-brand-ink);
     font-size: 0.8125rem;
+    font-weight: 500;
 }
 
-.local-groupdist-bulkedit .local-groupdist-chip .local-groupdist-chip-remove {
+.local-groupdist-bulkedit .local-groupdist-chip-remove {
+    padding: 0 0.25rem;
+    border: 0;
+    border-radius: var(--lgd-radius-xs);
+    background: transparent;
     color: var(--lgd-brand-ink);
     font-size: 1rem;
+    line-height: 1;
 }
 
 /* A text button standing alone: no underline, the colour changes on hover. */
@@ -1288,78 +1499,206 @@
     background: transparent;
     color: var(--lgd-brand-ink);
     font-size: 0.875rem;
-    transition: color var(--lgd-motion-fast);
 }
 
 .local-groupdist-bulkedit .local-groupdist-linkbutton:hover {
     color: var(--lgd-brand-fill);
 }
 
-/* The Filters panel: the facets side by side, two to a row at most. */
-.local-groupdist-bulkedit .local-groupdist-filterpanel {
-    margin-bottom: 0.75rem;
-    padding: 0.75rem 1rem;
+/* The Filters panel (filter-panel.md): a popover 22rem wide under the bar's end. */
+.local-groupdist-bulkedit .local-groupdist-fpanel {
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    width: 22rem;
+    max-width: 100%;
+    max-height: var(--lgd-layer-max, 70vh);
     border: 1px solid var(--lgd-line);
     border-radius: var(--lgd-radius-lg);
     background: var(--lgd-surface);
     box-shadow: var(--lgd-elevation-md);
+    color: var(--lgd-ink);
 }
 
-.local-groupdist-bulkedit .local-groupdist-filterpanel[hidden] {
+.local-groupdist-bulkedit .local-groupdist-fpanel[hidden] {
     display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facets {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem 1.5rem;
+.local-groupdist-bulkedit .local-groupdist-fpanel-body {
+    padding: 0.75rem;
+    overflow: auto;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facet {
-    flex: 1 1 22%;
-    min-width: 12rem;
-    margin: 0;
-}
-
-.local-groupdist-bulkedit .local-groupdist-facet-title {
-    margin-bottom: 0.25rem;
-    font-size: 0.875rem;
+.local-groupdist-bulkedit .local-groupdist-fpanel-head {
+    padding: 0 0 0.375rem;
+    color: var(--lgd-ink-muted);
+    font-size: 0.75rem;
     font-weight: 600;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facet-search {
-    margin-bottom: 0.25rem;
+.local-groupdist-bulkedit .local-groupdist-fpanel-opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-bottom: 0.75rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facet-options {
-    max-height: 14rem;
-    overflow-y: auto;
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.75rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--lgd-control-line);
+    border-radius: var(--lgd-radius-sm);
+    background: var(--lgd-surface);
+    color: var(--lgd-ink);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facet-option[hidden] {
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt:hover {
+    background: var(--lgd-hover);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt[aria-checked="true"],
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt[aria-pressed="true"] {
+    border-color: var(--lgd-brand-edge);
+    background: var(--lgd-brand-tint);
+    color: var(--lgd-brand-ink);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-opt[hidden],
+.local-groupdist-bulkedit .local-groupdist-fpanel-row[hidden],
+.local-groupdist-bulkedit .local-groupdist-fpanel-note[hidden] {
     display: none;
 }
 
-.local-groupdist-bulkedit .local-groupdist-facet-count {
-    margin-left: 0.25rem;
-    color: var(--lgd-ink-faint);
-    font-variant-numeric: tabular-nums;
+.local-groupdist-bulkedit .local-groupdist-fpanel-find {
+    margin-bottom: 0.375rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-filterpanel-foot {
+/* A searched facet: a list of check rows, the chosen one first. */
+.local-groupdist-bulkedit .local-groupdist-fpanel-list {
     display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
+    flex-direction: column;
+    gap: 0.125rem;
+    max-height: 15rem;
+    margin-bottom: 0.75rem;
+    padding: 0.25rem;
+    overflow: auto;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-md);
 }
 
-/* The status line: unsaved changes, and the two buttons that show them. */
+.local-groupdist-bulkedit .local-groupdist-fpanel-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0 0.5rem;
+    border: 0;
+    border-radius: var(--lgd-radius-xs);
+    background: transparent;
+    color: var(--lgd-ink);
+    font-size: 0.8125rem;
+    text-align: start;
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row:hover {
+    background: var(--lgd-hover);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row:focus-visible {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: -2px;
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] {
+    order: -1;
+    font-weight: 600;
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-rowlabel {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-note {
+    margin: 0.25rem 0.5rem;
+    color: var(--lgd-ink-muted);
+    font-size: 0.75rem;
+}
+
+/* The check box of a list row and of the Columns menu (menu.md): the tick shows on the chosen ones. */
+.local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--lgd-control-line);
+    border-radius: var(--lgd-radius-xs);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box .icon {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    font-size: 12px;
+    opacity: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box {
+    border-color: var(--lgd-brand-fill);
+    background: var(--lgd-brand-fill);
+    color: var(--lgd-on-brand-fill);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box .icon {
+    opacity: 1;
+    color: var(--lgd-on-brand-fill);
+}
+
+.local-groupdist-bulkedit .local-groupdist-fpanel-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border-top: 1px solid var(--lgd-line);
+}
+
+/* The status line, one line: the unsaved changes (or none) at the start, the legend at the end. */
 .local-groupdist-bulkedit .local-groupdist-statusline {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.25rem 1rem;
+    min-height: 1.75rem;
     margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-statusmain {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin-inline-start: auto;
+    color: var(--lgd-ink-muted);
+    font-size: 0.8125rem;
 }
 
 /* Sortable headings: a button in the th, the arrow drawn from aria-sort. */
@@ -1425,4 +1764,161 @@
 
 .local-groupdist-bulkedit .local-groupdist-pagerrange {
     font-variant-numeric: tabular-nums;
+}
+
+/* Motion (D184): the toggles change state and the layers open with a short move, all of it only for a reader
+   who has not asked for less motion. Durations are the Design System's: fast 150 ms, base 250 ms. A hover
+   comes in at fast and leaves at base (hover.md). Closing is immediate: a hidden element cannot animate out,
+   and a closing layer must not hold the focus. */
+@keyframes local-groupdist-enter-down {
+    from {
+        opacity: 0;
+        transform: translateY(-0.25rem);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes local-groupdist-enter-up {
+    from {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* A logical margin, so the move comes from the start side in either direction without the RTL pass. */
+@keyframes local-groupdist-enter-inline {
+    from {
+        opacity: 0;
+        margin-inline-start: -0.25rem;
+    }
+
+    to {
+        opacity: 1;
+        margin-inline-start: 0;
+    }
+}
+
+@keyframes local-groupdist-backdrop-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 0.5;
+    }
+}
+
+@keyframes local-groupdist-tick-in {
+    from {
+        transform: scale(0.6);
+    }
+
+    to {
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .local-groupdist-bulkedit .local-groupdist-tip::after,
+    .local-groupdist-formlock .local-groupdist-tip::after,
+    .local-groupdist-bulkedit .local-groupdist-tip::before,
+    .local-groupdist-formlock .local-groupdist-tip::before {
+        transition: opacity var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    /* The scope's thumb slides under the chosen cell; the cells' ink follows at fast. */
+    .local-groupdist-bulkedit .local-groupdist-seg-thumb {
+        transition: transform var(--lgd-motion-base) var(--lgd-motion-ease), width var(--lgd-motion-base) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-seg-item {
+        transition: color var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    /* Toggles: ground, edge and ink at fast, the open state included. */
+    .local-groupdist-bulkedit .local-groupdist-iconbtn,
+    .local-groupdist-bulkedit .local-groupdist-eraser,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-opt,
+    .local-groupdist-bulkedit .local-groupdist-reveal,
+    .local-groupdist-bulkedit .local-groupdist-lockbtn,
+    .local-groupdist-formlock .local-groupdist-lockbtn,
+    .local-groupdist-bulkedit .local-groupdist-chip-remove,
+    .local-groupdist-bulkedit .local-groupdist-linkbutton {
+        transition:
+            background-color var(--lgd-motion-fast) var(--lgd-motion-ease),
+            border-color var(--lgd-motion-fast) var(--lgd-motion-ease),
+            color var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    /* The open menu's chevron turns. */
+    .local-groupdist-bulkedit .local-groupdist-iconbtn .icon + .icon {
+        transition: transform var(--lgd-motion-base) var(--lgd-motion-ease);
+    }
+
+    /* Rows of a menu or a list: a hover leaves at base and comes in at fast. */
+    .local-groupdist-colmenu .local-groupdist-menu-item,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-row {
+        transition:
+            background-color var(--lgd-motion-base) var(--lgd-motion-ease),
+            color var(--lgd-motion-base) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-colmenu .local-groupdist-menu-item:hover,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-row:hover {
+        transition-duration: var(--lgd-motion-fast);
+    }
+
+    /* The check box: ground and edge at fast; the tick fades in at fast and grows from 0.6 at base. */
+    .local-groupdist-colmenu .local-groupdist-menu-box,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box {
+        transition:
+            background-color var(--lgd-motion-fast) var(--lgd-motion-ease),
+            border-color var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-colmenu .local-groupdist-menu-box .icon,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box .icon {
+        transition: opacity var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box .icon,
+    .local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box .icon {
+        animation: local-groupdist-tick-in var(--lgd-motion-base) var(--lgd-motion-ease);
+    }
+
+    /* Openings: a layer comes in from its anchor's side. The menu and the panel hang under the bar. */
+    .local-groupdist-colmenu .local-groupdist-menu,
+    .local-groupdist-bulkedit .local-groupdist-fpanel {
+        animation: local-groupdist-enter-down var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-pop {
+        animation: local-groupdist-enter-down var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-pop.is-above {
+        animation-name: local-groupdist-enter-up;
+    }
+
+    /* The search field opens from its button, at the capsule's start; the script adds is-opening only when the user opens it. */
+    .local-groupdist-bulkedit .local-groupdist-search-field.is-opening {
+        animation: local-groupdist-enter-inline var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-dialogwrap .local-groupdist-dialog {
+        animation: local-groupdist-enter-down var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-dialogbackdrop {
+        animation: local-groupdist-backdrop-in var(--lgd-motion-fast) var(--lgd-motion-ease);
+    }
 }

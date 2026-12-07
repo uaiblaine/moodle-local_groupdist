@@ -66,8 +66,9 @@ final class bulkedit_script_test extends \advanced_testcase {
     }
 
     /**
-     * "All groups" opens with no selection and says how many groups it lists;
-     * an unknown scope reads as "Selected", which without a selection sends
+     * "All groups" opens with no selection and then draws no scope control,
+     * whose "Selected" cell would count zero; with a selection each cell
+     * shows its count. An unknown scope reads as "Selected", which without a selection sends
      * the reader back to the groups page (control).
      *
      * @return void
@@ -83,7 +84,13 @@ final class bulkedit_script_test extends \advanced_testcase {
         $html = $this->render_bulkedit((int) $course->id, [], ['scope' => 'all']);
         $this->assertStringContainsString('data-scope="all"', $html);
         $this->assertSame([], $this->selected_ids($html));
-        $this->assertStringContainsString(get_string('scopeall', 'local_groupdist', 2), $html);
+        // A scope cell counting zero is not drawn, so without a selection there is no scope control.
+        $this->assertStringNotContainsString('data-action="scope"', $html);
+        // Control: with a selection both cells are drawn, each with its count.
+        $groups = groups_get_all_groups((int) $course->id);
+        $html = $this->render_bulkedit((int) $course->id, [(int) array_key_first($groups)], ['scope' => 'all']);
+        $this->assertStringContainsString('data-action="scope" data-scope="selected"', $html);
+        $this->assertStringContainsString(get_string('scopeall', 'local_groupdist') . ' <small>2</small>', $html);
 
         try {
             $this->render_bulkedit((int) $course->id, [], ['scope' => 'everything']);

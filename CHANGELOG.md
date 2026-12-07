@@ -109,6 +109,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the table scrolls in a frame of its own, at most 34rem tall, with the heading row
+  held at the top and the first column (the row box and the group) held at the start, so the
+  group name stays in sight while scrolling across many columns. A cell reached by Tab or a
+  click scrolls out from under the held heading and column (WCAG 2.4.11) (2026100522).
+
 - Bulk edit: the *Set a value…* dialog has the look of core's modal dialogs on 5.x. Its wrapper
   lacked the `modal` class, under which Bootstrap 5 declares the dialog's background, border and
   padding, so the dialog was drawn bare over the table (2026100521).

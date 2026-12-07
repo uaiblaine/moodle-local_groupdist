@@ -112,7 +112,7 @@
             {"key": "visibility", "label": "Visibility", "multi": true, "searchable": false, "options": [
                 {"value": "0", "label": "Visible", "isany": false}
             ]},
-            {"key": "grouping", "label": "Groupings", "multi": false, "searchable": true, "options": [
+            {"key": "grouping", "label": "Groupings", "multi": false, "searchable": true, "searchlabel": "Search 2 groupings", "options": [
                 {"value": "", "label": "Any", "isany": true},
                 {"value": "none", "label": "No grouping", "isany": false},
                 {"value": "3", "label": "Morning & evening", "isany": false}
@@ -297,8 +297,8 @@
                     {{/searchable}}
                     {{#searchable}}
                     <input type="search" class="form-control form-control-sm local-groupdist-fpanel-find" data-region="facetsearch"
-                           autocomplete="off" aria-label="{{#str}} facetsearch, local_groupdist, {{label}} {{/str}}"
-                           placeholder="{{#str}} facetsearch, local_groupdist, {{label}} {{/str}}">
+                           autocomplete="off" aria-label="{{searchlabel}}"
+                           placeholder="{{searchlabel}}">
                     <div class="local-groupdist-fpanel-list" role="group" aria-labelledby="local-groupdist-facethead-{{key}}">
                         {{#options}}
                         {{^isany}}

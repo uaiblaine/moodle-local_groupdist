@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_groupdist';
-$plugin->version = 2026042018;
+$plugin->version = 2026042019;
 $plugin->requires = 2026042000;
 $plugin->maturity = MATURITY_STABLE;
 $plugin->release = 'v5.2-r3';

@@ -169,6 +169,7 @@ $string['enrolstartbadge'] = 'início {$a}';
 $string['erroralreadyapplied'] = 'Esta distribuição já foi aplicada. Para distribuir participantes de novo, inicie uma nova distribuição a partir da página de grupos.';
 $string['errorhiddenvisibility'] = 'Indisponível com esta visibilidade: o Moodle desativa a opção quando os membros do grupo não podem ver quem mais está nele.';
 $string['erroridnumberpending'] = 'Este número de identificação ainda pertence a um grupo cujo número de identificação muda no mesmo salvamento. Salve aquele grupo primeiro ou dê a um deles um número de identificação provisório.';
+$string['errorinvalidchoice'] = 'Escolha uma das opções oferecidas.';
 $string['errorlockedmembers'] = 'Bloqueado: o grupo tem membros.';
 $string['errornamepending'] = 'O nome "{$a}" ainda pertence a um grupo renomeado no mesmo salvamento. Salve aquele grupo primeiro ou dê a um deles um nome provisório.';
 $string['errornogroups'] = 'Selecione ao menos um grupo existente para distribuir os participantes.';

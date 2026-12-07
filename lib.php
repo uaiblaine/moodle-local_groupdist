@@ -76,5 +76,20 @@ function local_groupdist_user_preferences(): array {
                 return $user->id == $USER->id;
             },
         ],
+        /* The widths the user gave the bulk edit table's columns
+           ({@see \local_groupdist\local\bulkedit_widths}), with the same clean and
+           permission callbacks as the columns preference. */
+        \local_groupdist\local\bulkedit_widths::PREFERENCE => [
+            'type' => PARAM_RAW,
+            'null' => NULL_ALLOWED,
+            'default' => null,
+            'cleancallback' => function ($value, $preferencename) {
+                return \local_groupdist\local\bulkedit_widths::clean_preference($value);
+            },
+            'permissioncallback' => function ($user, $preferencename) {
+                global $USER;
+                return $user->id == $USER->id;
+            },
+        ],
     ];
 }

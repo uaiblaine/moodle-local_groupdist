@@ -89,6 +89,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   group messaging on for more than ten groups asks first. The dock replaces the *Apply to all*
   card of the seats field (2026042016).
 
+- Bulk edit: **resizable columns, kept per user**. Each heading but the row's *Edit* ends in
+  a handle: drag it, or focus it and press Left or Right (16 pixels a press) or Home (the default);
+  a double click restores the default too. A column is never narrower than 80 pixels (104 for a
+  date, 200 for the first column, which carries the row box) nor wider than 800, and a narrow
+  cell clips its text with an ellipsis. The widths are stored in a second user preference,
+  `local_groupdist_bulkedit_widths`, read against the columns that exist on every load and
+  exported by the privacy provider; *Reset column widths* in the *Columns* menu puts every column
+  back. Without JavaScript, and in the narrow card layout, the table keeps its automatic layout.
+  Uninstalling the plugin now removes its user preferences (2026042020).
+
 ### Changed
 
 - Bulk edit: the *Only groups without seats* check box is replaced by the *Seats* facet of the

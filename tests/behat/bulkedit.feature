@@ -24,6 +24,9 @@ Feature: Bulk edit group custom fields
       | name    | course | idnumber |
       | Group C | C1     | GC       |
     And I am on the "Course 1" "groups" page logged in as "teacher1"
+    # A window tall enough for the whole table: once a row is selected, the dock sticks to the
+    # window's foot and covers the rows it passes, and WebDriver clicks a row in view without scrolling.
+    And I change window size to "large"
     When I set the field "Groups" to "Group A (0),Group B (0),Group C (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready

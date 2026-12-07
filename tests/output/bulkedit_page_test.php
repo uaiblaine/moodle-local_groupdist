@@ -915,6 +915,10 @@ final class bulkedit_page_test extends \advanced_testcase {
         );
         $this->assertContains('A & B', array_column($facets['grouping']['options'], 'label'));
         $this->assertTrue($facets['visibility']['multi']);
+        // Groupings are searched however few they are; a short facet is a row of chips.
+        $this->assertCount(3, $facets['grouping']['options']);
+        $this->assertTrue($facets['grouping']['searchable']);
+        $this->assertFalse($facets['members']['searchable']);
         $this->assertSame(['', '0', '1', '2'], array_column($facets[$shift]['options'], 'value'));
         $this->assertSame(['', '1', '0'], array_column($facets[$lab]['options'], 'value'));
         // A text field is no facet.
@@ -930,8 +934,9 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
-        $this->assertStringContainsString('<span data-region="optionlabel">A &amp; B</span>', $html);
+        $this->assertStringContainsString('data-region="optionlabel">A &amp; B</span>', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
+        $this->assertStringContainsString('data-region="facetsearch"', $html);
     }
 
     /**

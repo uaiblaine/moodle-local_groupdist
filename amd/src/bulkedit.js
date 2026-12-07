@@ -54,6 +54,9 @@ import {add as addToast} from 'core/toast';
 import {getString} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
 
+// The gap kept between a floating layer and the viewport's bottom edge, in pixels.
+const LAYERMARGIN = 8;
+
 const SELECTORS = {
     REGION: '[data-region="local-groupdist-bulkedit"]',
     TBODY: '[data-region="rows"]',
@@ -87,13 +90,18 @@ const SELECTORS = {
     CLOSELOCK: '[data-action="closelock"]',
     UNAVAILABLE: '[data-region="unavailable"]',
     SCOPE: '[data-action="scope"]',
+    SEG: '[data-region="scope"]',
     COUNT: '[data-region="count"]',
+    SEARCHBOX: '[data-region="searchbox"]',
+    SEARCHFIELD: '[data-region="searchfield"]',
+    OPENSEARCH: '[data-action="opensearch"]',
     SEARCH: '[data-region="search"]',
     CLEARSEARCH: '[data-action="clearsearch"]',
     FILTERSBUTTON: '[data-action="filters"]',
     FILTERCOUNTER: '[data-region="filtercounter"]',
     PANEL: '[data-region="filterpanel"]',
-    FACET: 'fieldset[data-facet]',
+    FACET: '.local-groupdist-fpanel-group',
+    FACETOPTION: '[data-action="facetoption"]',
     CHIPS: '[data-region="chips"]',
     SORTHEADS: 'th[data-sortkey]',
     TABLENOTE: '[data-region="tablenote"]',
@@ -167,6 +175,8 @@ const addTooltip = (element) => {
 
 const state = {
     courseid: 0,
+    // Whether the Filters panel is counting its draft before it shows.
+    panelopening: false,
     // The seats field's cell name, "cf_" and its shortname.
     seatsfield: '',
     // Whether the rows hold the enrolment keys: the stored choice showed their column when they were read.
@@ -184,8 +194,10 @@ const state = {
     opened: new Set(),
     // True while save() has requests in flight.
     saving: false,
-    // The lock button whose popover is open, or null.
+    // The lock button whose popover is open, or null; the popover, and the page element it lives in while closed.
     lock: null,
+    popover: null,
+    popoverhome: null,
     // The model: row contexts by group id, and each loaded scope's ids in the server's order.
     rows: new Map(),
     scopes: {selected: null, all: null},
@@ -490,15 +502,21 @@ const refreshChrome = async() => {
     const hidden = hiddenEdits();
     region.querySelector(SELECTORS.SHOWHIDDEN).hidden = hidden.cells === 0;
     region.querySelector(SELECTORS.SHOWUNSAVED).hidden = groups.size === 0;
+    counter.classList.toggle('is-clean', groups.size === 0);
+    let text;
     if (groups.size === 0) {
-        counter.textContent = '';
-        return;
+        text = await getString('statusnone', 'local_groupdist');
+    } else {
+        const parts = [await getString('statusunsaved', 'local_groupdist', {changes: state.dirty.size, groups: groups.size})];
+        if (hidden.cells > 0) {
+            parts.push(await getString('statushidden', 'local_groupdist', hidden.cells));
+        }
+        text = parts.join(' · ');
     }
-    const parts = [await getString('statusunsaved', 'local_groupdist', {changes: state.dirty.size, groups: groups.size})];
-    if (hidden.cells > 0) {
-        parts.push(await getString('statushidden', 'local_groupdist', hidden.cells));
+    // The counter is a live region: rewriting the same words would announce them again on every render.
+    if (counter.textContent !== text) {
+        counter.textContent = text;
     }
-    counter.textContent = parts.join(' · ');
 };
 
 /**
@@ -879,9 +897,8 @@ const drawSort = () => {
  */
 const drawCounts = async(total, first, shown, loading) => {
     const region = document.querySelector(SELECTORS.REGION);
-    const all = (state.scopes[state.scope] || []).length;
     region.querySelector(SELECTORS.COUNT).textContent = loading ? ''
-        : await getString('countshown', 'local_groupdist', {shown: total, total: all});
+        : await getString(total === 1 ? 'countgroupsone' : 'countgroups', 'local_groupdist', total);
     const note = region.querySelector(SELECTORS.TABLENOTE);
     note.hidden = !loading && total > 0;
     note.textContent = loading ? await getString('loadingrows', 'local_groupdist')
@@ -1461,6 +1478,29 @@ const chooseColumns = (keys, isdefault) => {
 };
 
 /**
+ * Fit a floating layer into the space under its anchor: the room between the layer's own top edge
+ * and the viewport's bottom, less a margin, becomes --lgd-layer-max (the stylesheet's max-height
+ * reads it). Below a floor the layer keeps that floor and the page scrolls instead.
+ *
+ * @param {HTMLElement} layer The open panel or menu.
+ */
+const fitLayer = (layer) => {
+    if (layer.hidden) {
+        return;
+    }
+    const floor = 16 * parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
+    const room = window.innerHeight - layer.getBoundingClientRect().top - LAYERMARGIN;
+    layer.style.setProperty('--lgd-layer-max', Math.max(room, floor) + 'px');
+};
+
+/**
+ * Fit the open Filters panel and Columns menu again, after a resize or a scroll.
+ */
+const fitLayers = () => {
+    document.querySelectorAll(SELECTORS.PANEL + ', ' + SELECTORS.COLUMNMENU).forEach(fitLayer);
+};
+
+/**
  * Open or close the Columns menu.
  *
  * @param {Boolean} open Whether to open it.
@@ -1475,6 +1515,7 @@ const setMenuOpen = (open, refocus) => {
     menu.hidden = !open;
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
+        fitLayer(menu);
         const first = menu.querySelector(SELECTORS.MENUITEM);
         if (first) {
             first.focus();
@@ -1545,13 +1586,38 @@ const onMenuItem = (item) => {
 };
 
 /**
+ * Slide the scope control's thumb under its chosen cell (D174, D184): one
+ * surface that moves by transform, measured from the cells as drawn, so it
+ * follows the language and the font. The position is physical (offsetLeft)
+ * and set inline, where the stylesheet's RTL pass cannot flip half of it.
+ * Without a thumb (no script) the chosen cell carries its own surface.
+ */
+const drawThumb = () => {
+    const seg = document.querySelector(SELECTORS.REGION + ' ' + SELECTORS.SEG);
+    const chosen = seg ? seg.querySelector(SELECTORS.SCOPE + '[aria-checked="true"]') : null;
+    if (!chosen) {
+        return;
+    }
+    const thumb = seg.querySelector('.local-groupdist-seg-thumb');
+    // A control that is not laid out (hidden, or not yet sized) measures zero: the cell keeps its own ground then.
+    if (chosen.offsetWidth === 0) {
+        seg.classList.remove('has-thumb');
+        return;
+    }
+    thumb.style.left = '0';
+    thumb.style.width = chosen.offsetWidth + 'px';
+    thumb.style.transform = 'translateX(' + chosen.offsetLeft + 'px)';
+    seg.classList.add('has-thumb');
+};
+
+/**
  * Switch the scope the table lists, loading its rows the first time.
  *
  * @param {Element} button The segment pressed.
  * @returns {Promise<void>}
  */
 const setScope = async(button) => {
-    if (button.getAttribute('aria-disabled') === 'true' || button.dataset.scope === state.scope) {
+    if (button.dataset.scope === state.scope) {
         return;
     }
     document.querySelectorAll(SELECTORS.REGION + ' ' + SELECTORS.SCOPE).forEach((item) => {
@@ -1559,6 +1625,7 @@ const setScope = async(button) => {
         item.setAttribute('aria-checked', on ? 'true' : 'false');
         item.tabIndex = on ? 0 : -1;
     });
+    drawThumb();
     state.scope = button.dataset.scope;
     state.page = 0;
     if (!state.scopes[state.scope]) {
@@ -1569,25 +1636,76 @@ const setScope = async(button) => {
 };
 
 /**
- * Keyboard on the scope control, a radio group: the arrows move and choose.
+ * Keyboard on a radio group of the page (the scope, a facet of the Filters
+ * panel): the arrows move and choose, as a radio group does.
+ *
+ * @param {KeyboardEvent} event The key event.
+ * @param {String} selector The group's radios.
+ * @returns {Element|null} The radio chosen, or null when the key was not an arrow.
+ */
+const moveRadio = (event, selector) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        return null;
+    }
+    const group = event.target.closest('[role="radiogroup"]');
+    const items = group ? [...group.querySelectorAll(selector)].filter((item) => !item.hidden) : [];
+    const index = items.indexOf(document.activeElement);
+    if (index < 0) {
+        return null;
+    }
+    // The arrows follow the reading direction, as a radio group's do.
+    const rtl = document.dir === 'rtl' && ['ArrowLeft', 'ArrowRight'].includes(event.key);
+    const step = (['ArrowLeft', 'ArrowUp'].includes(event.key) !== rtl) ? -1 : 1;
+    const next = items[(index + step + items.length) % items.length];
+    event.preventDefault();
+    next.focus();
+    return next;
+};
+
+/**
+ * Keyboard on the scope control.
  *
  * @param {KeyboardEvent} event The key event.
  */
 const onScopeKey = (event) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        return;
-    }
-    const items = [...document.querySelectorAll(SELECTORS.REGION + ' ' + SELECTORS.SCOPE)]
-        .filter((item) => item.getAttribute('aria-disabled') !== 'true');
-    const index = items.indexOf(document.activeElement);
-    const step = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
-    const next = items[(index + step + items.length) % items.length];
+    const next = moveRadio(event, SELECTORS.SCOPE);
     if (next) {
-        event.preventDefault();
-        next.focus();
         setScope(next).catch(Notification.exception);
     }
 };
+
+/**
+ * Open or fold the search field in place (D44). Folding keeps the text: while
+ * it is in force it shows as a chip.
+ *
+ * @param {Boolean} open Whether to open it.
+ * @param {Boolean} focus Whether the focus moves: into the field when it opens, to its button when it folds.
+ * @returns {Promise<void>}
+ */
+const setSearchOpen = (open, focus) => {
+    const region = document.querySelector(SELECTORS.REGION);
+    const box = region.querySelector(SELECTORS.SEARCHBOX);
+    if (box.classList.contains('is-open') !== open) {
+        const field = box.querySelector(SELECTORS.SEARCHFIELD);
+        box.classList.toggle('is-open', open);
+        field.hidden = !open;
+        // Only the user's opening plays the animation: the field the server draws open and the script folds never does.
+        field.classList.toggle('is-opening', open);
+    }
+    if (focus) {
+        box.querySelector(open ? SELECTORS.SEARCH : SELECTORS.OPENSEARCH).focus();
+    }
+    return drawChips();
+};
+
+/**
+ * Whether a key press belongs to a field, so a page shortcut leaves it alone.
+ *
+ * @param {Element} target The element the key was pressed in.
+ * @returns {Boolean} True inside a field, an editable element or a dialogue.
+ */
+const typingIn = (target) => target.isContentEditable
+    || Boolean(target.closest('input, textarea, select, [role="dialog"], .modal'));
 
 /**
  * Sort by a heading's column; pressing the sorted one again reverses it.
@@ -1617,7 +1735,32 @@ const activeEntries = (filters) => Object.entries(filters).flatMap(([key, chosen
 });
 
 /**
- * Draw the chips of the applied filters and the Filters button's counter.
+ * One chip of the chips row: its text and the button that removes it.
+ *
+ * @param {String} label The chip's text.
+ * @param {String} action The remove button's action.
+ * @param {Object} data The remove button's other data attributes.
+ * @returns {Promise<Element>} The chip.
+ */
+const makeChip = async(label, action, data) => {
+    const chip = document.createElement('span');
+    chip.className = 'local-groupdist-chip';
+    const text = document.createElement('span');
+    text.textContent = label;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'local-groupdist-chip-remove';
+    remove.dataset.action = action;
+    Object.assign(remove.dataset, data);
+    remove.setAttribute('aria-label', await getString('chipremove', 'local_groupdist', label));
+    remove.textContent = '×';
+    chip.append(text, remove);
+    return chip;
+};
+
+/**
+ * Draw the chips of the applied filters, the search text in force while its
+ * field is folded, and the Filters button's badge and name.
  *
  * @returns {Promise<void>}
  */
@@ -1628,28 +1771,22 @@ const drawChips = async() => {
     const counter = region.querySelector(SELECTORS.FILTERCOUNTER);
     counter.hidden = entries.length === 0;
     counter.textContent = String(entries.length);
+    // The badge is aria-hidden: the button's name says how many filters are in force.
+    region.querySelector(SELECTORS.FILTERSBUTTON).setAttribute('aria-label', entries.length
+        ? await getString('filtersbuttoncount', 'local_groupdist', entries.length)
+        : await getString('filtersbutton', 'local_groupdist'));
     const chips = await Promise.all(entries.map(async({key, value}) => {
         const facet = state.facets.get(key);
         const label = await getString('chiplabel', 'local_groupdist', {
             facet: facet ? facet.label : key,
             value: facet && facet.options.has(value) ? facet.options.get(value) : value,
         });
-        const chip = document.createElement('span');
-        chip.className = 'local-groupdist-chip';
-        const text = document.createElement('span');
-        text.textContent = label;
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'local-groupdist-chip-remove';
-        remove.dataset.action = 'removefilter';
-        remove.dataset.facet = key;
-        remove.dataset.value = value;
-        remove.setAttribute('aria-label', await getString('chipremove', 'local_groupdist', label));
-        remove.textContent = '×';
-        chip.append(text, remove);
-        return chip;
+        return makeChip(label, 'removefilter', {facet: key, value});
     }));
-    if (chips.length >= 2) {
+    if (state.search !== '' && !region.querySelector(SELECTORS.SEARCHBOX).classList.contains('is-open')) {
+        chips.unshift(await makeChip(await getString('chipsearch', 'local_groupdist', state.search), 'removesearch', {}));
+    }
+    if (entries.length >= 2) {
         const clear = document.createElement('button');
         clear.type = 'button';
         clear.className = 'local-groupdist-linkbutton';
@@ -1680,13 +1817,29 @@ const removeFilter = (key, value) => {
 };
 
 /**
- * Set the panel's inputs from the draft.
+ * Whether a panel option is chosen: a radio chip is checked, a toggle or a list row pressed.
+ *
+ * @param {Element} option The option button.
+ * @returns {Boolean} Whether it is chosen.
+ */
+const optionOn = (option) => option.getAttribute(option.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed')
+    === 'true';
+
+/**
+ * Set the panel's options from the draft.
  */
 const drawDraft = () => {
-    document.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((fieldset) => {
-        const chosen = state.draft[fieldset.dataset.facet];
-        fieldset.querySelectorAll('input.form-check-input').forEach((input) => {
-            input.checked = Array.isArray(chosen) ? chosen.includes(input.value) : (chosen || '') === input.value;
+    document.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((group) => {
+        const chosen = state.draft[group.dataset.facet];
+        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
+            const value = option.dataset.value;
+            const on = Array.isArray(chosen) ? chosen.includes(value) : (chosen || '') === value;
+            if (option.getAttribute('role') === 'radio') {
+                option.setAttribute('aria-checked', on ? 'true' : 'false');
+                option.tabIndex = on ? 0 : -1;
+            } else {
+                option.setAttribute('aria-pressed', on ? 'true' : 'false');
+            }
         });
     });
 };
@@ -1694,7 +1847,8 @@ const drawDraft = () => {
 /**
  * Count, for every option of the panel, how many groups the draft would keep
  * with that option chosen; hide an option that keeps none unless it is chosen,
- * and an option the facet's search leaves out. The apply button says how many
+ * and a list row the facet's search leaves out or that is past the list's
+ * length, which the list's note then says. The apply button says how many
  * groups the whole draft keeps.
  *
  * @returns {Promise<void>}
@@ -1702,34 +1856,55 @@ const drawDraft = () => {
 const countDraft = async() => {
     const panel = document.querySelector(SELECTORS.PANEL);
     const facts = {dirty: dirtyGroups(), refused: refusedGroups()};
-    panel.querySelectorAll(SELECTORS.FACET).forEach((fieldset) => {
-        const key = fieldset.dataset.facet;
+    const notes = [];
+    panel.querySelectorAll(SELECTORS.FACET).forEach((group) => {
+        const key = group.dataset.facet;
         const others = filtered(state.draft, key);
-        const search = fieldset.querySelector('[data-region="facetsearch"]');
+        const search = group.querySelector('[data-region="facetsearch"]');
         const query = search ? fold(search.value.trim()) : '';
         let listed = 0;
-        fieldset.querySelectorAll('.local-groupdist-facet-option').forEach((option) => {
+        let left = 0;
+        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
             const value = option.dataset.value;
-            const input = option.querySelector('input');
             const count = value === '' ? others.length
-                : others.filter((row) => matchesFacet(row, key, fieldset.dataset.multi === '1' ? [value] : value, facts)).length;
-            option.querySelector('[data-region="facetcount"]').textContent = String(count);
+                : others.filter((row) => matchesFacet(row, key, group.dataset.multi === '1' ? [value] : value, facts)).length;
+            const counter = option.querySelector('[data-region="facetcount"]');
+            if (counter) {
+                counter.textContent = String(count);
+            }
             const label = option.querySelector('[data-region="optionlabel"]').textContent;
             const searched = value === '' || query === '' || fold(label).includes(query);
-            const show = input.checked || (count > 0 && searched && listed < FACET_LIST_MAX);
+            const on = optionOn(option);
+            const wanted = value === '' || (count > 0 && searched);
+            const show = on || (wanted && listed < FACET_LIST_MAX);
             option.hidden = !show;
             if (show && value !== '') {
                 listed++;
+            } else if (!show && wanted) {
+                left++;
             }
         });
+        const note = group.querySelector('[data-region="facetnote"]');
+        if (note) {
+            notes.push({note, left, empty: listed === 0 && query !== ''});
+        }
     });
+    await Promise.all(notes.map(async({note, left, empty}) => {
+        note.hidden = !left && !empty;
+        if (left) {
+            note.textContent = await getString('facetmore', 'local_groupdist', left);
+        } else if (empty) {
+            note.textContent = await getString('facetnomatch', 'local_groupdist');
+        }
+    }));
     panel.querySelector('[data-region="applyfilters"]').textContent =
         await getString('filtersshow', 'local_groupdist', filtered(state.draft).length);
 };
 
 /**
  * Open or close the Filters panel. Opening starts a draft from the applied
- * filters; closing without "Show" discards it.
+ * filters and puts the focus on its first option; closing without "Show"
+ * discards the draft.
  *
  * @param {Boolean} open Whether to open it.
  * @param {Boolean} refocus Whether a closed panel gives the focus back to its button.
@@ -1739,7 +1914,7 @@ const setPanelOpen = async(open, refocus) => {
     const region = document.querySelector(SELECTORS.REGION);
     const panel = region.querySelector(SELECTORS.PANEL);
     const button = region.querySelector(SELECTORS.FILTERSBUTTON);
-    if (panel.hidden === !open) {
+    if (panel.hidden === !open || (open && state.panelopening)) {
         return;
     }
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -1750,35 +1925,76 @@ const setPanelOpen = async(open, refocus) => {
         }
         return;
     }
+    setMenuOpen(false, false);
     state.draft = JSON.parse(JSON.stringify(state.filters));
     panel.querySelectorAll('[data-region="facetsearch"]').forEach((search) => {
         search.value = '';
     });
     drawDraft();
-    await countDraft();
+    // The panel stays hidden while it counts: a second press would start a second draft.
+    state.panelopening = true;
+    try {
+        await countDraft();
+    } finally {
+        state.panelopening = false;
+    }
     panel.hidden = false;
-    panel.querySelector('#local-groupdist-filterpanel-title').focus();
+    fitLayer(panel);
+    const first = [...panel.querySelectorAll('button, input')].find((control) => control.tabIndex >= 0
+        && !control.closest('[hidden]'));
+    if (first) {
+        first.focus();
+    }
 };
 
 /**
- * Record a changed panel input in the draft.
+ * Record a pressed panel option in the draft. A multi-value facet toggles the
+ * value; a single-value one chooses it, and pressing the chosen row of a
+ * searched list releases it (the list has no "Any" row).
  *
- * @param {Element} input The radio or check box.
+ * @param {Element} option The option button.
  * @returns {Promise<void>}
  */
-const onDraftInput = (input) => {
-    const fieldset = input.closest(SELECTORS.FACET);
-    const key = fieldset.dataset.facet;
-    if (fieldset.dataset.multi === '1') {
-        const values = [...fieldset.querySelectorAll('input.form-check-input:checked')].map((item) => item.value);
-        state.draft[key] = values;
+const onDraftOption = (option) => {
+    const group = option.closest(SELECTORS.FACET);
+    const key = group.dataset.facet;
+    const value = option.dataset.value;
+    if (group.dataset.multi === '1') {
+        const values = new Set(state.draft[key] || []);
+        if (values.has(value)) {
+            values.delete(value);
+        } else {
+            values.add(value);
+        }
+        state.draft[key] = [...values];
+    } else if (optionOn(option) && option.getAttribute('role') !== 'radio') {
+        state.draft[key] = '';
     } else {
-        state.draft[key] = input.value;
+        state.draft[key] = value;
     }
     if (!activeEntries({[key]: state.draft[key]}).length) {
         delete state.draft[key];
     }
+    drawDraft();
     return countDraft();
+};
+
+/**
+ * Keyboard inside the Filters panel: Escape closes it and returns to its
+ * button; the arrows move and choose in a single-value facet.
+ *
+ * @param {KeyboardEvent} event The key event.
+ */
+const onPanelKey = (event) => {
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        setPanelOpen(false, true).catch(Notification.exception);
+        return;
+    }
+    const next = moveRadio(event, SELECTORS.FACETOPTION);
+    if (next) {
+        onDraftOption(next).catch(Notification.exception);
+    }
 };
 
 /**
@@ -2371,8 +2587,8 @@ const toggleReveal = (button) => {
  * room below, 8 px from every edge.
  */
 const placeLockPopover = () => {
-    const popover = document.querySelector(SELECTORS.LOCKPOPOVER);
-    if (!state.lock || popover.hidden) {
+    const popover = state.popover;
+    if (!state.lock || !popover || popover.hidden) {
         return;
     }
     if (!state.lock.isConnected) {
@@ -2384,25 +2600,32 @@ const placeLockPopover = () => {
     const box = popover.getBoundingClientRect();
     const margin = 8;
     let top = anchor.bottom + margin;
-    if (top + box.height > window.innerHeight - margin && anchor.top - margin - box.height >= margin) {
+    const above = top + box.height > window.innerHeight - margin && anchor.top - margin - box.height >= margin;
+    if (above) {
         top = anchor.top - margin - box.height;
     }
+    // The opening moves in from the lock's side (D184).
+    popover.classList.toggle('is-above', above);
     const left = Math.min(Math.max(anchor.left, margin), window.innerWidth - box.width - margin);
     popover.style.top = Math.max(top, margin) + 'px';
     popover.style.left = Math.max(left, margin) + 'px';
 };
 
 /**
- * Close the lock popover.
+ * Close the lock popover and put it back into the page (D181), so a settings
+ * modal that closes does not take it along.
  *
  * @param {Boolean} refocus Whether the focus goes back to the lock.
  */
 const closeLockPopover = (refocus) => {
-    const popover = document.querySelector(SELECTORS.LOCKPOPOVER);
-    if (popover.hidden) {
+    const popover = state.popover;
+    if (!popover || popover.hidden) {
         return;
     }
     popover.hidden = true;
+    if (popover.parentElement !== state.popoverhome) {
+        state.popoverhome.append(popover);
+    }
     const lock = state.lock;
     state.lock = null;
     if (lock && lock.isConnected) {
@@ -2414,9 +2637,37 @@ const closeLockPopover = (refocus) => {
 };
 
 /**
- * Open the lock popover for one lock: why the setting is locked for this
- * group, the four visibilities with the group's own marked, and how to change
- * it anyway. A second press on the same lock closes it.
+ * The facts a lock's popover states: the group, how many members it has and
+ * its stored visibility. The settings modal's lock carries them
+ * (local_groupdist/form_lock); the table's reads them from its row.
+ *
+ * @param {Element} lock The lock button.
+ * @returns {Object} groupid, name (plain), members and visibility, as strings.
+ */
+const lockFacts = (lock) => {
+    if (lock.dataset.groupid) {
+        return {
+            groupid: lock.dataset.groupid,
+            name: lock.dataset.groupname,
+            members: lock.dataset.members,
+            visibility: lock.dataset.visibility,
+        };
+    }
+    const row = lock.closest('tr');
+    return {
+        groupid: row.dataset.groupid,
+        name: row.querySelector(SELECTORS.EDITGROUP).dataset.groupname,
+        members: row.dataset.members,
+        visibility: row.dataset.visibility,
+    };
+};
+
+/**
+ * Open the lock popover for one lock, in the table or in the settings modal:
+ * why the setting is locked for this group, the four visibilities with the
+ * group's own marked, and how to change it anyway. A second press on the same
+ * lock closes it. A modal's lock takes the popover into the modal (D181): core
+ * traps the focus there, and the popover must sit above the modal's backdrop.
  *
  * @param {Element} lock The lock button.
  * @returns {Promise<void>}
@@ -2427,26 +2678,31 @@ const openLockPopover = async(lock) => {
         return;
     }
     closeLockPopover(false);
-    const popover = document.querySelector(SELECTORS.LOCKPOPOVER);
-    const row = lock.closest('tr');
+    const popover = state.popover;
+    const facts = lockFacts(lock);
     const kind = lock.dataset.lockkind;
     const title = popover.querySelector('[data-region="locktitle"]');
     title.textContent = title.dataset[kind];
     popover.querySelector('[data-region="locklead"]').textContent = await getString('locklead', 'local_groupdist', {
-        group: row.querySelector(SELECTORS.EDITGROUP).dataset.groupname,
-        members: row.dataset.members,
+        group: facts.name,
+        members: facts.members,
     });
     popover.querySelector('[data-region="lockvisibility"]').hidden = kind !== 'visibility';
     popover.querySelector('[data-region="lockparticipation"]').hidden = kind !== 'participation';
     popover.querySelectorAll('[data-mode]').forEach((item) => {
-        const current = item.dataset.mode === row.dataset.visibility;
+        const current = item.dataset.mode === facts.visibility;
         item.classList.toggle('is-current', current);
         item.querySelector('[data-region="current"]').hidden = !current;
     });
     popover.querySelector('[data-region="lockmembers"]').href =
-        Config.wwwroot + '/group/members.php?group=' + encodeURIComponent(row.dataset.groupid);
+        Config.wwwroot + '/group/members.php?group=' + encodeURIComponent(facts.groupid);
+    const host = lock.closest('.modal') || state.popoverhome;
+    if (popover.parentElement !== host) {
+        host.append(popover);
+    }
     state.lock = lock;
     lock.setAttribute('aria-expanded', 'true');
+    lock.setAttribute('aria-controls', popover.id);
     popover.hidden = false;
     placeLockPopover();
     title.focus();
@@ -2459,9 +2715,11 @@ const openLockPopover = async(lock) => {
  * @param {KeyboardEvent} event The key event.
  */
 const onLockPopoverKey = (event) => {
-    const popover = document.querySelector(SELECTORS.LOCKPOPOVER);
+    const popover = state.popover;
     if (event.key === 'Escape') {
         event.preventDefault();
+        // Inside the settings modal, Escape closes the popover only: core's modal would close on it too.
+        event.stopPropagation();
         closeLockPopover(true);
         return;
     }
@@ -2502,6 +2760,34 @@ const confirmEdit = async(row) => {
 };
 
 /**
+ * Wire the lock buttons the settings modal draws after a frozen setting
+ * (local_groupdist/form_lock) to the table's popover. The form's body arrives
+ * after the modal, so the press is listened for on the modal's root. The
+ * popover closes before the modal does: on Escape, which core's modal answers
+ * by closing, and when the modal is hidden by any other way.
+ *
+ * @param {Object} root The modal's root (jQuery).
+ */
+const watchModalLocks = (root) => {
+    root[0].addEventListener('click', (event) => {
+        const lock = event.target.closest(SELECTORS.LOCK);
+        if (lock) {
+            openLockPopover(lock).catch(Notification.exception);
+        }
+    });
+    root[0].addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && state.lock) {
+            // Core's modal closes on Escape from a bubbling handler on this root; stopping the event here, in the
+            // capture phase, keeps it from reaching that handler, so the dialog and its unsaved edits stay.
+            event.preventDefault();
+            event.stopPropagation();
+            closeLockPopover(true);
+        }
+    }, true);
+    root.on(ModalEvents.hidden, () => closeLockPopover(false));
+};
+
+/**
  * Open the group settings modal for one row, once its unsaved cells are saved.
  * The modal wrote every field directly, so its reply replaces the row in the
  * model, whatever the row held unsaved, and the view is applied again.
@@ -2525,6 +2811,7 @@ const openSettings = async(button) => {
         },
         returnFocus: current,
     });
+    modal.addEventListener(modal.events.LOADED, () => watchModalLocks(modal.modal.getRoot()));
     modal.addEventListener(modal.events.FORM_SUBMITTED, (event) => {
         state.rows.set(String(event.detail.groupid), event.detail);
         [...state.dirty.keys(), ...state.errors.keys()].filter((key) => key.split(':')[0] === groupid).forEach((key) => {
@@ -2552,14 +2839,14 @@ const openSettings = async(button) => {
  * @param {Element} region The page region.
  */
 const readFacets = (region) => {
-    region.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((fieldset) => {
+    region.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((group) => {
         const options = new Map();
-        fieldset.querySelectorAll('.local-groupdist-facet-option').forEach((option) => {
+        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
             options.set(option.dataset.value, option.querySelector('[data-region="optionlabel"]').textContent.trim());
         });
-        state.facets.set(fieldset.dataset.facet, {
-            label: fieldset.querySelector('legend').textContent.trim(),
-            multi: fieldset.dataset.multi === '1',
+        state.facets.set(group.dataset.facet, {
+            label: group.querySelector('[data-region="facetlabel"]').textContent.trim(),
+            multi: group.dataset.multi === '1',
             options,
         });
     });
@@ -2641,14 +2928,19 @@ const onViewAction = (action) => {
         case 'sort':
             sortBy(action.closest('th')).catch(Notification.exception);
             return true;
-        case 'clearsearch': {
+        case 'opensearch':
+            setSearchOpen(true, true).catch(Notification.exception);
+            return true;
+        case 'clearsearch':
+        case 'removesearch': {
             const search = region.querySelector(SELECTORS.SEARCH);
             search.value = '';
-            action.hidden = true;
+            region.querySelector(SELECTORS.CLEARSEARCH).hidden = true;
             state.search = '';
             state.page = 0;
             render().catch(Notification.exception);
-            search.focus();
+            // The eraser keeps the field open; the chip's text is gone with it, so the focus goes to the search button.
+            region.querySelector(action.dataset.action === 'clearsearch' ? SELECTORS.SEARCH : SELECTORS.OPENSEARCH).focus();
             return true;
         }
         case 'prevpage':
@@ -2675,6 +2967,9 @@ const onFilterAction = (action) => {
     switch (action.dataset.action) {
         case 'filters':
             setPanelOpen(region.querySelector(SELECTORS.PANEL).hidden, true).catch(Notification.exception);
+            break;
+        case 'facetoption':
+            onDraftOption(action).catch(Notification.exception);
             break;
         case 'clearfilters':
             state.draft = {};
@@ -2738,21 +3033,85 @@ export const init = async() => {
         }
         if (!panel.hidden && event.target.isConnected
                 && !event.target.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
-            setPanelOpen(false, false).catch(Notification.exception);
+            setPanelOpen(false, false).then(() => {
+                // A press on nothing that takes the focus leaves it nowhere: give it back to Filters.
+                const active = document.activeElement;
+                if (!active || active === document.body || panel.contains(active)) {
+                    region.querySelector(SELECTORS.FILTERSBUTTON).focus({preventScroll: true});
+                }
+                return undefined;
+            }).catch(Notification.exception);
         }
         if (state.lock && !event.target.closest(SELECTORS.LOCKPOPOVER + ', ' + SELECTORS.LOCK)) {
             closeLockPopover(false);
         }
     });
-    panel.addEventListener('keydown', (event) => {
+    panel.addEventListener('keydown', onPanelKey);
+    // Tabbing out of the panel and its button, to something else on the page, closes it where the focus went.
+    const onPanelFocusOut = (event) => {
+        const next = event.relatedTarget;
+        if (panel.hidden || !next || !document.hasFocus()
+                || next.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
+            return;
+        }
+        setPanelOpen(false, false).catch(Notification.exception);
+    };
+    panel.addEventListener('focusout', onPanelFocusOut);
+    region.querySelector(SELECTORS.FILTERSBUTTON).addEventListener('focusout', onPanelFocusOut);
+    const seg = region.querySelector(SELECTORS.SEG);
+    if (seg) {
+        seg.addEventListener('keydown', onScopeKey);
+        drawThumb();
+        // The platter is measured again whenever it is laid out at another size, not only when the window resizes.
+        if (window.ResizeObserver) {
+            new ResizeObserver(drawThumb).observe(seg);
+        } else {
+            window.addEventListener('resize', drawThumb);
+        }
+        // The cells widen when the theme's font arrives: measure again then.
+        if (document.fonts) {
+            document.fonts.ready.then(drawThumb).catch(Notification.exception);
+        }
+    }
+
+    // The server draws the search field open, so it works without the script; folded here unless it holds a text (D44).
+    const searchbox = region.querySelector(SELECTORS.SEARCHBOX);
+    const searchinput = searchbox.querySelector(SELECTORS.SEARCH);
+    state.search = searchinput.value.trim();
+    searchbox.querySelector(SELECTORS.CLEARSEARCH).hidden = searchinput.value === '';
+    if (state.search === '') {
+        setSearchOpen(false, false).catch(Notification.exception);
+    }
+    searchinput.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
+            // The text stays in force, as a chip; the browser would erase it on Escape.
             event.preventDefault();
-            setPanelOpen(false, true).catch(Notification.exception);
+            setSearchOpen(false, true).catch(Notification.exception);
         }
     });
-    region.querySelector('[role="radiogroup"]').addEventListener('keydown', onScopeKey);
+    searchbox.querySelector(SELECTORS.SEARCHFIELD).addEventListener('animationend', (event) => {
+        event.currentTarget.classList.remove('is-opening');
+    });
+    searchbox.addEventListener('focusout', (event) => {
+        // A window that lost the focus (alt-tab, another tab) reports no related target: nothing else took it.
+        if (!document.hasFocus()) {
+            return;
+        }
+        if (searchinput.value === '' && !searchbox.contains(event.relatedTarget)) {
+            setSearchOpen(false, false).catch(Notification.exception);
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typingIn(event.target)
+                && document.querySelector(SELECTORS.COLUMNMENU).hidden) {
+            event.preventDefault();
+            setSearchOpen(true, true).catch(Notification.exception);
+        }
+    });
 
     const popover = region.querySelector(SELECTORS.LOCKPOPOVER);
+    state.popover = popover;
+    state.popoverhome = popover.parentElement;
     popover.addEventListener('keydown', onLockPopoverKey);
     popover.querySelector(SELECTORS.CLOSELOCK).addEventListener('click', () => closeLockPopover(true));
     // The popover follows its lock; a capture listener, so a scroll inside the table counts.
@@ -2769,6 +3128,9 @@ export const init = async() => {
     });
     measureFooter();
     window.addEventListener('resize', measureFooter);
+    // A layer that hangs from the bar is fitted again whenever the room under it changes.
+    window.addEventListener('resize', fitLayers);
+    window.addEventListener('scroll', fitLayers, true);
     watchFrame(region.querySelector(SELECTORS.GRIDFRAME));
 
     const table = region.querySelector(SELECTORS.TABLE);
@@ -2828,9 +3190,6 @@ export const init = async() => {
         const cell = event.target.closest(SELECTORS.CELL);
         if (cell && event.target.matches('select[data-fieldtype], input[data-fieldtype="checkbox"]')) {
             onCellEdit(cell).catch(Notification.exception);
-        }
-        if (event.target.matches(SELECTORS.FACET + ' input.form-check-input')) {
-            onDraftInput(event.target).catch(Notification.exception);
         }
         if (event.target.matches(SELECTORS.PAGESIZE)) {
             state.pagesize = parseInt(event.target.value, 10);

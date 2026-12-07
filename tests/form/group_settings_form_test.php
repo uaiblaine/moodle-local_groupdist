@@ -157,6 +157,101 @@ final class group_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The lock buttons of the two frozen settings, by element name.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @return array Element name => how many elements carry it.
+     */
+    private function lock_elements(\MoodleQuickForm $mform): array {
+        $names = array_map(fn($element): string => (string) $element->getName(), $mform->_elements);
+        return array_intersect_key(array_count_values($names), array_flip(['visibilitylock', 'participationlock']));
+    }
+
+    /**
+     * What the form prints for one element: the row core's renderer builds around it, so a lock
+     * that is not in the element's own row is not in this string.
+     *
+     * @param \moodleform $form The form.
+     * @param string $name The element name.
+     * @return string The element's row HTML.
+     */
+    private function row_html(\moodleform $form, string $name): string {
+        // The modal's own order: the stored values first, then the render, which finalises the definition.
+        $form->set_data_for_dynamic_submission();
+        $html = $form->render();
+        // A row starts at its "mb-3 row" container and holds its own control, found by the control's name.
+        foreach (explode('<div class="mb-3 row', $html) as $chunk) {
+            if (str_contains($chunk, ' name="' . $name . '"')) {
+                return $chunk;
+            }
+        }
+        $this->fail('The row of ' . $name . ' is not printed.');
+    }
+
+    /**
+     * A frozen visibility and participation each carry the table's lock
+     * button, in the frozen setting's own form row beside its value, and only
+     * while frozen: the same group read again after its last member leaves
+     * has neither. No row of its own is added for a lock.
+     *
+     * @return void
+     */
+    public function test_lock_buttons_only_while_the_settings_are_frozen(): void {
+        [$course, $group] = $this->setup_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+
+        $form = $this->make_form((int) $group->id);
+        $visibility = $this->row_html($form, 'visibility');
+        $this->assertSame([], $this->lock_elements($this->mform($form)), 'A lock has no row of its own.');
+        $this->assertStringContainsString('data-action="explainlock"', $visibility);
+        $this->assertStringContainsString('data-lockkind="visibility"', $visibility);
+        $this->assertStringNotContainsString('data-lockkind="participation"', $visibility);
+        $this->assertStringContainsString('data-groupid="' . $group->id . '"', $visibility);
+        $this->assertStringContainsString('data-members="1"', $visibility);
+        // After the value text, and the frozen value still posts as the frozen select did.
+        $valuetext = get_string('visibilityall', 'group');
+        $this->assertGreaterThan(strpos($visibility, $valuetext), strpos($visibility, 'data-action="explainlock"'));
+        $this->assertStringContainsString('type="hidden" name="visibility" value="' . GROUPS_VISIBILITY_ALL . '"', $visibility);
+
+        $participation = $this->row_html($form, 'participation');
+        $this->assertStringContainsString('data-lockkind="participation"', $participation);
+        $this->assertStringNotContainsString('data-lockkind="visibility"', $participation);
+
+        groups_remove_member($group->id, $user->id);
+        $form = $this->make_form((int) $group->id);
+        $this->assertStringNotContainsString('explainlock', $this->row_html($form, 'visibility'));
+        $this->assertFalse($this->mform($form)->getElement('visibility')->isFrozen());
+        $this->assertStringNotContainsString('explainlock', $this->row_html($form, 'participation'));
+    }
+
+    /**
+     * The lock button is named after its setting and its group, the name plain
+     * in the string and escaped once by the template, as the table's lock is:
+     * an ampersand shows the difference, and formatstringstriptags off keeps
+     * format_string() from doing the escaping for us.
+     *
+     * @return void
+     */
+    public function test_lock_button_names_the_group_escaped_once(): void {
+        [$course] = $this->setup_course();
+        set_config('formatstringstriptags', 0);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Ana & Bruno']);
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+
+        $form = $this->make_form((int) $group->id);
+
+        $visibility = $this->row_html($form, 'visibility');
+        $label = get_string('lockbuttonvisibility', 'local_groupdist', 'Ana & Bruno');
+        $this->assertStringContainsString('aria-label="' . s($label) . '"', $visibility);
+        $this->assertStringContainsString('data-groupname="Ana &amp; Bruno"', $visibility);
+        $this->assertStringNotContainsString('&amp;amp;', $visibility);
+        $label = get_string('lockbuttonparticipation', 'local_groupdist', 'Ana & Bruno');
+        $this->assertStringContainsString('aria-label="' . s($label) . '"', $this->row_html($form, 'participation'));
+    }
+
+    /**
      * Without a picture there is nothing to delete, so core drops the
      * checkbox and says so in the static row.
      *

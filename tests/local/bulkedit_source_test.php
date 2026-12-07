@@ -459,6 +459,110 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * The lock popover opened from the settings modal moves into the modal's
+     * root (D181: core's dialog sits above it and traps the focus there), and
+     * every close puts it back into the page, so a modal that closes never
+     * takes it along. The modal wires its locks once its form arrives, closes
+     * the popover when it is hidden, and Escape in the popover stops there.
+     *
+     * Changes that must make it fail: leave the popover in the page; skip the move back on close;
+     * let Escape reach the modal; drop the modal's wiring or its hidden handler.
+     *
+     * @return void
+     */
+    public function test_the_lock_popover_moves_into_a_dialog_and_back(): void {
+        $open = $this->function_body('openLockPopover');
+        $this->assertStringContainsString("const host = lock.closest('.modal') || state.popoverhome;", $open);
+        $this->assertMatchesRegularExpression('/if \(popover\.parentElement !== host\) \{\s*host\.append\(popover\);/', $open);
+        $this->assertStringContainsString('const facts = lockFacts(lock);', $open);
+        $this->assertMatchesRegularExpression(
+            '/popover\.hidden = true;\s*if \(popover\.parentElement !== state\.popoverhome\) \{\s*'
+                . 'state\.popoverhome\.append\(popover\);/',
+            $this->function_body('closeLockPopover')
+        );
+        $this->assertMatchesRegularExpression(
+            "/if \(event\.key === 'Escape'\) \{\s*event\.preventDefault\(\);\s*(\/\/[^\n]*\n\s*)?event\.stopPropagation\(\);/",
+            $this->function_body('onLockPopoverKey')
+        );
+        $watch = $this->function_body('watchModalLocks');
+        $this->assertStringContainsString('root.on(ModalEvents.hidden, () => closeLockPopover(false));', $watch);
+        $this->assertMatchesRegularExpression("/addEventListener\('keydown', \(event\) => \{.*?\}, true\);/s", $watch);
+        $this->assertMatchesRegularExpression(
+            "/event\.key === 'Escape' && state\.lock\) \{.*?event\.preventDefault\(\);\s*event\.stopPropagation\(\);"
+                . "\s*closeLockPopover\(true\);.*?\}, true\);/s",
+            $watch
+        );
+        $this->assertStringContainsString(
+            'modal.addEventListener(modal.events.LOADED, () => watchModalLocks(modal.modal.getRoot()));',
+            $this->function_body('openSettings')
+        );
+    }
+
+    /**
+     * Escape folds the search field without erasing its text (the browser
+     * would), and a text in force while the field is folded is a chip, so the
+     * table is never filtered by something out of sight. The Filters button's
+     * name says how many filters are in force, since its badge is hidden from
+     * assistive technology.
+     *
+     * Changes that must make it fail: let Escape's default run; draw no chip for a folded search;
+     * leave the Filters button's name without the count.
+     *
+     * @return void
+     */
+    public function test_a_folded_search_keeps_its_text_as_a_chip(): void {
+        $this->assertMatchesRegularExpression(
+            "/searchinput\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.key === 'Escape'\) \{\s*"
+                . "(\/\/[^\n]*\n\s*)?event\.preventDefault\(\);\s*setSearchOpen\(false, true\)/",
+            $this->source()
+        );
+        $chips = $this->function_body('drawChips');
+        $this->assertMatchesRegularExpression(
+            "/if \(state\.search !== '' && !region\.querySelector\(SELECTORS\.SEARCHBOX\)\.classList\.contains\('is-open'\)\) \{"
+                . "\s*chips\.unshift\(await makeChip\(await getString\('chipsearch'/",
+            $chips
+        );
+        $this->assertStringContainsString("getString('filtersbuttoncount', 'local_groupdist', entries.length)", $chips);
+    }
+
+    /**
+     * The "/" shortcut waits for the Columns menu only, never for any menu of the page.
+     *
+     * Core's navbar dropdowns are role="menu" and hidden by CSS, not by the attribute, so a
+     * document-wide `[role="menu"]:not([hidden])` always matches and the shortcut never fires.
+     *
+     * Changes that must make it fail: ask the whole document for an open role="menu" again.
+     *
+     * @return void
+     */
+    public function test_the_slash_shortcut_reads_only_the_columns_menu(): void {
+        $source = $this->source();
+        $this->assertStringNotContainsString('[role="menu"]', $source);
+        $this->assertMatchesRegularExpression(
+            "/event\.key === '\/'.*?&& document\.querySelector\(SELECTORS\.COLUMNMENU\)\.hidden\) \{/s",
+            $source
+        );
+    }
+
+    /**
+     * The Filters panel and the Columns menu are fitted to the room under their anchor.
+     *
+     * Changes that must make it fail: leave a layer at 70vh whatever its place.
+     *
+     * @return void
+     */
+    public function test_the_layers_are_fitted_under_their_anchor(): void {
+        $source = $this->source();
+        $this->assertStringContainsString("setProperty('--lgd-layer-max'", $source);
+        $this->assertMatchesRegularExpression("/menu\.hidden = !open;.*?fitLayer\(menu\);/s", $source);
+        $this->assertMatchesRegularExpression("/panel\.hidden = false;\s*fitLayer\(panel\);/", $source);
+        $this->assertStringContainsString("window.addEventListener('resize', fitLayers);", $source);
+        $this->assertStringContainsString("window.addEventListener('scroll', fitLayers, true);", $source);
+        $css = file_get_contents(dirname(__DIR__, 2) . '/styles.css');
+        $this->assertSame(2, substr_count($css, 'max-height: var(--lgd-layer-max, 70vh);'));
+    }
+
+    /**
      * The module the browser is served was built from the committed source.
      *
      * Moodle serves amd/build, never amd/src, so a source fix that was never

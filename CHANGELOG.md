@@ -136,6 +136,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the Columns menu is as wide as its widest item (up to 24rem) instead of its
+  16rem minimum, so a hint such as "Edit in the first column" no longer squeezes its column's
+  name onto three lines (2025100624).
 - Bulk edit: a course without groupings has no *Groupings* filter (its "No grouping" held every
   group, and its search read "Search 0 groupings"). In the group settings dialog the
   participation lock sits beside the help button instead of inside the checkbox's label, so

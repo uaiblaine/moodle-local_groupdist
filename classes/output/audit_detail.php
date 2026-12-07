@@ -33,7 +33,7 @@ use local_groupdist\local\options;
  * Everything shown comes from the stored snapshot, never from the live tables
  * and never by replaying the engine. Two reader-side overlays apply at render
  * time only: rule values the VIEWER may not see are masked (the snapshot stays
- * intact), and pseudonymised rows appear as removed participants.
+ * intact), and pseudonymised rows appear as a deleted or anonymised user.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine

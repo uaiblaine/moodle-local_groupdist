@@ -109,6 +109,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bulk edit: the *Set a value…* dialog has the look of core's modal dialogs on 5.x. Its wrapper
+  lacked the `modal` class, under which Bootstrap 5 declares the dialog's background, border and
+  padding, so the dialog was drawn bare over the table (2026042018).
+
 - Bulk edit: a row brought into view by Tab or a click no longer lands under the selection
   dock. While the dock shows, its strip and core's sticky footer's are kept out of scrolling's
   reach (WCAG 2.4.11) (2026042017).

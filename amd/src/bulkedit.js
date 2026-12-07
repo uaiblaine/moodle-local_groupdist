@@ -57,6 +57,7 @@ import {setUserPreference} from 'core_user/repository';
 const SELECTORS = {
     REGION: '[data-region="local-groupdist-bulkedit"]',
     TBODY: '[data-region="rows"]',
+    GRIDFRAME: '[data-region="gridframe"]',
     ROWS: 'tbody tr[data-groupid]',
     CELL: 'td[data-field]',
     MEMCELL: '[data-region="memcell"]',
@@ -930,6 +931,32 @@ const reserveDockSpace = (dock, footer) => {
     }
     // The dock's own height, the footer under it, and the 12 px gap on either side of the dock.
     target.style.setProperty('scroll-padding-bottom', (dock.offsetHeight + footer + 24) + 'px');
+};
+
+/**
+ * Keep the grid's frame (data-report.md, "Grid") clear of what its sticky parts cover: scroll
+ * padding of the heading row's height at the top and of the first column's width at the start,
+ * so a cell reached by Tab or a click scrolls out from under them (WCAG 2.4.11), and the first
+ * column's edge shadow while the frame is scrolled sideways. The dock is outside the frame and
+ * keeps its own reservation on the page's scroller ({@see reserveDockSpace}).
+ *
+ * @param {Element} frame The grid's frame.
+ */
+const watchFrame = (frame) => {
+    const head = frame.querySelector('thead');
+    const lead = head.querySelector('th');
+    const reserve = () => {
+        frame.style.setProperty('scroll-padding-top', head.offsetHeight + 'px');
+        frame.style.setProperty('scroll-padding-inline-start', lead.offsetWidth + 'px');
+    };
+    // ScrollLeft runs from 0 to negative in a right-to-left frame.
+    const shade = () => frame.classList.toggle('is-scrolled', Math.abs(frame.scrollLeft) > 0);
+    const observer = new ResizeObserver(reserve);
+    observer.observe(head);
+    observer.observe(lead);
+    frame.addEventListener('scroll', shade, {passive: true});
+    reserve();
+    shade();
 };
 
 /**
@@ -2448,6 +2475,7 @@ export const init = async() => {
     });
     measureFooter();
     window.addEventListener('resize', measureFooter);
+    watchFrame(region.querySelector(SELECTORS.GRIDFRAME));
 
     let searchtimer = null;
     let searchpending = null;

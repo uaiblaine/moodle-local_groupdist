@@ -175,6 +175,24 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * "Set a value..." is core's modal markup drawn in the page, and its wrapper
+     * carries "modal": Bootstrap 5 declares the background, border and padding
+     * of .modal-content as variables on .modal, so without it the dialog is
+     * drawn bare over the table. The plugin's own rules keep it shown or hidden.
+     *
+     * Changes that must make it fail: dropping "modal" from the wrapper.
+     *
+     * @return void
+     */
+    public function test_the_set_value_dialog_wears_the_modal_class(): void {
+        $template = file_get_contents(dirname(__DIR__, 2) . '/templates/bulkedit.mustache');
+        $this->assertMatchesRegularExpression(
+            '/<div class="local-groupdist-dialogwrap modal" data-region="setvaluedialog" hidden>/',
+            $template
+        );
+    }
+
+    /**
      * The selection belongs to the page on screen: another scope, search,
      * filter, sort, page or page size empties it, and a re-read of the same
      * page keeps only the rows it still draws.

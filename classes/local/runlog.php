@@ -374,7 +374,7 @@ class runlog {
      * Pseudonymise every row of a user, everywhere.
      *
      * The rows survive anonymised so run counts and group compositions stay
-     * intact; the audit UI shows such members as removed participants.
+     * intact; the audit UI shows such members as a deleted or anonymised user.
      *
      * @param int $userid The user id.
      * @return void

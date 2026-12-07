@@ -748,7 +748,8 @@ class bulkedit_page implements \renderable, \templatable {
     /**
      * The Filters panel's facets: each with its options, counted by the client
      * over the rows it loaded. Groupings, whose number the course decides, and
-     * any facet whose options are many are a search above a list of check rows.
+     * any facet whose options are many are a search above a list of check rows;
+     * a course without groupings has no Groupings facet.
      *
      * @param \core\context\course $context The course.
      * @param array $columns Field column descriptors from {@see get_field_columns()}.
@@ -781,8 +782,11 @@ class bulkedit_page implements \renderable, \templatable {
             $groupings[(int) $grouping->id] = self::plain($grouping->name, $context);
         }
         \core_collator::asort($groupings, \core_collator::SORT_NATURAL);
-        $facets[] = ['key' => 'grouping', 'label' => $str('columngroupings'), 'multi' => false,
-            'options' => $choices($any + ['none' => $str('facetnogrouping')] + $groupings)];
+        // Without a grouping in the course, "No grouping" holds every group and the search has nothing to find.
+        if ($groupings) {
+            $facets[] = ['key' => 'grouping', 'label' => $str('columngroupings'), 'multi' => false,
+                'options' => $choices($any + ['none' => $str('facetnogrouping')] + $groupings)];
+        }
         $facets[] = ['key' => 'picture', 'label' => $str('columnpicture'), 'multi' => false,
             'options' => $choices($any + ['with' => $str('facetwithpicture'), 'without' => $str('facetwithoutpicture')])];
         $facets[] = ['key' => 'changes', 'label' => $str('facetchanges'), 'multi' => false,

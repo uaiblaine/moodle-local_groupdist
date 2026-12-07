@@ -18,6 +18,7 @@ namespace local_groupdist\output;
 
 use core_group\customfield\group_handler;
 use local_groupdist\local\bulkedit_columns;
+use local_groupdist\local\bulkedit_widths;
 use local_groupdist\local\fields;
 use local_groupdist\local\group_rules;
 
@@ -155,7 +156,7 @@ class bulkedit_page implements \renderable, \templatable {
      * Column metadata for every group custom field on the site.
      *
      * @return array List of column descriptors (key, fieldid, shortname, label,
-     *   type flags, the number input's hasmin/min/step, select options).
+     *   type and type flags, the number input's hasmin/min/step, select options).
      */
     public static function get_field_columns(): array {
         /* Group custom fields are defined site-wide: group_handler's own
@@ -192,6 +193,8 @@ class bulkedit_page implements \renderable, \templatable {
                 'fieldid' => (int) $field->get('id'),
                 'shortname' => $field->get('shortname'),
                 'label' => self::plain($field->get('name'), $fieldcontext),
+                // The field type, which sizes the column ({@see bulkedit_widths::sizing()}); no cell carries it.
+                'type' => $type,
                 'isseats' => $isseats,
                 'isnumber' => $isnumber,
                 'istext' => $type === 'text',
@@ -604,8 +607,9 @@ class bulkedit_page implements \renderable, \templatable {
             } else if (!$column['isreadonly'] && !$column['ispassword']) {
                 $sortvalue = $rawvalue;
             }
-            // A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
-            $fieldcells[$column['key']] = array_merge($column, [
+            /* A merge, not a union: the cell's own keys win, and 'options' replaces the column's unannotated list.
+               The type sizes the column only: the rows web service returns an allowlist of the cell's keys. */
+            $fieldcells[$column['key']] = array_merge(array_diff_key($column, ['type' => true]), [
                 'iscore' => false,
                 'editorlabel' => get_string('cellname', 'local_groupdist', ['column' => $column['label'], 'group' => $name]),
                 'revealname' => $column['ispassword']
@@ -825,6 +829,14 @@ class bulkedit_page implements \renderable, \templatable {
         $byfield = array_column($columns, null, 'key');
 
         $default = bulkedit_columns::default_keys($catalogue);
+        $sizing = bulkedit_widths::sizing($catalogue, $columns);
+        $stored = bulkedit_widths::read($sizing);
+        $widths = [];
+        foreach ($sizing as $key => $size) {
+            $widths[$key] = ['width' => $stored[$key] ?? $size['default'], 'default' => $size['default'], 'min' => $size['min']];
+        }
+        // The row action keeps its width: no minimum marks a column bulkedit.js neither resizes nor stores.
+        $widths['actions'] = ['width' => bulkedit_widths::ACTIONS_WIDTH, 'default' => bulkedit_widths::ACTIONS_WIDTH];
         $headings = [];
         $menucore = [];
         $menufields = [];
@@ -859,6 +871,7 @@ class bulkedit_page implements \renderable, \templatable {
                     'hidden' => !in_array($column['key'], $shown, true),
                     'sortable' => $sorttype !== '',
                     'sorttype' => $sorttype,
+                    'resizelabel' => get_string('resizecolumn', 'local_groupdist', $column['label']),
                 ];
             }
         }
@@ -918,6 +931,12 @@ class bulkedit_page implements \renderable, \templatable {
             'nameedit' => in_array('name', $shown, true),
             'keysloaded' => in_array('enrolmentkey', $shown, true),
             'lockpopover' => self::lock_popover_context(),
+            // Plain JSON, escaped once by the template's double stash; bulkedit.js parses the attribute.
+            'widths' => json_encode($widths),
+            'resetwidthsdisabled' => !$stored,
+            'resizegroup' => get_string('resizecolumn', 'local_groupdist', get_string('group', 'group')),
+            'resizeidnumber' => get_string('resizecolumn', 'local_groupdist', get_string('idnumbercolumn', 'local_groupdist')),
+            'resizemembers' => get_string('resizecolumn', 'local_groupdist', get_string('memberscolumn', 'local_groupdist')),
             'sesskey' => sesskey(),
         ];
     }

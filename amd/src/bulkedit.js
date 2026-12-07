@@ -67,6 +67,9 @@ const SELECTORS = {
     TOGGLECOL: '[data-action="togglecol"]',
     COLUMNSET: '[data-action="columnset"]',
     DEFAULTCOLUMNS: '[data-action="defaultcolumns"]',
+    RESETWIDTHS: '[data-action="resetwidths"]',
+    TABLE: '[data-region="bulktable"]',
+    RESIZE: '.local-groupdist-resize',
     NEWHINT: '.local-groupdist-menu-hint-new',
     TABLECELLS: 'th[data-colkey], td[data-colkey]',
     EDITGROUP: '[data-action="editgroup"]',
@@ -138,6 +141,14 @@ const IDS_PER_REQUEST = 1000;
 const PREFERENCE = 'local_groupdist_bulkedit_columns';
 // The user_preferences value column's length ({@see bulkedit_columns::MAX_LENGTH} in PHP).
 const PREFERENCE_MAX = 1333;
+// The widths preference ({@see bulkedit_widths::PREFERENCE} in PHP), written only in the grammar its clean callback keeps.
+const WIDTHS_PREFERENCE = 'local_groupdist_bulkedit_widths';
+// The bounds of any column's width in pixels ({@see bulkedit_widths::MIN} and MAX in PHP); a column's own minimum may be higher.
+const WIDTH_MIN = 80;
+const WIDTH_MAX = 800;
+// One press of an arrow key on a resize handle, and how long the keys rest before the width is stored.
+const WIDTH_STEP = 16;
+const WIDTH_SAVE_DELAY = 600;
 // A facet's options listed at once; a longer list is searched.
 const FACET_LIST_MAX = 50;
 
@@ -203,6 +214,14 @@ const state = {
     setopener: null,
     setchosen: false,
     committing: false,
+    // Column key => {width, default, min} from the shell; a column without a min is neither resized nor stored.
+    sizing: null,
+    // Column key => the width the user gave it, only where it differs from the column's default.
+    widths: new Map(),
+    // The keys' pending save, and the chain that keeps the writes in the order they were made.
+    widthtimer: null,
+    widthpending: null,
+    widthsaves: Promise.resolve(),
 };
 
 /**
@@ -1136,6 +1155,279 @@ const drawColumns = () => {
     }
     // "Group name" adds no column: it swaps the first column's name for its editor.
     region.classList.toggle('local-groupdist-nameedit', columnShown('name'));
+    sizeGrid();
+};
+
+/**
+ * The width a column is drawn at: the user's, or the column's default.
+ *
+ * @param {String} key The column key.
+ * @returns {Number} The width in pixels.
+ */
+const widthOf = (key) => (state.widths.has(key) ? state.widths.get(key) : state.sizing[key].default);
+
+/**
+ * Size the grid: one <col> per heading on show, in heading order, the table's total width, and the
+ * resize handles' bounds. Rebuilt on every column change, so a hidden column takes no <col>; a
+ * fixed table layout matches the <col> elements to the shown cells by position.
+ */
+const sizeGrid = () => {
+    const table = document.querySelector(SELECTORS.TABLE);
+    if (!table || !state.sizing) {
+        return;
+    }
+    const heads = [...table.querySelectorAll('thead th[data-colkey]')]
+        .filter((head) => !head.classList.contains('local-groupdist-colhidden'));
+    if (heads.some((head) => !state.sizing[head.dataset.colkey])) {
+        // A heading the shell gave no width: the automatic layout is better than a <col> out of step.
+        return;
+    }
+    const colgroup = document.createElement('colgroup');
+    let total = 0;
+    heads.forEach((head) => {
+        const key = head.dataset.colkey;
+        const width = widthOf(key);
+        const col = document.createElement('col');
+        col.dataset.colkey = key;
+        col.style.width = width + 'px';
+        colgroup.append(col);
+        total += width;
+        const handle = head.querySelector(SELECTORS.RESIZE);
+        if (handle && state.sizing[key].min !== undefined) {
+            handle.hidden = false;
+            handle.setAttribute('aria-valuemin', String(state.sizing[key].min));
+            handle.setAttribute('aria-valuemax', String(WIDTH_MAX));
+            handle.setAttribute('aria-valuenow', String(width));
+        }
+    });
+    const old = table.querySelector('colgroup');
+    if (old) {
+        old.remove();
+    }
+    table.prepend(colgroup);
+    table.style.setProperty('--lgd-grid-w', total + 'px');
+    table.classList.add('is-sized');
+    drawResetWidths();
+};
+
+/**
+ * Paint one column's width and the table's total, without drawing anything again.
+ *
+ * @param {String} key The column key.
+ */
+const paintWidth = (key) => {
+    const table = document.querySelector(SELECTORS.TABLE);
+    const col = table.querySelector('col[data-colkey="' + key + '"]');
+    if (!col) {
+        return;
+    }
+    const width = widthOf(key);
+    col.style.width = width + 'px';
+    let total = 0;
+    table.querySelectorAll('colgroup col').forEach((each) => {
+        total += widthOf(each.dataset.colkey);
+    });
+    table.style.setProperty('--lgd-grid-w', total + 'px');
+    const handle = table.querySelector('th[data-colkey="' + key + '"] ' + SELECTORS.RESIZE);
+    if (handle) {
+        handle.setAttribute('aria-valuenow', String(width));
+    }
+};
+
+/**
+ * "Reset column widths" is offered while a width is the user's.
+ */
+const drawResetWidths = () => {
+    const reset = document.querySelector(SELECTORS.RESETWIDTHS);
+    if (reset) {
+        reset.setAttribute('aria-disabled', state.widths.size ? 'false' : 'true');
+    }
+};
+
+/**
+ * Give a column a width, held to its minimum and the maximum and rounded; a width equal to the
+ * column's default is no width of the user's, so it is not stored.
+ *
+ * @param {String} key The column key.
+ * @param {Number} width The width asked for, in pixels.
+ * @returns {Boolean} Whether the column's width changed.
+ */
+const setWidth = (key, width) => {
+    const size = state.sizing[key];
+    const before = widthOf(key);
+    const held = Math.min(Math.max(Math.round(width), size.min, WIDTH_MIN), WIDTH_MAX);
+    if (held === size.default) {
+        state.widths.delete(key);
+    } else {
+        state.widths.set(key, held);
+    }
+    paintWidth(key);
+    drawResetWidths();
+    return held !== before;
+};
+
+/**
+ * Encode the user's widths as the stored preference value: "key:px" entries joined by commas, the
+ * grammar local_groupdist\local\bulkedit_widths::clean_preference() keeps; entries past the column's
+ * length are left out from the end.
+ *
+ * @returns {String} The value, "" for none.
+ */
+const encodeWidths = () => {
+    const entries = [...state.widths].map(([key, width]) => key + ':' + width);
+    while (entries.join(',').length > PREFERENCE_MAX) {
+        entries.pop();
+    }
+    return entries.join(',');
+};
+
+/**
+ * Store the user's widths after a delay, once for a run of changes; each write follows the one before.
+ *
+ * @param {Number} delay How long to wait, in milliseconds; 0 for a drag's end or a reset.
+ */
+const saveWidths = (delay) => {
+    clearTimeout(state.widthtimer);
+    state.widthpending = state.widthpending || new Pending('local_groupdist/bulkedit:widths');
+    state.widthtimer = setTimeout(() => {
+        const pending = state.widthpending;
+        state.widthpending = null;
+        state.widthtimer = null;
+        state.widthsaves = state.widthsaves
+            .then(() => setUserPreference(WIDTHS_PREFERENCE, encodeWidths()))
+            .catch(Notification.exception)
+            .finally(() => pending.resolve());
+    }, delay);
+};
+
+/**
+ * "Reset column widths": every column back to its default, and nothing stored.
+ */
+const resetWidths = () => {
+    state.widths.clear();
+    sizeGrid();
+    saveWidths(0);
+};
+
+/**
+ * The column key of a resize handle's heading, when the handle is one the grid sizes.
+ *
+ * @param {Element} handle The handle.
+ * @returns {String|null} The key.
+ */
+const resizeKey = (handle) => {
+    const key = handle.closest('th').dataset.colkey;
+    return state.sizing && state.sizing[key] && state.sizing[key].min !== undefined ? key : null;
+};
+
+/**
+ * A drag on a resize handle: the pointer is captured, each move paints that <col> and the table's
+ * total, and the width is stored once when the drag ends with a change. In a right-to-left page the
+ * handle sits on the heading's left edge, so a move to the left widens.
+ *
+ * @param {PointerEvent} event The pointerdown event.
+ */
+const onResizeDown = (event) => {
+    const handle = event.target.closest(SELECTORS.RESIZE);
+    if (!handle || event.button !== 0) {
+        return;
+    }
+    // The sort is the heading's button, beside the handle: a press here must reach nothing else.
+    event.preventDefault();
+    event.stopPropagation();
+    const key = resizeKey(handle);
+    if (!key) {
+        return;
+    }
+    const table = handle.closest('table');
+    const sign = window.getComputedStyle(table).direction === 'rtl' ? -1 : 1;
+    const startx = event.clientX;
+    const startwidth = widthOf(key);
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('is-active');
+    const move = (moved) => {
+        setWidth(key, startwidth + sign * (moved.clientX - startx));
+    };
+    const end = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        handle.classList.remove('is-active');
+        if (widthOf(key) !== startwidth) {
+            saveWidths(0);
+        }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+};
+
+/**
+ * Keys on a focused resize handle: Left 16 px narrower, Right 16 px wider, Home the default. Each
+ * press paints at once, and the width is stored once the keys rest.
+ *
+ * @param {KeyboardEvent} event The key event.
+ */
+const onResizeKey = (event) => {
+    const handle = event.target.closest(SELECTORS.RESIZE);
+    if (!handle) {
+        return;
+    }
+    const key = resizeKey(handle);
+    if (!key) {
+        return;
+    }
+    let width = null;
+    if (event.key === 'ArrowLeft') {
+        width = widthOf(key) - WIDTH_STEP;
+    } else if (event.key === 'ArrowRight') {
+        width = widthOf(key) + WIDTH_STEP;
+    } else if (event.key === 'Home') {
+        width = state.sizing[key].default;
+    } else {
+        return;
+    }
+    event.preventDefault();
+    if (setWidth(key, width)) {
+        saveWidths(WIDTH_SAVE_DELAY);
+    }
+};
+
+/**
+ * A double click on a resize handle restores the column's default width.
+ *
+ * @param {MouseEvent} event The dblclick event.
+ */
+const onResizeDoubleClick = (event) => {
+    const handle = event.target.closest(SELECTORS.RESIZE);
+    if (!handle) {
+        return;
+    }
+    event.stopPropagation();
+    const key = resizeKey(handle);
+    if (key && setWidth(key, state.sizing[key].default)) {
+        saveWidths(0);
+    }
+};
+
+/**
+ * Read the columns' widths from the shell: the user's are those that differ from the default.
+ *
+ * @param {Element} table The bulk edit table.
+ */
+const readWidths = (table) => {
+    try {
+        state.sizing = JSON.parse(table.dataset.widths);
+    } catch (error) {
+        // No sizing: the table keeps its automatic layout and shows no handle.
+        state.sizing = null;
+        return;
+    }
+    Object.entries(state.sizing).forEach(([key, size]) => {
+        if (size.min !== undefined && size.width !== size.default) {
+            state.widths.set(key, size.width);
+        }
+    });
 };
 
 /**
@@ -1247,6 +1539,8 @@ const onMenuItem = (item) => {
         chooseColumns(item.dataset.keys.split(','), false);
     } else if (item.matches(SELECTORS.DEFAULTCOLUMNS)) {
         chooseColumns(state.defaultkeys, true);
+    } else if (item.matches(SELECTORS.RESETWIDTHS)) {
+        resetWidths();
     }
 };
 
@@ -2476,6 +2770,17 @@ export const init = async() => {
     measureFooter();
     window.addEventListener('resize', measureFooter);
     watchFrame(region.querySelector(SELECTORS.GRIDFRAME));
+
+    const table = region.querySelector(SELECTORS.TABLE);
+    readWidths(table);
+    table.addEventListener('pointerdown', onResizeDown);
+    table.addEventListener('keydown', onResizeKey);
+    table.addEventListener('dblclick', onResizeDoubleClick);
+    table.addEventListener('click', (event) => {
+        if (event.target.closest(SELECTORS.RESIZE)) {
+            event.stopPropagation();
+        }
+    });
 
     let searchtimer = null;
     let searchpending = null;

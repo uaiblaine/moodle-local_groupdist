@@ -344,6 +344,121 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * The client writes the widths preference the server declares, within the
+     * server's bounds and the column's length, so core's REST route never
+     * refuses one of its writes ({@see bulkedit_widths::clean_preference()}).
+     *
+     * Changes that must make it fail: another name or bound on either side;
+     * an encoder that lets a value past the column's length.
+     *
+     * @return void
+     */
+    public function test_the_widths_preference_matches_the_server(): void {
+        $source = $this->source();
+        $this->assertStringContainsString("const WIDTHS_PREFERENCE = '" . bulkedit_widths::PREFERENCE . "';", $source);
+        $this->assertStringContainsString('const WIDTH_MIN = ' . bulkedit_widths::MIN . ';', $source);
+        $this->assertStringContainsString('const WIDTH_MAX = ' . bulkedit_widths::MAX . ';', $source);
+        $this->assertStringContainsString('const PREFERENCE_MAX = ' . bulkedit_columns::MAX_LENGTH . ';', $source);
+        $encode = $this->function_body('encodeWidths');
+        $this->assertStringContainsString("[...state.widths].map(([key, width]) => key + ':' + width)", $encode);
+        $this->assertMatchesRegularExpression(
+            "/while \\(entries\\.join\\(','\\)\\.length > PREFERENCE_MAX\\) \\{\\s*entries\\.pop\\(\\);/",
+            $encode
+        );
+        $this->assertStringContainsString(
+            'setUserPreference(WIDTHS_PREFERENCE, encodeWidths())',
+            $this->function_body('saveWidths')
+        );
+    }
+
+    /**
+     * Every width the client sets is held to the column's own minimum, the
+     * global bounds, and a whole number, so it is one the clean callback keeps;
+     * a width equal to the column's default is dropped, never stored. A drag,
+     * the keys and a double click all go through that one rule.
+     *
+     * Changes that must make it fail: dropping the clamp or the rounding;
+     * storing a default width; a door that writes the map itself.
+     *
+     * @return void
+     */
+    public function test_a_width_is_held_to_its_bounds_and_a_default_is_not_stored(): void {
+        $set = $this->function_body('setWidth');
+        $this->assertStringContainsString(
+            'const held = Math.min(Math.max(Math.round(width), size.min, WIDTH_MIN), WIDTH_MAX);',
+            $set
+        );
+        $this->assertMatchesRegularExpression(
+            '/if \\(held === size\\.default\\) \\{\\s*state\\.widths\\.delete\\(key\\);'
+                . '\\s*\\} else \\{\\s*state\\.widths\\.set\\(key, held\\);/',
+            $set
+        );
+        foreach (['onResizeDown', 'onResizeKey', 'onResizeDoubleClick'] as $door) {
+            $body = $this->function_body($door);
+            $this->assertStringContainsString('setWidth(key, ', $body, $door);
+            $this->assertStringNotContainsString('state.widths.set(', $body, $door);
+        }
+        // The only other writer of the map reads the shell, where a width equal to the default is not the user's.
+        $this->assertSame(2, substr_count($this->source(), 'state.widths.set('));
+        $this->assertStringContainsString(
+            'if (size.min !== undefined && size.width !== size.default) {',
+            $this->function_body('readWidths')
+        );
+    }
+
+    /**
+     * A drag stores once, when it ends with a change; the keys store once they
+     * rest; a handle press never reaches the heading's sort button.
+     *
+     * Changes that must make it fail: a save on every move or every key; a
+     * press on the handle that propagates.
+     *
+     * @return void
+     */
+    public function test_a_resize_is_stored_once_and_never_sorts(): void {
+        $down = $this->function_body('onResizeDown');
+        $this->assertStringContainsString('event.stopPropagation();', $down);
+        $this->assertStringContainsString('handle.setPointerCapture(event.pointerId);', $down);
+        $this->assertMatchesRegularExpression('/const move = \\(moved\\) => \\{\\s*setWidth\\([^;]*;\\s*\\};/', $down);
+        $this->assertMatchesRegularExpression('/if \\(widthOf\\(key\\) !== startwidth\\) \\{\\s*saveWidths\\(0\\);/', $down);
+        $this->assertStringContainsString('saveWidths(WIDTH_SAVE_DELAY);', $this->function_body('onResizeKey'));
+        $this->assertStringContainsString('clearTimeout(state.widthtimer);', $this->function_body('saveWidths'));
+        $this->assertMatchesRegularExpression(
+            '/if \\(event\\.target\\.closest\\(SELECTORS\\.RESIZE\\)\\) \\{\\s*event\\.stopPropagation\\(\\);/',
+            $this->source()
+        );
+        $this->assertStringContainsString('resetWidths();', $this->function_body('onMenuItem'));
+        $this->assertStringContainsString('sizeGrid();', $this->function_body('drawColumns'));
+    }
+
+    /**
+     * Every resizable heading carries one handle, a focusable vertical
+     * separator hidden until the client sizes the grid, and the row action's
+     * heading carries none.
+     *
+     * Changes that must make it fail: a handle shown without JavaScript; a
+     * handle out of the tab order or without its role; a handle on the row action.
+     *
+     * @return void
+     */
+    public function test_each_resizable_heading_carries_a_handle(): void {
+        $template = file_get_contents(dirname(__DIR__, 2) . '/templates/bulkedit.mustache');
+        $this->assertSame(4, preg_match_all('/<span class="local-groupdist-resize"[^>]*>/', $template, $handles));
+        foreach ($handles[0] as $handle) {
+            $this->assertStringContainsString('role="separator"', $handle);
+            $this->assertStringContainsString('tabindex="0"', $handle);
+            $this->assertStringContainsString('aria-orientation="vertical"', $handle);
+            $this->assertMatchesRegularExpression('/aria-label="\\{\\{\\w+\\}\\}"/', $handle);
+            $this->assertMatchesRegularExpression('/ hidden>$/', $handle);
+        }
+        $this->assertSame(1, preg_match('/<th scope="col" data-colkey="actions">.*?<\\/th>/s', $template, $actions));
+        $this->assertStringNotContainsString('local-groupdist-resize', $actions[0]);
+        // The headings sit in one row: the four handles are in group, ID number, Members and the loop.
+        $this->assertSame(1, preg_match('/\\{\\{#headings\\}\\}.*?\\{\\{\\/headings\\}\\}/s', $template, $loop));
+        $this->assertStringContainsString('aria-label="{{resizelabel}}"', $loop[0]);
+    }
+
+    /**
      * The module the browser is served was built from the committed source.
      *
      * Moodle serves amd/build, never amd/src, so a source fix that was never

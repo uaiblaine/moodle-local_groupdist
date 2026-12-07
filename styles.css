@@ -156,6 +156,10 @@
     --lgd-radius-xs: var(--dimensions-radius-xs, 4px);
     --lgd-radius-md: var(--dimensions-radius-md, 8px);
     --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, 0.1));
+    --lgd-shadow: var(--dimensions-shadow, rgba(0, 0, 0, 0.1));
+    /* Bootstrap 4's striped and hovered row grounds, which 4.5's generaltable paints on the row. */
+    --lgd-stripe: var(--bs-table-striped-bg, rgba(0, 0, 0, 0.03));
+    --lgd-rowhover: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.075));
     /* Core's modal backdrop, black at half opacity in both colour modes. */
     --lgd-backdrop: var(--bs-black, #000);
 }
@@ -329,12 +333,6 @@
     .local-groupdist-legend,
     .local-groupdist-colmenu {
         display: none;
-    }
-
-    .local-groupdist-tablewrap {
-        border: 0;
-        background: none;
-        box-shadow: none;
     }
 
     .local-groupdist-bulktable,
@@ -710,6 +708,88 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     color: var(--bs-warning-text-emphasis, #b25e09);
 }
 
+/* The grid's frame (data-report.md, "Grid", D124): at most 34rem tall, scrolling both ways, never the
+   page. The heading row sticks at the top and the first column (the row box and the group) at the
+   start, each on an opaque ground, so a cell scrolled under them is hidden rather than painted
+   through. The separate border model keeps each sticky cell's border with the cell. bulkedit.js
+   sets the frame's scroll padding to what the sticky parts cover, and "is-scrolled" while the frame
+   is scrolled sideways. These rules come before the selected row's and the unsaved cell's, which
+   have the same weight and must win on the sticky first cell. */
+.local-groupdist-bulkedit .local-groupdist-tablewrap {
+    position: relative;
+    max-height: 34rem;
+    overflow: auto;
+    overscroll-behavior-x: contain;
+    border: 1px solid var(--lgd-line);
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface);
+}
+
+.local-groupdist-bulkedit .local-groupdist-bulktable {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.local-groupdist-bulkedit .local-groupdist-bulktable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--lgd-surface-alt);
+    color: var(--lgd-ink-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.local-groupdist-bulkedit .local-groupdist-bulktable td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--lgd-surface);
+}
+
+/* A first column that carries the row box is at least 200 px wide (D162). */
+.local-groupdist-bulkedit .local-groupdist-bulktable thead th:first-child {
+    left: 0;
+    z-index: 4;
+    min-width: 12.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-tablewrap.is-scrolled .local-groupdist-bulktable th:first-child,
+.local-groupdist-bulkedit .local-groupdist-tablewrap.is-scrolled .local-groupdist-bulktable td:first-child {
+    box-shadow: 6px 0 8px -6px var(--lgd-shadow);
+}
+
+/* A group renamed in place keeps the unsaved cell's edge beside the shadow. */
+.local-groupdist-bulkedit .local-groupdist-tablewrap.is-scrolled .local-groupdist-bulktable td.is-dirty:first-child {
+    box-shadow: inset 0 0 0 1px var(--lgd-info-edge), 6px 0 8px -6px var(--lgd-shadow);
+}
+
+/* 4.5 paints a row's stripe and hover on the row, under the sticky first cell's opaque ground: the
+   cell repeats them over its own, except where the selected row's tint or the unsaved mark holds it. */
+.local-groupdist-bulktable tbody tr:nth-of-type(odd):not(.local-groupdist-row-selected) > td:first-child:not(.is-dirty) {
+    background-image: linear-gradient(var(--lgd-stripe), var(--lgd-stripe));
+}
+
+.local-groupdist-bulktable tbody tr:hover:not(.local-groupdist-row-selected) > td:first-child:not(.is-dirty) {
+    background-image: linear-gradient(var(--lgd-rowhover), var(--lgd-rowhover));
+}
+
+/* Narrow, the rows are cards in the page's flow (data-report.md, "Narrow and the card view"): no frame. */
+@media (max-width: 720px) {
+    .local-groupdist-bulkedit .local-groupdist-tablewrap {
+        max-height: none;
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+        background: none;
+    }
+
+    .local-groupdist-bulkedit .local-groupdist-bulktable td:first-child {
+        position: static;
+    }
+}
+
 /* The selection (data-report.md, "Selection variant", D129 to D132, D164, D165): the browser's own
    check box leads the first column, and a selected row sits on brand-tint. The unsaved cell's rule
    below has the same specificity and comes later, so an unsaved cell keeps its tint in a selected row. */
@@ -845,6 +925,11 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     position: relative;
     background: var(--lgd-info-tint);
     box-shadow: inset 0 0 0 1px var(--lgd-info-edge);
+}
+
+/* A renamed group's cell stays in the sticky first column; sticky is a containing block too. */
+.local-groupdist-bulkedit .local-groupdist-bulktable td.is-dirty:first-child {
+    position: sticky;
 }
 
 .local-groupdist-bulkedit .local-groupdist-editedmark {

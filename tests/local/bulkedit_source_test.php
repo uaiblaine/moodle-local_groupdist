@@ -175,6 +175,38 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * The table scrolls in a frame of its own whose heading row and first
+     * column stick, so the frame's scroll padding is what they cover: a cell
+     * reached by Tab or a click scrolls out from under them (WCAG 2.4.11). The
+     * padding follows their size, and the watcher runs on the page's frame.
+     *
+     * Changes that must make it fail: dropping either padding; reading it once
+     * instead of on every resize of the heading or the first column; never
+     * starting the watcher; a frame the watcher cannot find.
+     *
+     * @return void
+     */
+    public function test_the_grid_frame_keeps_focus_clear_of_its_sticky_parts(): void {
+        $watch = $this->function_body('watchFrame');
+        $this->assertStringContainsString(
+            "frame.style.setProperty('scroll-padding-top', head.offsetHeight + 'px');",
+            $watch
+        );
+        $this->assertStringContainsString(
+            "frame.style.setProperty('scroll-padding-inline-start', lead.offsetWidth + 'px');",
+            $watch
+        );
+        $this->assertMatchesRegularExpression(
+            '/const observer = new ResizeObserver\(reserve\);\s*observer\.observe\(head\);\s*observer\.observe\(lead\);/',
+            $watch
+        );
+        $this->assertStringContainsString('watchFrame(region.querySelector(SELECTORS.GRIDFRAME));', $this->source());
+        $this->assertStringContainsString("GRIDFRAME: '[data-region=\"gridframe\"]',", $this->source());
+        $template = file_get_contents(dirname(__DIR__, 2) . '/templates/bulkedit.mustache');
+        $this->assertStringContainsString('<div class="local-groupdist-tablewrap" data-region="gridframe">', $template);
+    }
+
+    /**
      * "Set a value..." is core's modal markup drawn in the page, and its wrapper
      * carries "modal": Bootstrap 5 declares the background, border and padding
      * of .modal-content as variables on .modal, so without it the dialog is

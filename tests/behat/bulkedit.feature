@@ -197,6 +197,12 @@ Feature: Bulk edit group custom fields
     And I click on "Edit" "button" in the "Group A" "table_row"
     Then I should see "Group membership visibility" in the "Group settings — Group A" "dialogue"
     And "Group membership visibility" "select" should not exist in the "Group settings — Group A" "dialogue"
+    # The frozen setting explains itself with the table's popover, which Escape closes before the dialogue.
+    When I click on "Why visibility is locked for Group A" "button" in the "Group settings — Group A" "dialogue"
+    Then I should see "Locked for Group A: the group has 1 members." in the "[data-region='lockpopover']" "css_element"
+    When I press the escape key
+    Then "[data-region='lockpopover']" "css_element" should not be visible
+    And "Group settings — Group A" "dialogue" should be visible
     When I click on "Cancel" "button" in the "Group settings — Group A" "dialogue"
     And I click on "Edit" "button" in the "Group B" "table_row"
     Then "Group membership visibility" "select" should exist in the "Group settings — Group B" "dialogue"
@@ -277,14 +283,25 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    And I set the field "Search groups" to "gróup b"
+    And I click on "Search groups by name" "button"
+    And I set the field "Search groups by name" to "gróup b"
     And I wait until the page is ready
     Then "Group B" "table_row" should exist
     And "Group A" "table_row" should not exist
-    And I should see "Showing 1 of 2 groups"
-    When I click on "Clear search" "button"
+    And I should see "1 group" in the "[data-region='count']" "css_element"
+    # Escape folds the field and keeps the text, which shows as a chip.
+    When I press the escape key
+    Then I should see "Name: gróup b" in the "[data-region='chips']" "css_element"
+    And "Group A" "table_row" should not exist
+    When I click on "Remove filter Name: gróup b" "button"
     And I wait until the page is ready
     Then "Group A" "table_row" should exist
+    When I click on "Search groups by name" "button"
+    And I set the field "Search groups by name" to "group a"
+    And I wait until the page is ready
+    And I click on "Clear text" "button"
+    And I wait until the page is ready
+    Then "Group B" "table_row" should exist
 
   Scenario: A facet filters the table and its chip removes it
     Given the following "users" exist:
@@ -301,7 +318,7 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Filters" "button"
-    And I click on "Empty" "radio"
+    And I click on "Empty" "button" in the "[data-region='filterpanel']" "css_element"
     And I click on "[data-action='applyfilters']" "css_element"
     And I wait until the page is ready
     Then "Group B" "table_row" should exist
@@ -329,11 +346,11 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    Then I should see "Showing 1 of 1 groups"
+    Then I should see "1 group" in the "[data-region='count']" "css_element"
     And "Group B" "table_row" should not exist
     When I click on "[data-action='scope'][data-scope='all']" "css_element"
     And I wait until the page is ready
-    Then I should see "Showing 2 of 2 groups"
+    Then I should see "2 groups" in the "[data-region='count']" "css_element"
     And "Group B" "table_row" should exist
     When I click on "[data-action='scope'][data-scope='selected']" "css_element"
     And I wait until the page is ready

@@ -156,6 +156,80 @@ final class group_settings_form_test extends \advanced_testcase {
     }
 
     /**
+     * The lock buttons of the two frozen settings, by element name.
+     *
+     * @param \MoodleQuickForm $mform The form.
+     * @return array Element name => how many elements carry it.
+     */
+    private function lock_elements(\MoodleQuickForm $mform): array {
+        $names = array_map(fn($element): string => (string) $element->getName(), $mform->_elements);
+        return array_intersect_key(array_count_values($names), array_flip(['visibilitylock', 'participationlock']));
+    }
+
+    /**
+     * A frozen visibility and participation each carry the table's lock
+     * button, once each and right after the setting, and only while frozen:
+     * the same group read again after its last member leaves has neither.
+     *
+     * @return void
+     */
+    public function test_lock_buttons_only_while_the_settings_are_frozen(): void {
+        [$course, $group] = $this->setup_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+
+        $form = $this->make_form((int) $group->id);
+        $form->definition_after_data();
+        $mform = $this->mform($form);
+        $this->assertSame(['visibilitylock' => 1, 'participationlock' => 1], $this->lock_elements($mform));
+        $html = $mform->getElement('visibilitylock')->toHtml();
+        $this->assertStringContainsString('data-action="explainlock"', $html);
+        $this->assertStringContainsString('data-lockkind="visibility"', $html);
+        $this->assertStringContainsString('data-groupid="' . $group->id . '"', $html);
+        $this->assertStringContainsString('data-members="1"', $html);
+        $this->assertStringContainsString('data-lockkind="participation"', $mform->getElement('participationlock')->toHtml());
+        // The button sits right after the setting it explains.
+        $names = array_map(fn($element): string => (string) $element->getName(), $mform->_elements);
+        $this->assertSame('visibilitylock', $names[array_search('visibility', $names) + 1]);
+        $this->assertSame('participationlock', $names[array_search('participation', $names) + 1]);
+
+        groups_remove_member($group->id, $user->id);
+        $form = $this->make_form((int) $group->id);
+        $form->definition_after_data();
+        $mform = $this->mform($form);
+        $this->assertFalse($mform->getElement('visibility')->isFrozen());
+        $this->assertSame([], $this->lock_elements($mform));
+    }
+
+    /**
+     * The lock button is named after its setting and its group, the name plain
+     * in the string and escaped once by the template, as the table's lock is:
+     * an ampersand shows the difference, and formatstringstriptags off keeps
+     * format_string() from doing the escaping for us.
+     *
+     * @return void
+     */
+    public function test_lock_button_names_the_group_escaped_once(): void {
+        [$course] = $this->setup_course();
+        set_config('formatstringstriptags', 0);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => 'Ana & Bruno']);
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member($group->id, $user->id);
+
+        $form = $this->make_form((int) $group->id);
+        $form->definition_after_data();
+        $mform = $this->mform($form);
+
+        $visibility = $mform->getElement('visibilitylock')->toHtml();
+        $label = get_string('lockbuttonvisibility', 'local_groupdist', 'Ana & Bruno');
+        $this->assertStringContainsString('aria-label="' . s($label) . '"', $visibility);
+        $this->assertStringContainsString('data-groupname="Ana &amp; Bruno"', $visibility);
+        $this->assertStringNotContainsString('&amp;amp;', $visibility);
+        $label = get_string('lockbuttonparticipation', 'local_groupdist', 'Ana & Bruno');
+        $this->assertStringContainsString('aria-label="' . s($label) . '"', $mform->getElement('participationlock')->toHtml());
+    }
+
+    /**
      * Without a picture there is nothing to delete, so core drops the
      * checkbox and says so in the static row.
      *

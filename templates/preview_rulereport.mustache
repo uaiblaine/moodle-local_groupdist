@@ -49,6 +49,7 @@
                     {"value": "Fortaleza", "count": 12, "groups": "Group 01, Group 02", "flagtext": "split across 2 groups"}
                 ],
                 "more": 3,
+                "moretext": "… and 3 more values",
                 "novalue": 4,
                 "novaluetext": "4 participants without a value",
                 "table": {"columns": [], "rows": [], "overall": [], "more": 0, "verdict": "", "verdictok": true},
@@ -76,7 +77,8 @@
                         {"name": "Group 02", "cells": [{"count": 1, "off": false}, {"count": 1, "off": false}]}
                     ],
                     "overall": [{"count": 3, "share": "75%"}, {"count": 1, "share": "25%"}],
-                    "more": 0,
+                    "more": 2,
+                    "moretext": "… and 2 more groups",
                     "verdict": "Every group within 1 of the ideal",
                     "verdictok": true
                 }
@@ -99,7 +101,8 @@
                         {"name": "Group 02", "counted": 3, "average": "63.3", "range": "40.0–80.0"}
                     ],
                     "overall": {"counted": "6 of 7", "average": "65.0", "range": "40.0–90.0"},
-                    "more": 0,
+                    "more": 1,
+                    "moretext": "… and 1 more groups",
                     "verdict": "Group averages within 1.7 of the overall average"
                 }
             }
@@ -158,7 +161,7 @@
             </table>
         </div>
         {{#more}}
-        <p class="small text-muted mt-1 mb-0">{{#str}} balancemoregroups, local_groupdist, {{.}} {{/str}}</p>
+        <p class="small text-muted mt-1 mb-0">{{moretext}}</p>
         {{/more}}
         {{/grade}}
         {{/numeric}}
@@ -203,7 +206,7 @@
             </table>
         </div>
         {{#more}}
-        <p class="small text-muted mt-1 mb-0">{{#str}} balancemoregroups, local_groupdist, {{.}} {{/str}}</p>
+        <p class="small text-muted mt-1 mb-0">{{moretext}}</p>
         {{/more}}
         {{/table}}
         {{/balance}}
@@ -219,7 +222,7 @@
             </li>
             {{/entries}}
             {{#more}}
-            <li class="py-1 border-top text-muted">{{#str}} rulereportmore, local_groupdist, {{.}} {{/str}}</li>
+            <li class="py-1 border-top text-muted">{{moretext}}</li>
             {{/more}}
         </ul>
         {{/entries.0}}

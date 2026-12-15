@@ -125,8 +125,13 @@ const loadSections = async(root, page, push) => {
             },
         }])[0];
 
+        // The web service returns the count only; the label is built here from the plain number.
+        const sections = await Promise.all(data.sections.map(async(section) => ({
+            ...section,
+            remaininglabel: await getString('auditshowmoremembers', 'local_groupdist', section.remaining),
+        })));
         const {html, js} = await Templates.renderForPromise('local_groupdist/audit_sections', {
-            sections: data.sections,
+            sections,
         });
         Templates.replaceNodeContents(region, html, js);
         root.querySelector(SELECTORS.PAGINGBAR).innerHTML = data.pagingbar;

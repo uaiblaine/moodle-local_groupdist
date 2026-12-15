@@ -42,7 +42,8 @@
     * selectedcount, hasselected - how many groups are selected, and whether any
     * allcount - how many groups "All groups" lists
     * pagesize, pagesizes - the page size, and the offered ones (size, selected)
-    * seatslabel - stored display name of the seats field
+    * legendnoseatslabel, legendoverlabel - the two legend texts, built from the stored display name
+      of the seats field
     * seatsshortname - shortname of the seats field
     * shown - comma-separated keys of the columns shown
     * defaultkeys - comma-separated keys of the default columns
@@ -82,7 +83,8 @@
         "allcount": 12,
         "pagesize": 50,
         "pagesizes": [{"size": 30, "selected": false}, {"size": 50, "selected": true}, {"size": 100, "selected": false}],
-        "seatslabel": "Seats",
+        "legendnoseatslabel": "\"Seats\" not set",
+        "legendoverlabel": "members above \"Seats\"",
         "seatsshortname": "groupdist_seats",
         "shown": "group,idnumber,members,cf4",
         "defaultkeys": "group,idnumber,members,cf4",
@@ -346,8 +348,8 @@
             </button>
         </span>
         <span class="local-groupdist-legend">
-            <span><span class="local-groupdist-swatch local-groupdist-swatch-warning"></span> {{#str}} legendnoseats, local_groupdist, {{seatslabel}} {{/str}}</span>
-            <span><span class="local-groupdist-swatch local-groupdist-swatch-danger"></span> {{#str}} legendover, local_groupdist, {{seatslabel}} {{/str}}</span>
+            <span><span class="local-groupdist-swatch local-groupdist-swatch-warning"></span> {{legendnoseatslabel}}</span>
+            <span><span class="local-groupdist-swatch local-groupdist-swatch-danger"></span> {{legendoverlabel}}</span>
             <span>
                 <span class="local-groupdist-legendmark local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
                 {{#str}} legenddirty, local_groupdist {{/str}}

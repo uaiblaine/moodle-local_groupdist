@@ -189,6 +189,33 @@ final class search_groups_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * With formatstringstriptags off a group name holding markup, an ampersand
+     * and a glued "<" passes the PARAM_TEXT return structure as text.
+     *
+     * @return void
+     */
+    public function test_a_tagged_label_passes_the_return_structure(): void {
+        $this->resetAfterTest();
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $group = $generator->create_group(['courseid' => $course->id]);
+        global $DB;
+        $DB->set_field('groups', 'name', '<b>Aula</b> R&D <5', ['id' => $group->id]);
+        \cache_helper::purge_by_definition('core', 'groupdata');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+
+        $result = \core_external\external_api::clean_returnvalue(
+            search_groups::execute_returns(),
+            search_groups::execute((int) $course->id, 'Aula')
+        );
+
+        $this->assertSame(['Aula R&D < 5'], array_column($result['groups'], 'label'));
+    }
+
+    /**
      * With formatstringstriptags off a group name still arrives plain, as the
      * PARAM_TEXT label rules.js writes with textContent
      * ({@see \local_groupdist\local\plaintext}).
@@ -206,6 +233,6 @@ final class search_groups_test extends \externallib_advanced_testcase {
         $labels = array_column($this->call(['courseid' => (int) $course->id, 'query' => 'Turma'])['groups'], 'label');
 
         sort($labels);
-        $this->assertSame(['Turma ', 'Turma A & B'], $labels);
+        $this->assertSame(['Turma < 3 anos', 'Turma A & B'], $labels);
     }
 }

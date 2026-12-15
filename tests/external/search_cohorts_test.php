@@ -117,7 +117,7 @@ final class search_cohorts_test extends \externallib_advanced_testcase {
         $labels = array_column($this->call(['courseid' => (int) $course->id, 'query' => 'Turma'])['cohorts'], 'label');
 
         sort($labels);
-        $this->assertSame(['Turma ', 'Turma A & B'], $labels);
+        $this->assertSame(['Turma < 3 anos', 'Turma A & B'], $labels);
     }
 
     /**

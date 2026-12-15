@@ -86,6 +86,41 @@ const addAlert = (region, message, level = 'warning') => {
 };
 
 /**
+ * Add the "and N more" labels to each rule report entry, built from the plain count so the
+ * template prints them with double stashes.
+ *
+ * @param {Array} rules The rulereport rows of the web service payload.
+ * @returns {Promise<Array>} The same rows with moretext (and grade and table moretext) set.
+ */
+const addReportLabels = (rules) => Promise.all(rules.map(async(rule) => {
+    const [moretext, grademore, tablemore] = await Promise.all([
+        rule.more > 0 ? getString('rulereportmore', 'local_groupdist', rule.more) : '',
+        rule.grade && rule.grade.more > 0 ? getString('balancemoregroups', 'local_groupdist', rule.grade.more) : '',
+        rule.table && rule.table.more > 0 ? getString('balancemoregroups', 'local_groupdist', rule.table.more) : '',
+    ]);
+    return {
+        ...rule,
+        moretext,
+        grade: rule.grade ? {...rule.grade, moretext: grademore} : rule.grade,
+        table: rule.table ? {...rule.table, moretext: tablemore} : rule.table,
+    };
+}));
+
+/**
+ * Add the labels the group card prints from a count (new members, members not shown).
+ *
+ * @param {Array} groups The groups of the web service payload.
+ * @returns {Promise<Array>} The same groups with newmemberslabel and hiddenlabel set.
+ */
+const addGroupLabels = (groups) => Promise.all(groups.map(async(group) => {
+    const [newmemberslabel, hiddenlabel] = await Promise.all([
+        getString('groupnewmembers', 'local_groupdist', group.allocated),
+        group.hiddencount > 0 ? getString('membersnotshown', 'local_groupdist', group.hiddencount) : '',
+    ]);
+    return {...group, newmemberslabel, hiddenlabel};
+}));
+
+/**
  * First-page-only rendering: stats tiles, warnings, apply enablement.
  *
  * @param {Element} root The preview region.
@@ -107,7 +142,7 @@ const renderHeader = async(root, data) => {
     const reportregion = root.querySelector(SELECTORS.RULEREPORT);
     if (data.rulereport.length) {
         const report = await Templates.renderForPromise('local_groupdist/preview_rulereport', {
-            rules: data.rulereport,
+            rules: await addReportLabels(data.rulereport),
         });
         Templates.replaceNodeContents(reportregion, report.html, report.js);
     } else {
@@ -173,7 +208,7 @@ const loadPage = async(root) => {
         state.offset += data.groups.length;
 
         const {html, js} = await Templates.renderForPromise('local_groupdist/preview_groups', {
-            groups: data.groups,
+            groups: await addGroupLabels(data.groups),
             locationlabel: data.locationlabel,
         });
         Templates.appendNodeContents(groupsregion, html, js);

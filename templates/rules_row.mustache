@@ -51,6 +51,18 @@
     Example context (json):
     {
         "index": 2,
+        "typelabel": "Rule 2 type",
+        "fieldlabel": "Rule 2 field",
+        "cohortlabel": "Rule 2 cohort",
+        "clearlabel": "Clear the source chosen for rule 2",
+        "cohortsearchlabel": "Rule 2 cohort search",
+        "grouplabel": "Rule 2 group",
+        "groupsearchlabel": "Rule 2 group search",
+        "gradelabel": "Rule 2 grade item",
+        "modelabel": "Rule 2 strategy",
+        "moveuplabel": "Move rule 2 up",
+        "movedownlabel": "Move rule 2 down",
+        "deletelabel": "Remove rule 2",
         "isapart": true,
         "isbalance": false,
         "notfirst": true,
@@ -85,7 +97,7 @@
     <span class="local-groupdist-rulegrip text-muted" aria-hidden="true">&#10303;</span>
     <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{^isapart}}{{^isbalance}}text-bg-success{{/isbalance}}{{/isapart}}">{{index}}</span>
     <label class="visually-hidden" for="local-groupdist-ruletype-{{index}}">
-        {{#str}} ruletypelabel, local_groupdist, {{index}} {{/str}}
+        {{typelabel}}
     </label>
     <select id="local-groupdist-ruletype-{{index}}" class="form-select form-select-sm w-auto" data-action="kind">
         <option value="field" {{#isfield}}selected{{/isfield}}>{{#str}} ruletypefield, local_groupdist {{/str}}</option>
@@ -97,7 +109,7 @@
     </select>
     {{#isfield}}
     <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
-        {{#str}} rulefieldlabel, local_groupdist, {{index}} {{/str}}
+        {{fieldlabel}}
     </label>
     <select id="local-groupdist-rulesource-{{index}}" class="form-select form-select-sm w-auto flex-grow-1"
             data-action="source">
@@ -110,7 +122,7 @@
     {{#iscohort}}
     {{^searchmode}}
     <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
-        {{#str}} rulecohortlabel, local_groupdist, {{index}} {{/str}}
+        {{cohortlabel}}
     </label>
     <select id="local-groupdist-rulesource-{{index}}" class="form-select form-select-sm w-auto flex-grow-1"
             data-action="source">
@@ -128,14 +140,14 @@
             <span class="text-truncate">{{.}}</span>
             <button type="button" class="btn btn-link btn-sm p-0 local-groupdist-sourceclear"
                     data-action="clearsource"
-                    aria-label="{{#str}} ruleclearsource, local_groupdist, {{index}} {{/str}}">
+                    aria-label="{{clearlabel}}">
                 <i class="fa fa-times" aria-hidden="true"></i>
             </button>
         </span>
         {{/chosenlabel}}
         {{^chosenlabel}}
         <label class="visually-hidden" for="local-groupdist-rulesearch-{{index}}">
-            {{#str}} rulecohortsearchlabel, local_groupdist, {{index}} {{/str}}
+            {{cohortsearchlabel}}
         </label>
         <input type="text" id="local-groupdist-rulesearch-{{index}}"
                class="form-control form-control-sm w-100"
@@ -150,7 +162,7 @@
     {{#isgroup}}
     {{^searchmode}}
     <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
-        {{#str}} rulegrouplabel, local_groupdist, {{index}} {{/str}}
+        {{grouplabel}}
     </label>
     <select id="local-groupdist-rulesource-{{index}}" class="form-select form-select-sm w-auto flex-grow-1"
             data-action="source">
@@ -168,14 +180,14 @@
             <span class="text-truncate">{{.}}</span>
             <button type="button" class="btn btn-link btn-sm p-0 local-groupdist-sourceclear"
                     data-action="clearsource"
-                    aria-label="{{#str}} ruleclearsource, local_groupdist, {{index}} {{/str}}">
+                    aria-label="{{clearlabel}}">
                 <i class="fa fa-times" aria-hidden="true"></i>
             </button>
         </span>
         {{/chosenlabel}}
         {{^chosenlabel}}
         <label class="visually-hidden" for="local-groupdist-rulesearch-{{index}}">
-            {{#str}} rulegroupsearchlabel, local_groupdist, {{index}} {{/str}}
+            {{groupsearchlabel}}
         </label>
         <input type="text" id="local-groupdist-rulesearch-{{index}}"
                class="form-control form-control-sm w-100"
@@ -189,7 +201,7 @@
     {{/isgroup}}
     {{#isgrade}}
     <label class="visually-hidden" for="local-groupdist-rulesource-{{index}}">
-        {{#str}} rulegradelabel, local_groupdist, {{index}} {{/str}}
+        {{gradelabel}}
     </label>
     <select id="local-groupdist-rulesource-{{index}}" class="form-select form-select-sm w-auto flex-grow-1"
             data-action="source">
@@ -200,7 +212,7 @@
     </select>
     {{/isgrade}}
     <label class="visually-hidden" for="local-groupdist-rulemode-{{index}}">
-        {{#str}} rulemodelabel, local_groupdist, {{index}} {{/str}}
+        {{modelabel}}
     </label>
     <select id="local-groupdist-rulemode-{{index}}" class="form-select form-select-sm w-auto" data-action="mode"
             {{#isgrade}}aria-describedby="local-groupdist-rulemodehint-{{index}}"{{/isgrade}}>
@@ -213,15 +225,15 @@
     {{/isgrade}}
     <span class="d-flex gap-1">
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="moveup" {{#isfirst}}disabled{{/isfirst}}
-                aria-label="{{#str}} rulemoveup, local_groupdist, {{index}} {{/str}}">
+                aria-label="{{moveuplabel}}">
             <i class="fa fa-arrow-up" aria-hidden="true"></i>
         </button>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="movedown" {{#islast}}disabled{{/islast}}
-                aria-label="{{#str}} rulemovedown, local_groupdist, {{index}} {{/str}}">
+                aria-label="{{movedownlabel}}">
             <i class="fa fa-arrow-down" aria-hidden="true"></i>
         </button>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="delete"
-                aria-label="{{#str}} ruledelete, local_groupdist, {{index}} {{/str}}">
+                aria-label="{{deletelabel}}">
             <i class="fa fa-times" aria-hidden="true"></i>
         </button>
     </span>

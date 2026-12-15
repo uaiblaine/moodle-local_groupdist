@@ -943,7 +943,9 @@ class bulkedit_page implements \renderable, \templatable {
             'defaultkeys' => implode(',', $default),
             'isdefault' => $choice['isdefault'] || $shown === $default,
             'knownids' => implode(',', $knownids),
-            'seatslabel' => fields::get_seats_label(),
+            // Plain label, so each legend text is built from it here and printed escaped once.
+            'legendnoseatslabel' => get_string('legendnoseats', 'local_groupdist', fields::get_seats_label()),
+            'legendoverlabel' => get_string('legendover', 'local_groupdist', fields::get_seats_label()),
             'seatsshortname' => fields::SHORTNAME_SEATS,
             'nameedit' => in_array('name', $shown, true),
             // The secret columns, and those whose values this page holds: the stored choice names them shown.

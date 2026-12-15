@@ -45,6 +45,8 @@
                 "fillpct": 100,
                 "spillpct": 0,
                 "hiddencount": 7,
+                "newmemberslabel": "9 new members",
+                "hiddenlabel": "+ 7 members not shown in the sample",
                 "members": [
                     {
                         "fullname": "Ana Souza",
@@ -76,7 +78,7 @@
                 {{#overflow}}<span class="text-warning-emphasis fw-bold">(+{{.}})</span>{{/overflow}}
                 {{/hasseats}}
                 {{^hasseats}}
-                {{#str}} groupnewmembers, local_groupdist, {{allocated}} {{/str}}
+                {{newmemberslabel}}
                 {{/hasseats}}
             </span>
         </div>
@@ -104,7 +106,7 @@
             </li>
             {{/members}}
             {{#hiddencount}}
-            <li class="small text-muted">{{#str}} membersnotshown, local_groupdist, {{.}} {{/str}}</li>
+            <li class="small text-muted">{{hiddenlabel}}</li>
             {{/hiddencount}}
         </ul>
         {{#rules.0}}

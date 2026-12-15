@@ -41,6 +41,7 @@
                 "shown": 1,
                 "hasmore": true,
                 "remaining": 42,
+                "remaininglabel": "Show 42 more",
                 "canpin": true,
                 "moreurl": "https://example.com/local/groupdist/audit.php?id=2&run=7&group=12",
                 "members": [
@@ -78,7 +79,7 @@
         {{#hasmore}}
         <div class="border-top pt-2 mt-1 text-center" data-region="sectionmore">
             <a class="btn btn-link btn-sm" href="{{moreurl}}" data-action="loadmembers" data-groupid="{{id}}">
-                {{#str}} auditshowmoremembers, local_groupdist, {{remaining}} {{/str}}
+                {{remaininglabel}}
             </a>
         </div>
         {{/hasmore}}

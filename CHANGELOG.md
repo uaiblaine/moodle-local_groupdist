@@ -136,6 +136,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Labels that carried a number or a field name into a lang string (the rule row labels, the preview
+  cards and rules report, the audit "show more" link, the bulk edit legend, the preview notice and
+  the selected groups heading) are now built by the exporter or the module and printed escaped once,
+  instead of being handed to the string helper as a variable (D200, K41). No visible change; a new
+  test fails when a template does it again (2026100532).
 - The distribution log names a participant or an applier who can no longer be identified
   "Deleted or anonymised user" instead of "Removed participant", which read as somebody who had
   only left the course. A deleted account and a privacy erasure are stored alike (the account's

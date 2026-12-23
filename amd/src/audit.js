@@ -50,6 +50,8 @@ const SELECTORS = {
     EMPTY: '[data-region="empty"]',
     PAGINGBAR: '[data-region="pagingbar"]',
     LOADMEMBERS: '[data-action="loadmembers"]',
+    SECTIONNAME: '[data-region="sectionname"]',
+    MEMBER: '[data-region="member"]',
 };
 
 const DEBOUNCE_MS = 400;
@@ -111,10 +113,34 @@ const stateUrl = (query, page) => {
 };
 
 /**
+ * The line that counts the sections on screen. A page that does not hold them all says which ones it holds.
+ *
+ * @param {Object} data The web service payload.
+ * @returns {Promise<String>} The label.
+ */
+const counterLabel = (data) => {
+    const count = data.sections.length;
+    const {total, matchingmembers: members} = data;
+    if (count === 0 || count === total) {
+        return getString('auditcountergroups', 'local_groupdist', {shown: count, total, members});
+    }
+    return getString('auditcountergroupsrange', 'local_groupdist', {
+        from: data.shown - count + 1,
+        to: data.shown,
+        total,
+        members,
+    });
+};
+
+/**
  * Load one page of sections and swap it in.
  *
  * A search typed while another is loading is sent at once; whichever answer
  * comes back, only the last request's is drawn.
+ *
+ * The swap removes the page link or the row the keyboard may be on: its place is
+ * then the first group's name, or the line saying that nothing matched. A
+ * keyboard that is anywhere else by then stays there.
  *
  * @param {Element} root The audit region.
  * @param {Number} page Zero-based page of sections.
@@ -148,19 +174,21 @@ const loadSections = async(root, page, push) => {
         const {html, js} = await Templates.renderForPromise('local_groupdist/audit_sections', {
             sections,
         });
-        const counter = await getString('auditcountergroups', 'local_groupdist', {
-            shown: data.shown,
-            total: data.total,
-            members: data.matchingmembers,
-        });
+        const counter = await counterLabel(data);
         if (request !== state.request) {
             return;
         }
         state.query = query;
+        const pagingbar = root.querySelector(SELECTORS.PAGINGBAR);
+        const empty = root.querySelector(SELECTORS.EMPTY);
+        const removed = [region, pagingbar].some((part) => part.contains(document.activeElement));
         Templates.replaceNodeContents(region, html, js);
-        root.querySelector(SELECTORS.PAGINGBAR).innerHTML = data.pagingbar;
-        root.querySelector(SELECTORS.EMPTY).hidden = data.total > 0;
+        pagingbar.innerHTML = data.pagingbar;
+        empty.hidden = data.total > 0;
         root.querySelector(SELECTORS.COUNTER).textContent = counter;
+        if (removed) {
+            (region.querySelector(SELECTORS.SECTIONNAME) || empty).focus();
+        }
 
         const url = stateUrl(query, page);
         if (push) {
@@ -181,6 +209,9 @@ const loadSections = async(root, page, push) => {
 
 /**
  * Append one window of members to a section card.
+ *
+ * The last window removes the link: a keyboard still on it goes to the first
+ * member the window brought.
  *
  * @param {Element} section The section card.
  * @returns {Promise<void>}
@@ -208,11 +239,16 @@ const loadMembers = async(section) => {
         if (!section.isConnected) {
             return;
         }
+        const drawn = section.querySelectorAll(SELECTORS.MEMBER).length;
         Templates.appendNodeContents(section.querySelector(SELECTORS.MEMBERS), html, js);
         section.dataset.shown = data.shown;
         section.dataset.total = data.total;
 
         if (data.shown >= data.total || data.members.length === 0) {
+            const next = section.querySelectorAll(SELECTORS.MEMBER)[drawn];
+            if (next && document.activeElement === link) {
+                next.focus();
+            }
             section.querySelector(SELECTORS.SECTIONMORE).remove();
             return;
         }
@@ -279,6 +315,8 @@ export const init = async() => {
                 return;
             }
             event.preventDefault();
+            // Safari does not focus a link it follows.
+            link.focus();
             // The link counts the pages of the search on screen; a text typed since then starts on its first page.
             loadSections(root, answered(queries(root)) ? pageOf(link) : 0, true);
         });
@@ -304,6 +342,7 @@ export const init = async() => {
             return;
         }
         event.preventDefault();
+        link.focus();
         loadMembers(link.closest(SELECTORS.SECTION));
     });
 };

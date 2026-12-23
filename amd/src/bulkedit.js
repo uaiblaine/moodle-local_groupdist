@@ -105,6 +105,7 @@ const SELECTORS = {
     CHIPS: '[data-region="chips"]',
     SORTHEADS: 'th[data-sortkey]',
     TABLENOTE: '[data-region="tablenote"]',
+    RETRYLOAD: '[data-action="retryload"]',
     PAGER: '[data-region="pager"]',
     PAGESIZE: '[data-region="pagesize"]',
     PAGERRANGE: '[data-region="pagerrange"]',
@@ -114,6 +115,7 @@ const SELECTORS = {
     PICKPAGE: '[data-action="pickpage"]',
     DOCK: '[data-region="dock"]',
     DOCKCOUNT: '[data-region="dockcount"]',
+    SELECTIONSTATUS: '[data-region="selectionstatus"]',
     OPENSETVALUE: '[data-action="opensetvalue"]',
     SETDIALOG: '[data-region="setvaluedialog"]',
     SETBACKDROP: '[data-region="setvaluebackdrop"]',
@@ -204,6 +206,10 @@ const state = {
     rows: new Map(),
     scopes: {selected: null, all: null},
     scope: 'selected',
+    // Raised by every press of the scope control: a load that fails undoes its own press only.
+    scopepress: 0,
+    // Whether the rows of the scope on screen failed to load, so the table offers to try again.
+    loadfailed: false,
     selectedids: [],
     // The view: search text, applied filters (facet => value, or a list for a multi facet) and their draft.
     search: '',
@@ -894,7 +900,7 @@ const drawSort = () => {
  * @param {Number} total How many rows the search and filters keep.
  * @param {Number} first The index of the page's first row.
  * @param {Number} shown How many rows the page draws.
- * @param {Boolean} loading Whether the scope is still loading.
+ * @param {Boolean} loading Whether the scope has no rows yet: still loading, or failed to load.
  * @returns {Promise<void>}
  */
 const drawCounts = async(total, first, shown, loading) => {
@@ -903,8 +909,10 @@ const drawCounts = async(total, first, shown, loading) => {
         : await getString(total === 1 ? 'countgroupsone' : 'countgroups', 'local_groupdist', total);
     const note = region.querySelector(SELECTORS.TABLENOTE);
     note.hidden = !loading && total > 0;
-    note.textContent = loading ? await getString('loadingrows', 'local_groupdist')
-        : await getString('nomatch', 'local_groupdist');
+    const failed = loading && state.loadfailed;
+    const waiting = failed ? 'loadingfailed' : 'loadingrows';
+    note.textContent = await getString(loading ? waiting : 'nomatch', 'local_groupdist');
+    region.querySelector(SELECTORS.RETRYLOAD).hidden = !failed;
     const pager = region.querySelector(SELECTORS.PAGER);
     pager.hidden = loading || total === 0;
     region.querySelector(SELECTORS.PAGERRANGE).textContent = await getString('pagerrange', 'local_groupdist', {
@@ -1019,12 +1027,17 @@ const drawSelection = async() => {
     pagebox.checked = count > 0 && count === state.pageids.length;
     pagebox.indeterminate = count > 0 && count < state.pageids.length;
     const dock = region.querySelector(SELECTORS.DOCK);
+    const status = region.querySelector(SELECTORS.SELECTIONSTATUS);
     if (count === 0) {
+        status.textContent = '';
         dock.hidden = true;
         reserveDockSpace(dock, 0);
         return;
     }
-    region.querySelector(SELECTORS.DOCKCOUNT).textContent = await getString('selectedonpage', 'local_groupdist', count);
+    const text = await getString('selectedonpage', 'local_groupdist', count);
+    region.querySelector(SELECTORS.DOCKCOUNT).textContent = text;
+    // Announced from outside the dock, which is hidden until its first count is written.
+    status.textContent = text;
     const footer = measureFooter();
     dock.hidden = false;
     reserveDockSpace(dock, footer);
@@ -1106,7 +1119,7 @@ const render = async() => {
         drawSort();
         restoreFocus(tbody, memo);
         await Promise.all([
-            drawCounts(rows.length, first, page.length, false),
+            drawCounts(rows.length, first, page.length, !state.scopes[state.scope]),
             drawChips(),
             refreshChrome(),
             drawSelection(),
@@ -1617,29 +1630,90 @@ const drawThumb = () => {
 };
 
 /**
+ * Draw the scope control's choice.
+ */
+const drawScope = () => {
+    document.querySelectorAll(SELECTORS.REGION + ' ' + SELECTORS.SCOPE).forEach((item) => {
+        const on = item.dataset.scope === state.scope;
+        item.setAttribute('aria-checked', on ? 'true' : 'false');
+        item.tabIndex = on ? 0 : -1;
+    });
+    drawThumb();
+};
+
+/**
  * Switch the scope the table lists, loading its rows the first time.
+ *
+ * When they do not arrive, the control and the table go back to the scope
+ * they were on, unless another press chose one meanwhile.
  *
  * @param {Element} button The segment pressed.
  * @returns {Promise<void>}
  */
 const setScope = async(button) => {
-    if (button.dataset.scope === state.scope) {
+    const scope = button.dataset.scope;
+    if (scope === state.scope) {
         return;
     }
-    document.querySelectorAll(SELECTORS.REGION + ' ' + SELECTORS.SCOPE).forEach((item) => {
-        const on = item === button;
-        item.setAttribute('aria-checked', on ? 'true' : 'false');
-        item.tabIndex = on ? 0 : -1;
-    });
-    drawThumb();
-    state.scope = button.dataset.scope;
-    state.page = 0;
-    if (!state.scopes[state.scope]) {
-        await drawCounts(0, 0, 0, true);
-        await loadScope(state.scope);
+    const before = {scope: state.scope, page: state.page};
+    const press = ++state.scopepress;
+    Object.assign(state, {scope, page: 0, loadfailed: false});
+    drawScope();
+    if (!state.scopes[scope]) {
+        try {
+            await drawCounts(0, 0, 0, true);
+            await loadScope(scope);
+        } catch (error) {
+            if (press === state.scopepress) {
+                Object.assign(state, before, {loadfailed: !state.scopes[before.scope]});
+                drawScope();
+                await render();
+            }
+            throw error;
+        }
     }
     await render();
 };
+
+/**
+ * Load the rows of the scope the page opens on, and draw them.
+ *
+ * When they do not arrive, the table says so and offers to try again.
+ *
+ * @returns {Promise<void>}
+ */
+const loadView = async() => {
+    const scope = state.scope;
+    state.loadfailed = false;
+    try {
+        await drawCounts(0, 0, 0, true);
+        await loadScope(scope);
+    } catch (error) {
+        if (scope === state.scope) {
+            state.loadfailed = true;
+            await drawCounts(0, 0, 0, true);
+        }
+        throw error;
+    }
+    await render();
+};
+
+/**
+ * Try the load again, from the button that offers it.
+ *
+ * The button goes while the rows load. When they come, the keyboard goes to
+ * the page box, the table's first control; when they do not, back to the button.
+ *
+ * @returns {Promise<void>}
+ */
+const retryLoad = () => loadView().finally(() => {
+    const region = document.querySelector(SELECTORS.REGION);
+    const button = region.querySelector(SELECTORS.RETRYLOAD);
+    // Browsers differ on whether a control that is hidden keeps the focus.
+    if ([button, document.body].includes(document.activeElement)) {
+        (state.loadfailed ? button : region.querySelector(SELECTORS.PICKPAGE)).focus();
+    }
+});
 
 /**
  * Keyboard on a radio group of the page (the scope, a facet of the Filters
@@ -2931,6 +3005,9 @@ const onViewAction = (action) => {
         case 'scope':
             setScope(action).catch(Notification.exception);
             return true;
+        case 'retryload':
+            track('retryload', retryLoad).catch(Notification.exception);
+            return true;
         case 'sort':
             sortBy(action.closest('th')).catch(Notification.exception);
             return true;
@@ -3224,9 +3301,9 @@ export const init = async() => {
     }
 
     try {
-        await drawCounts(0, 0, 0, true);
-        await loadScope(state.scope);
-        await render();
+        await loadView();
+    } catch (error) {
+        Notification.exception(error);
     } finally {
         pending.resolve();
     }

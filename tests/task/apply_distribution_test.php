@@ -530,4 +530,74 @@ final class apply_distribution_test extends \advanced_testcase {
         $this->assertCount(1, $sent);
         $this->assertSame((int) $options->courseid, (int) $sent[0]->other['courseid']);
     }
+
+    /**
+     * A background run queued before an upgrade that changed the allocator ends
+     * as aborted when it resumes: the memberships its interrupted attempt wrote
+     * stay, nobody else is placed by a plan the teacher never saw, and the
+     * teacher is told. The same run under the fingerprint the plugin computes
+     * now places the remaining participant (control).
+     *
+     * Changes that must make it fail: leaving allocator::VERSION out of the
+     * fingerprint.
+     *
+     * @return void
+     */
+    public function test_a_run_queued_before_an_allocator_change_is_aborted(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/group/lib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $this->expectOutputRegex('/fingerprint mismatch.*1 memberships from an earlier attempt were kept.*applied distribution/s');
+
+        foreach ([true, false] as $queuedbefore) {
+            [, $context, $group, $options, $fingerprint, $runid] = $this->make_plan();
+            $plan = distribution::build($options, $context);
+            $firstuser = (int) $plan->allocation->assignments[(int) $group->id][0];
+            groups_add_member((int) $group->id, $firstuser, 'local_groupdist', $options->seed);
+            if ($queuedbefore) {
+                $fingerprint = $this->fingerprint_without_version($plan);
+            }
+
+            $task = $this->queue($options, $fingerprint, $runid, (int) get_admin()->id);
+            $sink = $this->redirectMessages();
+            $task->execute();
+            $messages = $sink->get_messages();
+            $sink->close();
+
+            $this->assertSame($queuedbefore ? 1 : 2, $DB->count_records('groups_members', ['groupid' => $group->id]));
+            $this->assertSame(
+                $queuedbefore ? \local_groupdist\local\runlog::STATUS_ABORTED : \local_groupdist\local\runlog::STATUS_COMPLETED,
+                (int) $DB->get_field('local_groupdist_run', 'status', ['id' => $runid])
+            );
+            if ($queuedbefore) {
+                $this->assertCount(1, $messages);
+                $this->assertSame(get_string('applymessagestalepartialbody', 'local_groupdist', 1), $messages[0]->fullmessage);
+            }
+        }
+    }
+
+    /**
+     * The fingerprint a plan had before the allocator's version was part of it.
+     *
+     * @param distribution $distribution The distribution.
+     * @return string The sha256 of the inputs alone.
+     */
+    private function fingerprint_without_version(distribution $distribution): string {
+        $users = [];
+        foreach ($distribution->users as $user) {
+            $part = [(int) $user->id, (string) $user->lastname, (string) $user->firstname, (string) $user->idnumber];
+            for ($i = 0; $i < $distribution->options->affinityrules->count(); $i++) {
+                $part[] = trim((string) ($user->{'affinity' . $i} ?? ''));
+            }
+            $users[] = $part;
+        }
+        $groups = [];
+        foreach ($distribution->groups as $group) {
+            $existing = array_map('intval', array_keys($group['existing']));
+            sort($existing);
+            $groups[] = [$group['id'], $group['seats'], $group['current'], $existing];
+        }
+        return hash('sha256', json_encode([$users, $groups]));
+    }
 }

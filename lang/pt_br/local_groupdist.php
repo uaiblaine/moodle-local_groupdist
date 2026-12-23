@@ -45,15 +45,15 @@ Quando usar cada uma:
 A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo. Um item de nota oferece só **Equilibrar entre os grupos**, aparece só para quem pode ver todas as notas do curso, inclusive as ocultas, e coloca por último os participantes sem nota.';
 $string['allocationsection'] = 'Alocação';
 $string['appliedsummary'] = 'Distribuição aplicada: {$a->added} participações em {$a->groups} grupos.';
-$string['applyaborted'] = 'A distribuição em segundo plano parou antes de terminar: inscrições ou grupos mudaram depois da pré-visualização. Participações gravadas: {$a}. Pré-visualize e aplique a distribuição novamente.';
+$string['applyaborted'] = 'A distribuição em segundo plano parou antes de terminar: inscrições ou grupos mudaram, ou o plugin foi atualizado, depois da pré-visualização. Participações gravadas: {$a}. Pré-visualize e aplique a distribuição novamente.';
 $string['applydistribution'] = 'Aplicar distribuição';
 $string['applyfinished'] = 'A distribuição foi concluída. Confira o resultado na página de grupos.';
 $string['applyfootnote'] = 'Volumes grandes são aplicados em segundo plano com barra de progresso.';
 $string['applymessagerefused'] = 'Distribuição de participantes NÃO aplicada';
 $string['applymessagerefusedbody'] = 'A execução em segundo plano parou sem gravar mais nada: você não pode mais aplicar esta distribuição neste curso, ou uma das regras, o papel ou a coorte dela não está mais disponível para você.';
 $string['applymessagestale'] = 'Distribuição de participantes NÃO aplicada';
-$string['applymessagestalebody'] = 'Inscrições ou grupos mudaram entre a sua pré-visualização e a execução em segundo plano; nada foi gravado. Pré-visualize e aplique a distribuição novamente.';
-$string['applymessagestalepartialbody'] = 'Inscrições ou grupos mudaram entre a sua pré-visualização e a execução em segundo plano, então a execução parou. {$a} participações gravadas por uma tentativa anterior e interrompida desta execução foram mantidas. Pré-visualize e aplique a distribuição novamente.';
+$string['applymessagestalebody'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualizado, entre a sua pré-visualização e a execução em segundo plano; nada foi gravado. Pré-visualize e aplique a distribuição novamente.';
+$string['applymessagestalepartialbody'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualizado, entre a sua pré-visualização e a execução em segundo plano, então a execução parou. {$a} participações gravadas por uma tentativa anterior e interrompida desta execução foram mantidas, e os demais participantes não foram distribuídos. Pré-visualize e aplique a distribuição novamente.';
 $string['applymessagesuccess'] = 'Distribuição de participantes aplicada';
 $string['applymessagesuccessbody'] = 'A distribuição em segundo plano terminou: {$a->added} participações em {$a->groups} grupos.';
 $string['applyprogress'] = 'Gravando participações nos grupos';
@@ -178,7 +178,7 @@ $string['erroroverbookrange'] = 'O overbooking deve estar entre 0 e 99.';
 $string['errorpartlyapplied'] = 'Parte desta distribuição já foi aplicada, por isso ela não pode ser aplicada de novo. Para distribuir os participantes restantes, inicie uma nova distribuição a partir da página de grupos.';
 $string['errorruleselfreference'] = 'A regra {$a->index} usa "{$a->group}", que é um dos grupos em que esta distribuição escreve. Seus membros já estão nele e mais ninguém tem esse valor, portanto a regra não teria efeito. Escolha outro grupo.';
 $string['errorseatswhole'] = 'Você deve informar um número inteiro aqui.';
-$string['errorstale'] = 'Inscrições ou grupos mudaram desde a pré-visualização; nada foi aplicado. Execute a distribuição novamente.';
+$string['errorstale'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualizado, desde a pré-visualização; nada foi aplicado. Execute a distribuição novamente.';
 $string['errortaskpending'] = 'Já existe uma distribuição sendo aplicada neste curso. Aguarde a conclusão antes de iniciar outra.';
 $string['event_distribution_applied'] = 'Distribuição aplicada';
 $string['facetany'] = 'Qualquer';
@@ -216,13 +216,37 @@ $string['groupnewmembers'] = '{$a} novos membros';
 $string['groupsourcelabel'] = 'Grupo: {$a}';
 $string['idnumbercolumn'] = 'Número de identificação';
 $string['ignoregrouped'] = 'Ignorar usuários já nos grupos selecionados';
-$string['ignoregrouped_help'] = 'Quando habilitado, participantes que já pertencem a algum dos grupos selecionados ficam fora da distribuição e mantêm seu lugar. Quando desabilitado, eles também mantêm seu lugar, mas participam dela: nunca são movidos nem adicionados a outro grupo, e as regras de afinidade os contam como membros de seus grupos, de modo que uma regra de manter separado afasta os demais de um valor que eles têm e uma regra de manter junto leva para o grupo deles quem tem o mesmo valor.';
+$string['ignoregrouped_help'] = 'Se os participantes que já pertencem a algum dos grupos selecionados entram na distribuição. Nos dois casos eles ficam onde estão: ninguém é movido nem adicionado a um segundo grupo.
+
+* Marcado: eles ficam de fora, e as regras não os contam.
+* Desmarcado: as regras os contam como membros de seus grupos. **Manter separados** afasta os demais de um valor que eles têm, **Manter juntos** leva para o grupo deles quem tem o mesmo valor, e **Equilibrar entre os grupos** os conta no equilíbrio.
+
+Quando usar cada uma:
+
+* Distribuir quem se inscreveu depois de os grupos estarem formados, sejam quais forem os valores: marcado.
+* Completar grupos que precisam continuar equilibrados, ou que só podem ter um mentor cada: desmarcado.
+
+**Exemplo**: um grupo já tem um mentor e uma regra mantém os mentores separados. Marcado, um segundo mentor pode cair nele; desmarcado, o segundo mentor vai para outro grupo.';
 $string['includefutureenrol'] = 'Incluir inscrições com início futuro';
-$string['includefutureenrol_help'] = 'Inscrições ativas cuja data de início ainda está no futuro entram na distribuição — diferente de inscrições suspensas ou expiradas, que sempre ficam de fora. Só tem efeito com "Incluir apenas inscrições ativas" marcado, e apenas para quem pode ver participantes não ativos.';
+$string['includefutureenrol_help'] = 'Se os participantes cuja inscrição começa em uma data futura entram na distribuição.
+
+* Marcado: eles são distribuídos agora, junto com quem já começou.
+* Desmarcado: só é distribuído quem já teve a inscrição iniciada.
+
+Quando usar cada uma:
+
+* Formar os grupos antes de o curso começar: marcado.
+* Um curso com várias turmas de entrada, em que cada uma recebe seus grupos quando começa: desmarcado.
+
+**Exemplo**: hoje é 10 de março e algumas inscrições começam em 1º de abril. Marcado, esses participantes recebem um grupo hoje; desmarcado, ficam para uma distribuição posterior.
+
+Só tem efeito com "Incluir apenas inscrições ativas" marcado: sem esse filtro, todos os inscritos participam, sejam quais forem as datas.';
 $string['legenddirty'] = 'alteração não salva';
 $string['legendlocked'] = 'bloqueado: o grupo tem membros (pressione o cadeado para saber por quê)';
 $string['legendnoseats'] = '"{$a}" não definido';
 $string['legendover'] = 'membros acima de "{$a}"';
+$string['loadingfailed'] = 'Não foi possível carregar os grupos.';
+$string['loadingretry'] = 'Tentar novamente';
 $string['loadingrows'] = 'Carregando grupos...';
 $string['loadmoregroups'] = 'Mostrar mais grupos';
 $string['lockbuttonparticipation'] = 'Por que a participação está bloqueada em {$a}';
@@ -264,7 +288,19 @@ $string['noseatsnote'] = '{$a->noseats} dos {$a->total} grupos selecionados não
 $string['notavailable'] = 'Indisponível';
 $string['nothingtoapply'] = 'A distribuição não adicionaria nenhum membro; nada foi aplicado.';
 $string['overbook'] = 'Overbooking por grupo';
-$string['overbook_help'] = 'Participantes extras permitidos além das vagas declaradas, por grupo, quando as vagas não bastam para todos. 0 desativa o overbooking.';
+$string['overbook_help'] = 'Quantos participantes cada grupo pode receber além das vagas declaradas.
+
+* 0: nenhum grupo passa das suas vagas.
+* Um número maior: todo grupo com vagas declaradas pode passar delas em até esse número.
+
+Quando usar cada uma:
+
+* Salas ou laboratórios com número fixo de lugares: 0.
+* Grupos que costumam perder alguns participantes nas primeiras semanas: um número pequeno.
+
+**Exemplo**: com 30 vagas e overbooking de 2, um grupo chega a no máximo 32 participantes, contando os que já tem.
+
+Só tem efeito enquanto as vagas são respeitadas, e grupos sem número de vagas não têm limite em nenhum dos casos.';
 $string['pagernext'] = 'Próxima página';
 $string['pagerprevious'] = 'Página anterior';
 $string['pagerrange'] = '{$a->from}-{$a->to} de {$a->total}';
@@ -274,7 +310,7 @@ $string['pluginname'] = 'Distribuição de grupos';
 $string['previewcapped'] = 'Pré-visualização limitada a {$a->cap} de {$a->total} grupos. A aplicação da distribuição cobre todos os grupos normalmente.';
 $string['previewdistribution'] = 'Pré-visualizar distribuição';
 $string['previewnothingsaved'] = 'Pré-visualização da distribuição em {$a} grupos selecionados. Nada foi gravado ainda — as participações só são escritas ao aplicar.';
-$string['previewstale'] = 'Inscrições ou grupos mudaram durante a pré-visualização. Recarregue a pré-visualização antes de aplicar.';
+$string['previewstale'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualizado, durante a pré-visualização. Recarregue a pré-visualização antes de aplicar.';
 $string['privacy:metadata:core_group'] = 'Uma distribuição adiciona os participantes aos grupos do curso selecionados; o plugin exporta e apaga as participações que adicionou.';
 $string['privacy:metadata:local_groupdist_run'] = 'Uma fotografia por execução de distribuição aplicada: quem executou e os insumos de que o plano foi função.';
 $string['privacy:metadata:local_groupdist_run:courseid'] = 'O curso em que a distribuição rodou.';
@@ -324,6 +360,8 @@ $string['rulemodelabel'] = 'Estratégia da regra {$a}';
 $string['rulemovedown'] = 'Descer prioridade da regra {$a}';
 $string['rulemoveup'] = 'Subir prioridade da regra {$a}';
 $string['rulereportheading'] = 'Relatório por regra';
+$string['rulereportkept'] = 'Inclui {$a} participantes que já estão nestes grupos.';
+$string['rulereportkeptone'] = 'Inclui 1 participante que já está nestes grupos.';
 $string['rulereportmore'] = '… e mais {$a} valores';
 $string['rulereportnograde'] = '{$a} participantes sem nota';
 $string['rulereportnogradeone'] = '1 participante sem nota';
@@ -331,8 +369,11 @@ $string['rulereportnovalue'] = '{$a} participantes sem valor';
 $string['rulereportnovalueone'] = '1 participante sem valor';
 $string['rulereportsplit'] = 'dividido entre {$a} grupos';
 $string['rulereportviolations'] = '{$a} repetições dentro de grupo';
+$string['rulesearchcount'] = '{$a} resultados';
+$string['rulesearchcountone'] = '1 resultado';
 $string['rulesearchnogroups'] = 'Nenhum grupo encontrado';
 $string['rulesearchnoresults'] = 'Nenhuma coorte encontrada';
+$string['rulesearchresults'] = 'Resultados da busca da regra {$a}';
 $string['rulesprioritynote'] = 'Todas as regras se aplicam ao mesmo tempo (E). A ordem define a prioridade: quando regras entram em conflito, ou quando um agrupamento precisa ser dividido por falta de vagas, a regra mais acima prevalece e a violação é contada na regra mais abaixo — sempre com aviso na pré-visualização.';
 $string['rulestatusaverage'] = 'média {$a->average} · geral {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
@@ -394,7 +435,19 @@ $string['unsavedleave'] = 'As alterações em {$a} grupo(s) ainda não foram sal
 $string['unsavedleavebutton'] = 'Sair e descartar';
 $string['unsavedtitle'] = 'Alterações não salvas';
 $string['useseats'] = 'Respeitar o campo "{$a}" dos grupos';
-$string['useseats_help'] = 'Cada grupo recebe no máximo o número de participantes declarado no seu campo personalizado "{$a}" (descontando membros atuais, somando o overbooking). Grupos sem valor são tratados como sem limite.';
+$string['useseats_help'] = 'Se o valor de "{$a}" de cada grupo limita quantos participantes ele recebe.
+
+* Marcado: um grupo recebe participantes até que seus membros, contando os que já tem, cheguem a esse número mais o overbooking. Quem não cabe em nenhum grupo fica sem grupo, e a pré-visualização informa quantos são.
+* Desmarcado: o número é ignorado e todos são distribuídos.
+
+Quando usar cada uma:
+
+* Grupos que se reúnem em salas ou laboratórios de tamanhos diferentes: marcado.
+* Grupos on-line, em que só importa o tamanho parecido: desmarcado.
+
+**Exemplo**: um grupo com "{$a}" 30 e 12 membros recebe no máximo mais 18.
+
+Grupos sem valor não têm limite.';
 $string['warningapart'] = '"{$a->value}" ({$a->field}) tem mais participantes do que grupos disponíveis; {$a->count} alocações repetem o valor dentro de um grupo.';
 $string['warningaparterased'] = 'Um valor de "{$a->field}" que já foi removido do registro tinha mais participantes do que grupos disponíveis; {$a->count} alocações o repetem dentro de um grupo.';
 $string['warningaparterasedone'] = 'Um valor de "{$a->field}" que já foi removido do registro tinha mais participantes do que grupos disponíveis; 1 alocação o repete dentro de um grupo.';

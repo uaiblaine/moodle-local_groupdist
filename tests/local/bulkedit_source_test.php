@@ -598,6 +598,85 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
+     * A scope whose rows do not arrive is left again: the control, the page and
+     * the table go back to the scope that is loaded, unless another press came
+     * in the meantime, and the failure is still reported.
+     *
+     * Changes that must make it fail: marking the new scope before its rows
+     * arrive without undoing it; undoing over a later press; swallowing the error.
+     *
+     * @return void
+     */
+    public function test_a_scope_that_fails_to_load_is_left_again(): void {
+        $body = $this->function_body('setScope');
+        $this->assertStringContainsString('const press = ++state.scopepress;', $body);
+        $this->assertMatchesRegularExpression(
+            '/await loadScope\(scope\);.*?\} catch \(error\) \{\s*if \(press === state\.scopepress\) \{\s*'
+                . 'Object\.assign\(state, before, \{loadfailed: !state\.scopes\[before\.scope\]\}\);'
+                . '\s*drawScope\(\);\s*await render\(\);\s*\}\s*throw error;/s',
+            $body
+        );
+        $draw = $this->function_body('drawScope');
+        $this->assertStringContainsString("item.setAttribute('aria-checked', on ? 'true' : 'false');", $draw);
+        $this->assertStringContainsString('item.tabIndex = on ? 0 : -1;', $draw);
+        $this->assertStringContainsString('drawThumb();', $draw);
+    }
+
+    /**
+     * Rows that fail to load on opening the page end in a sentence saying so
+     * and a button that tries again, never in "Loading groups..." for good.
+     *
+     * Changes that must make it fail: leaving the loading note after a
+     * failure; a failure no message reports; a button nothing listens to.
+     *
+     * @return void
+     */
+    public function test_a_failed_first_load_says_so_and_can_be_tried_again(): void {
+        $load = $this->function_body('loadView');
+        $this->assertMatchesRegularExpression(
+            '/state\.loadfailed = false;.*?await loadScope\(scope\);.*?\} catch \(error\) \{.*?state\.loadfailed = true;'
+                . '\s*await drawCounts\(0, 0, 0, true\);.*?throw error;/s',
+            $load
+        );
+        $source = $this->source();
+        $this->assertMatchesRegularExpression(
+            '/try \{\s*await loadView\(\);\s*\} catch \(error\) \{\s*Notification\.exception\(error\);\s*\} finally \{/',
+            $source
+        );
+        $this->assertMatchesRegularExpression("/case 'retryload':\s*track\('retryload', retryLoad\)/", $source);
+        $counts = $this->function_body('drawCounts');
+        $this->assertStringContainsString("'loadingfailed'", $counts);
+        $this->assertStringContainsString('region.querySelector(SELECTORS.RETRYLOAD).hidden = !failed;', $counts);
+        $this->assertStringContainsString(
+            'data-action="retryload" hidden>',
+            file_get_contents(dirname(__DIR__, 2) . '/templates/bulkedit.mustache')
+        );
+    }
+
+    /**
+     * The number of selected rows is announced from a status outside the dock:
+     * a live region inside it is hidden while the first row is picked, and what
+     * changes in a hidden region is never read out.
+     *
+     * Changes that must make it fail: the count announced from inside the
+     * dock; no status in the page before the first selection; a status left
+     * with the old number when the selection is emptied.
+     *
+     * @return void
+     */
+    public function test_the_first_selection_is_announced(): void {
+        $template = file_get_contents(dirname(__DIR__, 2) . '/templates/bulkedit.mustache');
+        $status = strpos($template, '<span class="visually-hidden" role="status" data-region="selectionstatus"></span>');
+        $this->assertNotFalse($status);
+        $this->assertLessThan(strpos($template, 'data-region="dock" hidden'), $status);
+        $this->assertStringContainsString('data-region="dockcount"></span>', $template);
+
+        $draw = $this->function_body('drawSelection');
+        $this->assertMatchesRegularExpression('/if \(count === 0\) \{\s*status\.textContent = \x27\x27;/', $draw);
+        $this->assertMatchesRegularExpression('/status\.textContent = text;/', $draw);
+    }
+
+    /**
      * The module the browser is served was built from the committed source.
      *
      * Moodle serves amd/build, never amd/src, so a source fix that was never

@@ -196,13 +196,18 @@ the group has members.
    *Rules report* shows, for each balance rule, how many holders of each value
    every group gets against the ideal (the value's holders over the number of
    groups), flags any group two or more away from it, and each group card names
-   its value furthest from the ideal. For a grade item rule it shows each
+   its value furthest from the ideal. Participants kept in a selected group
+   (*Ignore users already in the selected groups* off) are counted there, and a
+   note says how many. For a grade item rule it shows each
    group's graded count, average and range against the overall row, and each
    group card shows its average against the overall one.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
-   memberships changed since the preview, the apply refuses and asks for a
-   fresh preview.
+   memberships changed since the preview, or the plugin was updated with a
+   version that places participants differently, the apply refuses and asks for
+   a fresh preview. A background run in that situation stops: the participants
+   it had already placed keep their groups, and whoever applied it gets a
+   message.
 
 ### Distribution log
 

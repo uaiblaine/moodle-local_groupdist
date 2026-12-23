@@ -143,7 +143,8 @@ classes/
                              with restore mappings)
 amd/src/index_button.js      Injected formaction submit button on group/index
 amd/src/preview.js           Preview hydration + lazy load (pages of 5, cap 25)
-amd/src/audit.js             Audit report: debounced live search, paging bar
+amd/src/audit.js             Audit report: debounced live search (the last
+                             request is the one drawn), paging bar
                              intercepted in place, per-section member windows
 templates/                   preview shell, stats tiles, group cards, skeleton,
                              sticky footer actions, selected-groups chips
@@ -259,9 +260,20 @@ reviews).
   permutation), affinity values, and per-group (id, seats, current count,
   existing-member set). Adding an allocator input without adding it to
   `compute_fingerprint()` reopens the silently-different-plan hole the review
-  caught. Apply and the adhoc task refuse on mismatch — the task must NOT
+  caught. A change to the allocator itself moves no input, so the fingerprint
+  also covers `allocator::VERSION`: raise it whenever the same inputs give
+  another plan (`allocator_test` holds a digest of its plans per version and
+  fails otherwise). Apply and the adhoc task refuse on mismatch — the task must NOT
   throw on mismatch: core retries a failing adhoc task up to its attempt
   limit (12), and it would fail the same way each time.
+- **A script draws only the answer to its last request.** `preview.js` (`state.load`,
+  raised by a shuffle), `audit.js` (`state.request`) and `rules.js`
+  (`state.searchrequest`, `state.renders`) number their requests and check the
+  number after every await before drawing, storing or reporting; a busy flag
+  that ignores the newer request is the defect this replaced. `rules.js`
+  replaces its rows on every change, so each action that removes or disables its
+  own control passes `render()` where the keyboard goes. Held by
+  `tests/local/client_source_test.php`, which reads the sources.
 - **Interrupted applies resume via seed-stamped invisibility**: every
   recompute (counts, existing sets, the ignore-grouped exclusion) skips
   memberships stamped `component='local_groupdist' AND itemid = <this seed>`,
@@ -443,7 +455,10 @@ reviews).
   rule never ejects a member from a together cluster. The ideal the preview and
   the audit's "Why here?" show is the value's holders over the number of
   destination groups, computed in `get_preview::build_balance_stats()` and
-  `auditreader::plan_explanations()`; change both together. The balance line
+  `auditreader::plan_explanations()`; change both together, except in whom they
+  count: the preview counts the candidates a group keeps
+  (`kept_candidates()`, ignore-grouped off), as the allocator does, and the log
+  counts the members the run allocated alone (owner's decision, 2026100535). The balance line
   needs the whole run's rows, so it forces the audit's full peer scan like a
   keep-apart rule does.
 - **A grade source (`grade_<itemid>`) is the third spread kind, numeric, and
@@ -470,7 +485,7 @@ reviews).
   masking reads that alone, because a deleted item must still show the recorded
   grades to a reader who may see grades. The averages live in
   `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
-  both together.
+  both together, with the same difference in whom they count.
 - **One rule for "may this user preview or apply these options"**:
   `local/access.php`. `refused_option()` (rules through `may_rule_on()`, the
   role against `get_roles()`, the cohort through `cohort_get_cohort()`) is what
@@ -758,7 +773,10 @@ reviews).
   row whose account is `deleted = 1` holds nothing, as in the reader, and the
   run is written only when a value was erased.
   A SPLIT value is the keep-together values joined with `' / '`, compared as
-  a tuple: each part held apart does not keep it.
+  a tuple: each part held apart does not keep it. The warning also stores
+  `parts`, one `rule` and `value` each, so that both readers word them as their
+  sources do; an erasure removes them with the value. A run logged before
+  2026100535 has none and reads as its joined text.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
 - **A membership the plugin stamped is restored by the plugin.** Core calls
@@ -815,7 +833,10 @@ reviews).
   memberships the applier writes. Those are core rows stamped
   `component='local_groupdist'`, which core_group's provider skips (it handles
   the empty component only), so the provider links `core_group` and calls its
-  helpers with the plugin's component, the `enrol_meta` pattern. A new user
+  helpers with the plugin's component, the `enrol_meta` pattern. The messages of
+  those groups' conversations are core_group's to export only for the
+  memberships it exports, so `export_user_data()` calls
+  `core_message`'s `export_conversations()` for each stamped one. A new user
   preference means extending BOTH lib.php and the privacy provider; a new core
   write stamped with the component means a new subsystem link.
 - **Native user columns are sources only where core shows them.** Department

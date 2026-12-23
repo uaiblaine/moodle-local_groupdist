@@ -61,6 +61,14 @@ namespace local_groupdist\local;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class allocator {
+    /**
+     * @var int Version of the plans this class gives: raised whenever the same
+     *   inputs would give another plan. The fingerprint carries it, so a plan
+     *   previewed by an earlier version of the code is refused as stale instead
+     *   of being applied as another one ({@see distribution::compute_fingerprint()}).
+     */
+    public const VERSION = 2;
+
     /** @var string Warning: users left without a group (no selected group had room left). */
     public const WARNING_UNASSIGNED = 'unassigned';
 
@@ -302,7 +310,13 @@ class allocator {
                 }
             }
             foreach ($map as $key => $members) {
-                $clusters[] = ['key' => (string) $key, 'members' => $members];
+                $parts = [];
+                foreach (array_combine($togetheridx, explode(self::KEY_SEPARATOR, (string) $key)) as $i => $value) {
+                    if ($value !== '') {
+                        $parts[] = ['rule' => $i, 'value' => $value];
+                    }
+                }
+                $clusters[] = ['key' => (string) $key, 'parts' => $parts, 'members' => $members];
             }
             usort($clusters, function (array $a, array $b): int {
                 $bysize = count($b['members']) <=> count($a['members']);
@@ -447,12 +461,13 @@ class allocator {
      * Groups are chosen by a lexicographic key in rule priority order: the
      * cost of each spread rule above the highest together rule, then the
      * pull of the cluster's kept members (more of them in a group is better),
-     * then the cost of the spread rules below it; after those, most
-     * remaining capacity, smallest final size and group order. With no kept
-     * members and no spread rules that is plain keep-together packing.
+     * then the cost of the spread rules below it. After those come the groups
+     * that take the whole cluster, smallest final size first, as in the fill
+     * without rules; then the ones that do not, most remaining capacity first,
+     * so the cluster is split into few parts. Group order decides the ties.
      *
      * @param array $state Group state, modified in place.
-     * @param array $cluster Cluster entry ('key' and 'members').
+     * @param array $cluster Cluster entry ('key', 'parts' and 'members').
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
@@ -495,9 +510,12 @@ class allocator {
                 if (!$pulled) {
                     $key[] = -($prefer[$index] ?? 0);
                 }
-                // Most remaining capacity first (fits big clusters), then the
-                // smaller final size, then group order.
-                $key = array_merge($key, [-$groupstate['remaining'], $groupstate['final'], $index]);
+                /* Remaining capacity ranks only the groups the cluster does not
+                   fit: a group without a seat limit has more of it than any
+                   other, always, and would take every cluster. */
+                $overflow = count($remainder) > $groupstate['remaining'];
+                $room = $overflow ? $groupstate['remaining'] : 0;
+                $key = array_merge($key, [(int) $overflow, -$room, $groupstate['final'], $index]);
                 if ($best === null || $key < $bestkey) {
                     $best = $index;
                     $bestkey = $key;
@@ -517,6 +535,7 @@ class allocator {
             $result->warnings[] = [
                 'type' => self::WARNING_SPLIT,
                 'value' => str_replace(self::KEY_SEPARATOR, ' / ', $cluster['key']),
+                'parts' => $cluster['parts'],
                 'count' => $parts,
             ];
         }

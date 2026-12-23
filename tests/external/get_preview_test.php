@@ -1186,4 +1186,182 @@ final class get_preview_test extends \externallib_advanced_testcase {
             $this->assertStringContainsString($text, $html);
         }
     }
+
+    /**
+     * Members who take part and already belong to a destination group count in
+     * the balance table, the verdict and the cards, as they do in the
+     * placement: four from Fortaleza kept in one group and four placed in the
+     * other are even. Somebody the role filter leaves out is not counted.
+     *
+     * Control: with the members of the selected groups ignored, the same
+     * course is judged on the participants placed alone, and no note says
+     * otherwise.
+     *
+     * @return void
+     */
+    public function test_balance_table_counts_the_members_a_group_keeps(): void {
+        global $OUTPUT;
+        $this->resetAfterTest();
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        $generator = $this->getDataGenerator();
+        foreach (range(1, 8) as $i) {
+            $student = $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+            if ($i <= 4) {
+                $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $student->id]);
+            }
+        }
+        $teacher = $generator->create_and_enrol($course, 'editingteacher', ['city' => 'Fortaleza']);
+        $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $teacher->id]);
+        $this->setUser($teacher);
+        $args += [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'balance']],
+        ];
+
+        $result = $this->call($args + ['ignoregrouped' => false]);
+        $report = $result['rulereport'][0];
+        $this->assertSame([0, 4], array_column($result['groups'], 'allocated'));
+        $this->assertSame([4, 4], array_map(fn(array $row): int => $row['cells'][0]['count'], $report['table']['rows']));
+        $this->assertSame([8], array_column($report['table']['overall'], 'count'));
+        $this->assertSame(get_string('balanceverdictwithin', 'local_groupdist', 1), $report['table']['verdict']);
+        $this->assertTrue($report['table']['verdictok']);
+        $this->assertSame([true, true], array_map(fn(array $group): bool => $group['rules'][0]['ok'], $result['groups']));
+        $note = get_string('rulereportkept', 'local_groupdist', 4);
+        $this->assertSame($note, $report['kepttext']);
+        $html = $OUTPUT->render_from_template('local_groupdist/preview_rulereport', ['rules' => $result['rulereport']]);
+        $this->assertStringContainsString($note, $html);
+
+        $report = $this->call($args + ['ignoregrouped' => true])['rulereport'][0];
+        $this->assertSame([4], array_column($report['table']['overall'], 'count'));
+        $this->assertSame('', $report['kepttext']);
+        $html = $OUTPUT->render_from_template('local_groupdist/preview_rulereport', ['rules' => [$report]]);
+        $this->assertStringNotContainsString('local-groupdist-keptnote', $html);
+    }
+
+    /**
+     * A group whose kept members put it off the balance is flagged although
+     * the participants placed are even, and the note reads the singular for
+     * one kept member; one without a value is in the "No value" count.
+     *
+     * @return void
+     */
+    public function test_balance_table_flags_what_kept_members_unbalance(): void {
+        $this->resetAfterTest();
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        $generator = $this->getDataGenerator();
+        foreach (array_merge(array_fill(0, 5, 'Fortaleza'), ['']) as $city) {
+            $student = $generator->create_and_enrol($course, 'student', ['city' => $city]);
+            $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $student->id]);
+        }
+        $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $args += [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'balance']],
+            'ignoregrouped' => false,
+        ];
+
+        $report = $this->call($args)['rulereport'][0];
+        $this->assertSame([5, 1], array_map(fn(array $row): int => $row['cells'][0]['count'], $report['table']['rows']));
+        $this->assertSame(get_string('balanceverdictoff', 'local_groupdist', 2), $report['table']['verdict']);
+        $this->assertSame([6, 1], array_column($report['table']['overall'], 'count'));
+        $this->assertSame(1, $report['novalue']);
+        $this->assertSame(get_string('rulereportnovalueone', 'local_groupdist'), $report['novaluetext']);
+
+        // One member kept alone reads the singular.
+        [$course, $groups, $other] = $this->make_course(2, 0);
+        $student = $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+        $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $student->id]);
+        $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $report = $this->call($other + $args)['rulereport'][0];
+        $this->assertSame(get_string('rulereportkeptone', 'local_groupdist'), $report['kepttext']);
+    }
+
+    /**
+     * The grade table counts the members a group keeps in its averages, as the
+     * placement does, and the no-grade count includes them.
+     *
+     * Control: with the members of the selected groups ignored, the averages
+     * are those of the participants placed.
+     *
+     * @return void
+     */
+    public function test_grade_table_counts_the_members_a_group_keeps(): void {
+        $this->resetAfterTest();
+        [$course, $args, , $teacher, $students] = $this->make_graded_course([90, 80, null, 40, 50]);
+        $groupid = (int) explode(',', $args['groupids'])[0];
+        foreach (array_slice($students, 0, 3) as $userid) {
+            $this->getDataGenerator()->create_group_member(['groupid' => $groupid, 'userid' => $userid]);
+        }
+        $this->setUser($teacher);
+
+        $report = $this->call($args + ['ignoregrouped' => false])['rulereport'][0];
+        $this->assertSame([2, 2], array_column($report['grade']['rows'], 'counted'));
+        $this->assertSame([format_float(85, 1), format_float(45, 1)], array_column($report['grade']['rows'], 'average'));
+        $this->assertSame(format_float(65, 1), $report['grade']['overall']['average']);
+        $this->assertSame(
+            get_string('gradecountedof', 'local_groupdist', (object) ['counted' => 4, 'total' => 5]),
+            $report['grade']['overall']['counted']
+        );
+        $this->assertSame(1, $report['novalue']);
+        $this->assertSame(get_string('rulereportkept', 'local_groupdist', 3), $report['kepttext']);
+
+        $report = $this->call($args + ['ignoregrouped' => true])['rulereport'][0];
+        $this->assertSame(format_float(45, 1), $report['grade']['overall']['average']);
+        $this->assertSame(0, $report['novalue']);
+        $this->assertSame('', $report['kepttext']);
+    }
+
+    /**
+     * A split cluster is named by what each rule's source shows, the country's
+     * name and the group's, never by the stored code or flag.
+     *
+     * @return void
+     */
+    public function test_split_warning_words_each_value_as_its_source_does(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        $generator = $this->getDataGenerator();
+        foreach ($groups as $group) {
+            group_handler::create()->instance_form_save((object) [
+                'id' => $group->id,
+                'customfield_' . fields::SHORTNAME_SEATS => 1,
+            ]);
+        }
+        $source = $generator->create_group(['courseid' => $course->id, 'name' => 'Morning & noon']);
+        for ($i = 0; $i < 2; $i++) {
+            $student = $generator->create_and_enrol($course, 'student', ['country' => 'BR']);
+            $generator->create_group_member(['groupid' => $source->id, 'userid' => $student->id]);
+        }
+        $result = $this->call($args + [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'useseats' => true,
+            'affinityrules' => [
+                ['source' => 'group_' . $source->id, 'mode' => 'together'],
+                ['source' => 'country', 'mode' => 'together'],
+            ],
+        ]);
+
+        $messages = array_column($result['warnings'], 'message', 'type');
+        $this->assertSame(get_string('warningsplit', 'local_groupdist', (object) [
+            'value' => $this->group_badge($result) . ' / ' . get_string('BR', 'countries'),
+            'count' => 2,
+        ]), $messages['affinitysplit']);
+        $this->assertStringContainsString('Morning & noon', $messages['affinitysplit']);
+    }
+
+    /**
+     * How the preview words a membership value: the first badge of the first member.
+     *
+     * @param array $result The preview's response.
+     * @return string The badge.
+     */
+    private function group_badge(array $result): string {
+        return $result['groups'][0]['members'][0]['affinities'][0]['value'];
+    }
 }

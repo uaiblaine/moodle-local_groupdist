@@ -592,6 +592,11 @@ final class runlog_test extends \advanced_testcase {
             return array_column(array_filter($warnings, fn(array $w): bool => $w['type'] === allocator::WARNING_SPLIT), 'value');
         };
         $this->assertSame(['Olinda / BR'], $split(), 'Three holders of one combination over two seats is the premise');
+        $this->assertStringContainsString(
+            '"value":"Olinda"',
+            $DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]),
+            'The warning also stores each value with its rule'
+        );
 
         // Control: one holder of the combination left.
         delete_user($holders[0]);
@@ -601,5 +606,9 @@ final class runlog_test extends \advanced_testcase {
         // The last one: 'Olinda' and 'BR' are each still held apart, the combination is not.
         delete_user($holders[2]);
         $this->assertSame([''], $split());
+        // Neither spelling of the values is left in the record.
+        $stored = $DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]);
+        $this->assertStringNotContainsString('Olinda', $stored);
+        $this->assertStringNotContainsString('"BR"', $stored);
     }
 }

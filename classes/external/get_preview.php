@@ -366,6 +366,7 @@ class get_preview extends external_api {
                 'more' => new external_value(PARAM_INT, 'Value entries beyond the cap'),
                 'novalue' => new external_value(PARAM_INT, 'Participants without a value in this rule'),
                 'novaluetext' => new external_value(PARAM_TEXT, 'Localised count without a value or grade ("" when none)'),
+                'kepttext' => new external_value(PARAM_TEXT, 'Localised count of kept members in the table ("" when none)'),
                 'table' => new external_single_structure([
                     'columns' => new external_multiple_structure(new external_single_structure([
                         'value' => new external_value(PARAM_TEXT, 'Display value, "Other" or "No value"'),
@@ -380,7 +381,7 @@ class get_preview extends external_api {
                     ])),
                     'overall' => new external_multiple_structure(new external_single_structure([
                         'count' => new external_value(PARAM_INT, 'Holders of the column value in every group'),
-                        'share' => new external_value(PARAM_TEXT, 'Their share of the allocated participants, localised'),
+                        'share' => new external_value(PARAM_TEXT, 'Their share of the participants counted, localised'),
                     ])),
                     'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
                     'verdict' => new external_value(PARAM_TEXT, 'One-line verdict ("" when nothing to judge)'),
@@ -394,7 +395,7 @@ class get_preview extends external_api {
                         'range' => new external_value(PARAM_TEXT, 'Lowest and highest grade, localised ("" when none)'),
                     ])),
                     'overall' => new external_single_structure([
-                        'counted' => new external_value(PARAM_TEXT, 'Graded participants of all allocated, localised'),
+                        'counted' => new external_value(PARAM_TEXT, 'Graded participants of all counted, localised'),
                         'average' => new external_value(PARAM_TEXT, 'Their average, localised ("" when none)'),
                         'range' => new external_value(PARAM_TEXT, 'Lowest and highest grade, localised ("" when none)'),
                     ]),
@@ -610,10 +611,15 @@ class get_preview extends external_api {
             'more' => 0,
             'verdict' => '',
         ];
+        $kept = array_unique(array_merge(...array_values(self::kept_candidates($distribution))));
         $report = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] === options::AFFINITY_BALANCE) {
                 $numeric = isset($gradestats[$i]);
+                // The table counts the kept participants, so the line above it does too.
+                $missing = ($novalue[$i] ?? 0) + count(array_filter($kept, function (int $userid) use ($distribution, $i): bool {
+                    return trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? '')) === '';
+                }));
                 $report[] = [
                     'index' => $i + 1,
                     'label' => profilefields::get_label($rule['source'], $context),
@@ -623,8 +629,13 @@ class get_preview extends external_api {
                     'numeric' => $numeric,
                     'entries' => [],
                     'more' => 0,
-                    'novalue' => $novalue[$i] ?? 0,
-                    'novaluetext' => self::no_value_text($novalue[$i] ?? 0, $numeric),
+                    'novalue' => $missing,
+                    'novaluetext' => self::no_value_text($missing, $numeric),
+                    'kepttext' => match (count($kept)) {
+                        0 => '',
+                        1 => get_string('rulereportkeptone', 'local_groupdist'),
+                        default => get_string('rulereportkept', 'local_groupdist', count($kept)),
+                    },
                     'table' => $numeric
                         ? $emptytable
                         : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
@@ -682,6 +693,7 @@ class get_preview extends external_api {
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $novalue[$i] ?? 0,
                 'novaluetext' => self::no_value_text($novalue[$i] ?? 0, false),
+                'kepttext' => '',
                 'table' => $emptytable,
                 'grade' => $emptygrade,
             ];
@@ -690,13 +702,34 @@ class get_preview extends external_api {
     }
 
     /**
+     * The candidates each destination group already has, who stay in it.
+     *
+     * Empty while members of the selected groups are ignored. A member who is
+     * not a candidate (left out by the role or cohort filter) is not listed: the
+     * allocator does not weigh them either. A member of two destination groups
+     * is listed in both, as they count in both.
+     *
+     * @param distribution $distribution The distribution.
+     * @return array Group id => candidate ids.
+     */
+    private static function kept_candidates(distribution $distribution): array {
+        $kept = [];
+        foreach ($distribution->groups as $group) {
+            $kept[(int) $group['id']] = array_keys(array_intersect_key($group['existing'], $distribution->users));
+        }
+        return $kept;
+    }
+
+    /**
      * Per balance rule: how many holders of each value every group got.
      *
-     * Over the members this run allocates, like every other rule fact of the
-     * preview, and across every destination group rather than the paged
-     * window. A value's ideal is its holders over the number of destination
-     * groups; the "Why here?" line of the distribution log divides the same
-     * way ({@see \local_groupdist\local\auditreader::plan_explanations()}).
+     * Over the members this run allocates and the candidates their groups keep
+     * ({@see self::kept_candidates()}), as the allocator counts them, and across
+     * every destination group rather than the paged window. A value's ideal is
+     * its holders over the number of destination groups. The "Why here?" line of
+     * the distribution log divides the same way, over the members the run
+     * allocated alone: the log holds no row for a kept one
+     * ({@see \local_groupdist\local\auditreader::plan_explanations()}).
      *
      * @param distribution $distribution The distribution.
      * @param array $rules The ruleset entries.
@@ -705,6 +738,7 @@ class get_preview extends external_api {
      *   holders, most held first, then by value) and 'groups' (the divisor).
      */
     private static function build_balance_stats(distribution $distribution, array $rules): array {
+        $kept = self::kept_candidates($distribution);
         $stats = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] !== options::AFFINITY_BALANCE || ruleset::is_grade_source($rule['source'])) {
@@ -717,7 +751,7 @@ class get_preview extends external_api {
                 $groupid = (int) $group['id'];
                 $counts[$groupid] = [];
                 $novalue[$groupid] = 0;
-                foreach ($distribution->allocation->assignments[$groupid] ?? [] as $userid) {
+                foreach (array_merge($kept[$groupid], $distribution->allocation->assignments[$groupid] ?? []) as $userid) {
                     $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
                     if ($value === '') {
                         $novalue[$groupid]++;
@@ -786,11 +820,11 @@ class get_preview extends external_api {
     /**
      * Per grade rule: each group's graded members, their sum and range.
      *
-     * Over the members this run allocates and across every destination group,
-     * like {@see self::build_balance_stats()}. Members without a grade are left
-     * out of every figure. The overall average is the one the distribution
-     * log's "Why here?" line names too
-     * ({@see \local_groupdist\local\auditreader::plan_explanations()}).
+     * Over the members this run allocates and the candidates their groups keep,
+     * across every destination group, like {@see self::build_balance_stats()}.
+     * Members without a grade are left out of every figure. The distribution
+     * log's "Why here?" line computes its overall average over the members the
+     * run allocated ({@see \local_groupdist\local\auditreader::plan_explanations()}).
      *
      * @param distribution $distribution The distribution.
      * @param array $gradedisplays Rule index => grade display facts, for the grade rules.
@@ -799,13 +833,14 @@ class get_preview extends external_api {
      *   'overallaverage' (localised, '' when nobody has a grade).
      */
     private static function build_grade_stats(distribution $distribution, array $gradedisplays): array {
+        $kept = self::kept_candidates($distribution);
         $stats = [];
         foreach ($gradedisplays as $i => $display) {
             $facts = ['groups' => [], 'count' => 0, 'sum' => 0.0, 'low' => null, 'high' => null, 'allocated' => 0];
             foreach ($distribution->groups as $group) {
                 $groupid = (int) $group['id'];
                 $groupfacts = ['count' => 0, 'sum' => 0.0, 'low' => null, 'high' => null];
-                foreach ($distribution->allocation->assignments[$groupid] ?? [] as $userid) {
+                foreach (array_merge($kept[$groupid], $distribution->allocation->assignments[$groupid] ?? []) as $userid) {
                     $facts['allocated']++;
                     $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
                     if ($value === '') {
@@ -1032,9 +1067,11 @@ class get_preview extends external_api {
                     $message = get_string('warningunassigned', 'local_groupdist', $count);
                     break;
                 case allocator::WARNING_SPLIT:
-                    $splitrule = (int) ($warning['rule'] ?? 0);
+                    $parts = array_map(function (array $part) use ($valuemaps, $context): string {
+                        return self::display_value($valuemaps, $part['rule'], $part['value'], $context);
+                    }, $warning['parts']);
                     $message = get_string('warningsplit', 'local_groupdist', (object) [
-                        'value' => self::display_value($valuemaps, $splitrule, (string) $warning['value'], $context),
+                        'value' => implode(' / ', $parts),
                         'count' => $count,
                     ]);
                     break;

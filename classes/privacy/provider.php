@@ -50,7 +50,9 @@ use local_groupdist\local\runlog;
  * 'local_groupdist', and core_group's own provider handles only the rows with
  * an empty component, so this provider lists and deletes them through the
  * core_group helpers, the way enrol_meta does for its memberships, and exports
- * them itself ({@see self::export_user_data()}).
+ * them itself ({@see self::export_user_data()}), with the messages of each
+ * group's conversation. Those helpers delete the user's data in that
+ * conversation with the membership.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -95,6 +97,7 @@ class provider implements
         );
 
         $collection->add_subsystem_link('core_group', [], 'privacy:metadata:core_group');
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 
@@ -123,8 +126,9 @@ class provider implements
             ['courselevel' => CONTEXT_COURSE, 'userid' => $userid]
         );
         /* The membership query of core_group\privacy\provider::get_contexts_for_group_member(),
-           without the group conversations it also adds: those belong to core_group's
-           own provider, which lists them for every user. */
+           without the group conversations it also adds: core_group's own provider
+           lists the course for them. It exports only the ones of the memberships it
+           exports, so export_user_data() carries those of the plugin's memberships. */
         $contextlist->add_from_sql(
             "SELECT ctx.id
                FROM {groups_members} gm
@@ -220,7 +224,7 @@ class provider implements
                the privacy manager nor tool_dataprivacy's task switches $USER to the subject,
                so calling it would export the memberships of whoever runs the request. */
             $memberships = $DB->get_records_sql(
-                'SELECT gm.id, g.name, gm.timeadded
+                'SELECT gm.id, gm.groupid, g.name, gm.timeadded
                    FROM {groups_members} gm
                    JOIN {groups} g ON g.id = gm.groupid
                   WHERE g.courseid = :courseid AND gm.userid = :userid AND gm.component = :component
@@ -239,6 +243,16 @@ class provider implements
                     [get_string('pluginname', 'local_groupdist'), get_string('groups', 'core_group')],
                     (object) ['groups' => $groups]
                 );
+                foreach ($memberships as $membership) {
+                    \core_message\privacy\provider::export_conversations(
+                        $userid,
+                        'core_group',
+                        'groups',
+                        $context,
+                        [],
+                        (int) $membership->groupid
+                    );
+                }
             }
         }
     }

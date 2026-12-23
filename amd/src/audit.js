@@ -56,7 +56,10 @@ const DEBOUNCE_MS = 400;
 
 const state = {
     config: null,
-    busy: false,
+    // Raised by every search or page asked for: only the last one is drawn.
+    request: 0,
+    // The search the sections on screen answer, which the boxes may already have left behind.
+    query: {userquery: '', groupquery: ''},
     timer: null,
 };
 
@@ -76,18 +79,27 @@ const queries = (root) => {
 };
 
 /**
+ * Whether a search is the one the sections on screen answer.
+ *
+ * @param {Object} query The search: keys userquery and groupquery.
+ * @returns {Boolean}
+ */
+const answered = (query) => {
+    return query.userquery === state.query.userquery && query.groupquery === state.query.groupquery;
+};
+
+/**
  * The browser URL describing the state currently on screen.
  *
- * @param {Element} root The audit region.
+ * @param {Object} query The search the sections answer: keys userquery and groupquery.
  * @param {Number} page Zero-based page of sections.
  * @returns {String} The URL.
  */
-const stateUrl = (root, page) => {
+const stateUrl = (query, page) => {
     const url = new URL(window.location.href);
-    const {userquery, groupquery} = queries(root);
     url.searchParams.set('id', state.config.courseid);
     url.searchParams.set('run', state.config.runid);
-    [['uq', userquery], ['gq', groupquery], ['page', page > 0 ? String(page) : '']]
+    [['uq', query.userquery], ['gq', query.groupquery], ['page', page > 0 ? String(page) : '']]
         .forEach(([key, value]) => {
             if (value === '') {
                 url.searchParams.delete(key);
@@ -101,16 +113,19 @@ const stateUrl = (root, page) => {
 /**
  * Load one page of sections and swap it in.
  *
+ * A search typed while another is loading is sent at once; whichever answer
+ * comes back, only the last request's is drawn.
+ *
  * @param {Element} root The audit region.
  * @param {Number} page Zero-based page of sections.
  * @param {Boolean} push Whether the browser history gains an entry.
  * @returns {Promise<void>}
  */
 const loadSections = async(root, page, push) => {
-    if (state.busy) {
-        return;
-    }
-    state.busy = true;
+    // A search waiting for the typing to stop is what the boxes hold now, so this request carries it.
+    window.clearTimeout(state.timer);
+    const request = ++state.request;
+    const query = queries(root);
     const region = root.querySelector(SELECTORS.SECTIONS);
     region.setAttribute('aria-busy', 'true');
 
@@ -121,7 +136,7 @@ const loadSections = async(root, page, push) => {
                 runid: state.config.runid,
                 courseid: state.config.courseid,
                 page,
-                ...queries(root),
+                ...query,
             },
         }])[0];
 
@@ -133,37 +148,44 @@ const loadSections = async(root, page, push) => {
         const {html, js} = await Templates.renderForPromise('local_groupdist/audit_sections', {
             sections,
         });
+        const counter = await getString('auditcountergroups', 'local_groupdist', {
+            shown: data.shown,
+            total: data.total,
+            members: data.matchingmembers,
+        });
+        if (request !== state.request) {
+            return;
+        }
+        state.query = query;
         Templates.replaceNodeContents(region, html, js);
         root.querySelector(SELECTORS.PAGINGBAR).innerHTML = data.pagingbar;
         root.querySelector(SELECTORS.EMPTY).hidden = data.total > 0;
-        root.querySelector(SELECTORS.COUNTER).textContent = await getString(
-            'auditcountergroups',
-            'local_groupdist',
-            {shown: data.shown, total: data.total, members: data.matchingmembers}
-        );
+        root.querySelector(SELECTORS.COUNTER).textContent = counter;
 
-        const url = stateUrl(root, page);
+        const url = stateUrl(query, page);
         if (push) {
             window.history.pushState({page}, '', url);
         } else {
             window.history.replaceState({page}, '', url);
         }
     } catch (error) {
-        Notification.exception(error);
+        if (request === state.request) {
+            Notification.exception(error);
+        }
     } finally {
-        region.removeAttribute('aria-busy');
-        state.busy = false;
+        if (request === state.request) {
+            region.removeAttribute('aria-busy');
+        }
     }
 };
 
 /**
  * Append one window of members to a section card.
  *
- * @param {Element} root The audit region.
  * @param {Element} section The section card.
  * @returns {Promise<void>}
  */
-const loadMembers = async(root, section) => {
+const loadMembers = async(section) => {
     const link = section.querySelector(SELECTORS.LOADMEMBERS);
     link.classList.add('disabled');
 
@@ -175,13 +197,17 @@ const loadMembers = async(root, section) => {
                 courseid: state.config.courseid,
                 groupid: parseInt(section.dataset.groupid, 10),
                 limitfrom: parseInt(section.dataset.shown, 10),
-                userquery: queries(root).userquery,
+                userquery: state.query.userquery,
             },
         }])[0];
 
         const {html, js} = await Templates.renderForPromise('local_groupdist/audit_members', {
             members: data.members,
         });
+        // Another search or page took the card away meanwhile.
+        if (!section.isConnected) {
+            return;
+        }
         Templates.appendNodeContents(section.querySelector(SELECTORS.MEMBERS), html, js);
         section.dataset.shown = data.shown;
         section.dataset.total = data.total;
@@ -224,6 +250,12 @@ export const init = async() => {
         return;
     }
     state.config = JSON.parse(root.dataset.config);
+    // The default value is what the server drew the sections for; a reload may have put other text in the boxes.
+    const served = (selector) => {
+        const input = root.querySelector(selector);
+        return input ? input.defaultValue.trim() : '';
+    };
+    state.query = {userquery: served(SELECTORS.USERQUERY), groupquery: served(SELECTORS.GROUPQUERY)};
 
     // Walking one pinned group is a server-paged view of its own; only the
     // per-section "show more" control is enhanced there.
@@ -247,7 +279,8 @@ export const init = async() => {
                 return;
             }
             event.preventDefault();
-            loadSections(root, pageOf(link), true);
+            // The link counts the pages of the search on screen; a text typed since then starts on its first page.
+            loadSections(root, answered(queries(root)) ? pageOf(link) : 0, true);
         });
 
         window.addEventListener('popstate', () => {
@@ -271,6 +304,6 @@ export const init = async() => {
             return;
         }
         event.preventDefault();
-        loadMembers(root, link.closest(SELECTORS.SECTION));
+        loadMembers(link.closest(SELECTORS.SECTION));
     });
 };

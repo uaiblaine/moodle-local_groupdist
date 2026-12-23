@@ -45,15 +45,15 @@ When to use each one:
 The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats. A grade item offers only **Balance across groups**, is listed only to those who may see every grade of the course, hidden ones included, and places participants without a grade last.';
 $string['allocationsection'] = 'Allocation';
 $string['appliedsummary'] = 'Distribution applied: {$a->added} memberships across {$a->groups} groups.';
-$string['applyaborted'] = 'The background distribution stopped before finishing: enrolments or groups changed after the preview. Memberships written: {$a}. Please preview and apply the distribution again.';
+$string['applyaborted'] = 'The background distribution stopped before finishing: enrolments or groups changed, or the plugin was updated, after the preview. Memberships written: {$a}. Preview and apply the distribution again.';
 $string['applydistribution'] = 'Apply distribution';
 $string['applyfinished'] = 'The distribution run has finished. Check the groups page for the result.';
 $string['applyfootnote'] = 'Large runs are applied in the background and show a progress bar.';
 $string['applymessagerefused'] = 'Participant distribution NOT applied';
 $string['applymessagerefusedbody'] = 'The background run stopped without writing anything more: you may no longer apply this distribution in this course, or one of its rules, its role or its cohort is no longer available to you.';
 $string['applymessagestale'] = 'Participant distribution NOT applied';
-$string['applymessagestalebody'] = 'Enrolments or groups changed between your preview and the background run, so nothing was written. Please preview and apply the distribution again.';
-$string['applymessagestalepartialbody'] = 'Enrolments or groups changed between your preview and the background run, so the run stopped. {$a} memberships written by an earlier, interrupted attempt of this run were kept. Please preview and apply the distribution again.';
+$string['applymessagestalebody'] = 'Enrolments or groups changed, or the plugin was updated, between your preview and the background run, so nothing was written. Please preview and apply the distribution again.';
+$string['applymessagestalepartialbody'] = 'Enrolments or groups changed, or the plugin was updated, between your preview and the background run, so the run stopped. {$a} memberships written by an earlier, interrupted attempt of this run were kept, and the other participants were not placed. Please preview and apply the distribution again.';
 $string['applymessagesuccess'] = 'Participant distribution applied';
 $string['applymessagesuccessbody'] = 'The background distribution finished: {$a->added} memberships across {$a->groups} groups.';
 $string['applyprogress'] = 'Writing group memberships';
@@ -178,7 +178,7 @@ $string['erroroverbookrange'] = 'Overbooking must be between 0 and 99.';
 $string['errorpartlyapplied'] = 'Part of this distribution has already been applied, so it cannot be applied again. To place the remaining participants, start a new distribution from the groups page.';
 $string['errorruleselfreference'] = 'Rule {$a->index} uses "{$a->group}", which is one of the groups this run distributes into. Its members already sit in it and nobody else holds its value, so the rule would have no effect. Choose another group.';
 $string['errorseatswhole'] = 'You must enter a whole number here.';
-$string['errorstale'] = 'Enrolments or groups changed since the preview, so nothing was applied. Please run the distribution again.';
+$string['errorstale'] = 'Enrolments or groups changed, or the plugin was updated, since the preview, so nothing was applied. Please run the distribution again.';
 $string['errortaskpending'] = 'A distribution is already being applied for this course. Wait for it to finish before starting another one.';
 $string['event_distribution_applied'] = 'Distribution applied';
 $string['facetany'] = 'Any';
@@ -216,13 +216,37 @@ $string['groupnewmembers'] = '{$a} new members';
 $string['groupsourcelabel'] = 'Group: {$a}';
 $string['idnumbercolumn'] = 'ID number';
 $string['ignoregrouped'] = 'Ignore users already in the selected groups';
-$string['ignoregrouped_help'] = 'When enabled, participants who already belong to one of the selected groups are left out of the distribution and keep their place. When disabled, they keep their place too, but take part in it: they are never moved or added to another group, and the affinity rules count them as members of their groups, so a keep-apart rule steers the others away from a value they hold and a keep-together rule sends the others who share their value to their group.';
+$string['ignoregrouped_help'] = 'Whether participants who already belong to one of the selected groups take part in the distribution. Either way they stay where they are: nobody is moved or added to a second group.
+
+* Ticked: they are left out, and the rules do not count them.
+* Not ticked: the rules count them as members of their groups. **Keep apart** steers the others away from a value they hold, **Keep together** sends the others who share their value to their group, and **Balance across groups** counts them in the balance.
+
+When to use each one:
+
+* Placing people who enrolled after the groups were filled, whatever their values: ticked.
+* Completing groups that must stay balanced, or that may hold only one mentor each: not ticked.
+
+**Example**: a group already has a mentor and a rule keeps mentors apart. Ticked, a second mentor may land in it; not ticked, the second mentor goes to another group.';
 $string['includefutureenrol'] = 'Include future-start enrolments';
-$string['includefutureenrol_help'] = 'Active enrolments whose start date still lies in the future join the distribution — unlike suspended or expired enrolments, which always stay out. Only effective while "Include only active enrolments" is ticked, and only for users allowed to see non-current participants.';
+$string['includefutureenrol_help'] = 'Whether participants whose enrolment starts at a later date take part in the distribution.
+
+* Ticked: they are placed now, together with those who already started.
+* Not ticked: only those whose enrolment has started are placed.
+
+When to use each one:
+
+* Forming the groups before the course begins: ticked.
+* A course with several intakes, where each one gets its groups when it starts: not ticked.
+
+**Example**: today is 10 March and some enrolments start on 1 April. Ticked, those participants get a group today; not ticked, they are left for a later distribution.
+
+It has an effect only while "Include only active enrolments" is ticked: without that filter everybody enrolled takes part, whatever the dates.';
 $string['legenddirty'] = 'unsaved change';
 $string['legendlocked'] = 'locked: the group has members (press the lock for why)';
 $string['legendnoseats'] = '"{$a}" not set';
 $string['legendover'] = 'members above "{$a}"';
+$string['loadingfailed'] = 'The groups could not be loaded.';
+$string['loadingretry'] = 'Try again';
 $string['loadingrows'] = 'Loading groups...';
 $string['loadmoregroups'] = 'Show more groups';
 $string['lockbuttonparticipation'] = 'Why participation is locked for {$a}';
@@ -264,7 +288,19 @@ $string['noseatsnote'] = '{$a->noseats} of the {$a->total} selected groups have 
 $string['notavailable'] = 'Not available';
 $string['nothingtoapply'] = 'The distribution would not add any members, so nothing was applied.';
 $string['overbook'] = 'Overbooking per group';
-$string['overbook_help'] = 'Extra participants allowed beyond the declared seats, per group, when the seats do not suffice for everyone. 0 disables overbooking.';
+$string['overbook_help'] = 'How many participants each group may receive beyond its declared seats.
+
+* 0: no group goes over its seats.
+* A higher number: every group with seats may go over them by up to that many.
+
+When to use each one:
+
+* Rooms or labs with a fixed number of places: 0.
+* Groups that usually lose a few participants in the first weeks: a small number.
+
+**Example**: with 30 seats and an overbooking of 2, a group takes at most 32 participants, the ones it already has included.
+
+It has an effect only while seats are respected, and groups without a seat number have no limit either way.';
 $string['pagernext'] = 'Next page';
 $string['pagerprevious'] = 'Previous page';
 $string['pagerrange'] = '{$a->from}-{$a->to} of {$a->total}';
@@ -274,8 +310,9 @@ $string['pluginname'] = 'Group distribution';
 $string['previewcapped'] = 'Preview limited to {$a->cap} of {$a->total} groups. Applying the distribution covers all groups normally.';
 $string['previewdistribution'] = 'Preview distribution';
 $string['previewnothingsaved'] = 'Preview of the distribution into {$a} selected groups. Nothing has been saved yet — memberships are only written when you apply.';
-$string['previewstale'] = 'Enrolments or groups changed while previewing. Reload the preview before applying.';
+$string['previewstale'] = 'Enrolments or groups changed, or the plugin was updated, while previewing. Reload the preview before applying.';
 $string['privacy:metadata:core_group'] = 'A distribution adds the participants to the selected course groups; the plugin exports and deletes the memberships it added.';
+$string['privacy:metadata:core_message'] = 'A course group can have a conversation; for each membership it added, the plugin exports the messages of the group\'s conversation and deletes the user\'s data in it along with the membership.';
 $string['privacy:metadata:local_groupdist_run'] = 'One snapshot per applied distribution run: who ran it and the inputs the plan was computed from.';
 $string['privacy:metadata:local_groupdist_run:courseid'] = 'The course the distribution ran in.';
 $string['privacy:metadata:local_groupdist_run:optionsjson'] = 'The distribution options as chosen at apply time.';
@@ -324,6 +361,8 @@ $string['rulemodelabel'] = 'Rule {$a} strategy';
 $string['rulemovedown'] = 'Move rule {$a} down';
 $string['rulemoveup'] = 'Move rule {$a} up';
 $string['rulereportheading'] = 'Rules report';
+$string['rulereportkept'] = 'Includes {$a} participants already in these groups.';
+$string['rulereportkeptone'] = 'Includes 1 participant already in these groups.';
 $string['rulereportmore'] = '… and {$a} more values';
 $string['rulereportnograde'] = '{$a} participants without a grade';
 $string['rulereportnogradeone'] = '1 participant without a grade';
@@ -331,8 +370,11 @@ $string['rulereportnovalue'] = '{$a} participants without a value';
 $string['rulereportnovalueone'] = '1 participant without a value';
 $string['rulereportsplit'] = 'split across {$a} groups';
 $string['rulereportviolations'] = '{$a} repeated inside a group';
+$string['rulesearchcount'] = '{$a} results';
+$string['rulesearchcountone'] = '1 result';
 $string['rulesearchnogroups'] = 'No matching groups';
 $string['rulesearchnoresults'] = 'No matching cohorts';
+$string['rulesearchresults'] = 'Search results for rule {$a}';
 $string['rulesprioritynote'] = 'Every rule applies at the same time (AND). The order sets the priority: when rules conflict, or a cluster must be split for lack of seats, the rule higher up prevails and the violation is counted against the one further down — always with a warning in the preview.';
 $string['rulestatusaverage'] = 'average {$a->average} · overall {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
@@ -394,7 +436,19 @@ $string['unsavedleave'] = 'Changes to {$a} group(s) have not been saved yet. Lea
 $string['unsavedleavebutton'] = 'Leave and discard';
 $string['unsavedtitle'] = 'Unsaved changes';
 $string['useseats'] = 'Respect the groups\' "{$a}" field';
-$string['useseats_help'] = 'Each group receives at most the number of participants declared in its "{$a}" custom field (minus current members, plus overbooking). Groups without a value are treated as unlimited.';
+$string['useseats_help'] = 'Whether each group\'s "{$a}" value limits how many participants it receives.
+
+* Ticked: a group takes participants until its members, the ones it already has included, reach that number plus the overbooking. Whoever does not fit anywhere is left without a group, and the preview says how many.
+* Not ticked: the number is ignored and everybody is placed.
+
+When to use each one:
+
+* Groups that meet in rooms or labs of different sizes: ticked.
+* Online groups, where only an even size matters: not ticked.
+
+**Example**: a group with "{$a}" 30 and 12 members receives at most 18 more.
+
+Groups without a value have no limit.';
 $string['warningapart'] = '"{$a->value}" ({$a->field}) has more participants than available groups; {$a->count} placements repeat the value inside a group.';
 $string['warningaparterased'] = 'A value of "{$a->field}" that has since been removed from the log had more participants than available groups; {$a->count} placements repeat it inside a group.';
 $string['warningaparterasedone'] = 'A value of "{$a->field}" that has since been removed from the log had more participants than available groups; 1 placement repeats it inside a group.';

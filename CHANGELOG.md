@@ -8,6 +8,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Keep together** no longer sends everybody to a group without a seat limit. Groups that can take
+  a cluster whole are now ranked by their final size, as in the fill without rules, so groups with
+  and without seats, and groups that start with different numbers of members, fill evenly; only a
+  cluster no group can take whole still starts in the group with the most room. A keep-apart or
+  balance rule below it no longer splits a cluster that a group can take whole. Plans with a
+  keep-together rule can differ from those of the previous version, so the preview's fingerprint now
+  carries the allocator's version: a preview opened before the upgrade is refused and asks for a new
+  one, and a background run queued or interrupted before it stops as *Aborted*. The participants
+  such a run had already placed keep their groups, the others stay without one, and whoever
+  applied it gets a message saying how many were placed. No database changes (2026100535).
+- A value holding a control character the plugin joins values with (U+001F, which a person can save in
+  their own city) counted as another combination of keep-together values, or as the same one as
+  somebody else's. Values are now joined without ambiguity and never read back from the joined text.
+- With *Ignore users already in the selected groups* off, the preview's rules report, its verdicts and
+  the group cards count the participants the groups already have, for every rule, as the placement
+  does, and a note says how many. An even result was flagged as uneven, and the reverse. A keep-apart
+  rule counts only the repeats this run adds. The distribution log is unchanged.
+- The personal data export carries the messages of the conversations of the groups a distribution
+  put the person in, and the plugin's privacy text says so. Core exports only those of memberships
+  made by hand.
+- "Shuffle again" pressed while more groups were loading could draw two plans in one preview and send
+  the old plan's fingerprint with the new seed. An answer to an earlier request is now dropped. A
+  page of groups that fails to load can be asked for again, and none is skipped.
+- The distribution log ignored what was typed while a search was loading, and "Show more" used the
+  text being typed instead of the search on screen. The last search typed is now the one answered,
+  and a page link pressed after typing opens that search on its first page.
+- The rule builder keeps the keyboard's place when a rule is added, moved, removed or changed. The
+  suggestions of its search are buttons in a named group, their number is announced, Escape on any of
+  them closes the list, and a slower answer to an earlier text no longer replaces the current one.
+- On the bulk edit page, a list that fails to load says so and offers "Try again" instead of showing
+  "Loading groups..." for good, and switching between selected and all groups goes back when the rows
+  do not arrive. The number of selected groups is announced from the first selection on.
+- The warning about a split cluster shows a country's, a cohort's, a group's or a checkbox's name
+  instead of the stored code. Runs logged before this version keep the text they stored.
+- The list of distributions names each rule's mode, which only a colour told.
+- The help of *Ignore users already in the selected groups*, *Include future-start enrolments*, the
+  overbooking and the seats setting says what each choice does, when to use it and gives an example.
+- Erasing a participant's data reads a run's rows only until another holder of each warning value is
+  found, and compares a split cluster's values one by one.
 - Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
   group memberships a distribution wrote, with or without the course logs. They were dropped
   without a message, and only the memberships added by hand came back. Courses restored before

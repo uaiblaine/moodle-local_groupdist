@@ -65,7 +65,7 @@ class distribution {
     /** @var array Typed warnings (allocator warnings plus builder warnings). */
     public array $warnings = [];
 
-    /** @var string Fingerprint of the allocator's inputs (see compute_fingerprint()), checked again at apply time. */
+    /** @var string Fingerprint of the allocator's version and inputs (see compute_fingerprint()), checked again at apply time. */
     public string $fingerprint = '';
 
     /**
@@ -324,11 +324,13 @@ class distribution {
     /**
      * Fingerprint of everything the plan depends on besides the options.
      *
-     * Covers, in fetch order, every input the allocator's output is a function
-     * of: each candidate's id, sort keys (name, idnumber — they drive the
-     * ordering, including the seeded shuffle's input permutation) and one
-     * affinity value per rule in rule order, plus each group's id, declared
-     * seats, current member count and existing-member set. Any concurrent
+     * Covers the allocator's version, since an upgrade between the preview and
+     * the apply can change the plan while every input stays the same, and, in
+     * fetch order, every input the allocator's output is a function of: each
+     * candidate's id, sort keys (name, idnumber — they drive the ordering,
+     * including the seeded shuffle's input permutation) and one affinity value
+     * per rule in rule order, plus each group's id, declared seats, current
+     * member count and existing-member set. Any concurrent
      * change to one of these shifts the fingerprint and the apply step refuses
      * to write a plan the teacher never saw.
      *
@@ -362,6 +364,6 @@ class distribution {
             sort($existing);
             $groupparts[] = [$group['id'], $group['seats'], $group['current'], $existing];
         }
-        return hash('sha256', json_encode([$userparts, $groupparts]));
+        return hash('sha256', json_encode([allocator::VERSION, $userparts, $groupparts]));
     }
 }

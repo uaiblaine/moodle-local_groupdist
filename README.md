@@ -196,9 +196,9 @@ the group has members.
    *Rules report* shows, for each balance rule, how many holders of each value
    every group gets against the ideal (the value's holders over the number of
    groups), flags any group two or more away from it, and each group card names
-   its value furthest from the ideal. Participants kept in a selected group
-   (*Ignore users already in the selected groups* off) are counted there, and a
-   note says how many. For a grade item rule it shows each
+   its value furthest from the ideal. For every rule, participants kept in a
+   selected group (*Ignore users already in the selected groups* off) are
+   counted, and a note says how many. For a grade item rule it shows each
    group's graded count, average and range against the overall row, and each
    group card shows its average against the overall one.
 4. Press **Apply distribution**. Small runs are applied immediately; large
@@ -288,8 +288,9 @@ from an earlier release moves the old `local_groupdist_bulkedit_hiddencols`
 preference into it and removes the old one.
 
 All of it is covered by the Privacy API: a data request exports the user's
-runs, participations and the memberships the plugin added; a deletion request
-removes those memberships and pseudonymises the audit rows (the user id is
+runs, participations and the memberships the plugin added, with the messages of
+those groups' conversations; a deletion request removes those memberships and
+the user's data in those conversations, and pseudonymises the audit rows (the user id is
 zeroed and the values are blanked), so the counts of the remaining
 participants stay intact.
 

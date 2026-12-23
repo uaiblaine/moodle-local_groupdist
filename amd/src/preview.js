@@ -54,8 +54,6 @@ const state = {
     // Raised by every shuffle: a load started before the last one draws and stores nothing.
     load: 0,
     offset: 0,
-    total: 0,
-    shownmax: 0,
     fingerprint: null,
     stale: false,
 };
@@ -198,15 +196,15 @@ const loadPage = async(root) => {
     const load = state.load;
 
     loadmore.disabled = true;
-    const skeleton = await Templates.renderForPromise('local_groupdist/preview_skeleton', {
-        cards: new Array(first ? 3 : PAGESIZE).fill({}),
-    });
-    if (load !== state.load) {
-        return;
-    }
-    Templates.appendNodeContents(groupsregion, skeleton.html, skeleton.js);
-
     try {
+        const skeleton = await Templates.renderForPromise('local_groupdist/preview_skeleton', {
+            cards: new Array(first ? 3 : PAGESIZE).fill({}),
+        });
+        if (load !== state.load) {
+            return;
+        }
+        Templates.appendNodeContents(groupsregion, skeleton.html, skeleton.js);
+
         const data = await fetchPage(state.offset, PAGESIZE);
         if (load !== state.load) {
             return;
@@ -232,10 +230,6 @@ const loadPage = async(root) => {
             });
         }
 
-        state.total = data.total;
-        state.shownmax = data.shownmax;
-        state.offset += data.groups.length;
-
         const groups = await addGroupLabels(data.groups);
         if (load !== state.load) {
             return;
@@ -247,28 +241,30 @@ const loadPage = async(root) => {
         if (load !== state.load) {
             return;
         }
-        Templates.appendNodeContents(groupsregion, html, js);
-
+        const shown = state.offset + data.groups.length;
         const counter = await getString('showinggroups', 'local_groupdist', {
-            shown: Math.min(state.offset, state.total),
-            total: state.total,
+            shown: Math.min(shown, data.total),
+            total: data.total,
         });
         if (load !== state.load) {
             return;
         }
-        root.querySelector(SELECTORS.COUNTER).textContent = counter;
+        const capped = await getString('previewcapped', 'local_groupdist', {
+            cap: data.shownmax,
+            total: data.total,
+        });
+        if (load !== state.load) {
+            return;
+        }
 
-        const exhausted = state.offset >= state.shownmax || data.groups.length === 0 || state.stale;
+        // Nothing is awaited from here on, so a page is on screen and counted, or neither and asked for again.
+        Templates.appendNodeContents(groupsregion, html, js);
+        state.offset = shown;
+        root.querySelector(SELECTORS.COUNTER).textContent = counter;
+        const exhausted = shown >= data.shownmax || data.groups.length === 0 || state.stale;
         loadmore.hidden = exhausted;
         loadmore.disabled = false;
         if (exhausted && data.capped) {
-            const capped = await getString('previewcapped', 'local_groupdist', {
-                cap: state.shownmax,
-                total: state.total,
-            });
-            if (load !== state.load) {
-                return;
-            }
             const capnote = root.querySelector(SELECTORS.CAPNOTE);
             capnote.textContent = capped;
             capnote.hidden = false;
@@ -278,8 +274,8 @@ const loadPage = async(root) => {
             return;
         }
         groupsregion.querySelectorAll(SELECTORS.SKELETONS).forEach((node) => node.remove());
-        // The offset was not advanced, so the button retries the same page —
-        // unhide it even on a first-page failure.
+        // The offset moves only with the cards, so the button retries the same
+        // page: unhide it even on a first-page failure.
         loadmore.hidden = false;
         loadmore.disabled = false;
         Notification.exception(error);
@@ -314,8 +310,6 @@ const reshuffle = async(root, button) => {
     state.load++;
     state.options = {...state.options, seed};
     state.offset = 0;
-    state.total = 0;
-    state.shownmax = 0;
     state.fingerprint = null;
     state.stale = false;
 

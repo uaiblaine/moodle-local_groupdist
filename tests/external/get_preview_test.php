@@ -1314,6 +1314,151 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * A participant's own text cannot break the preview of everybody: a city
+     * holding the control character the allocator joins values with is a value
+     * like any other.
+     *
+     * @return void
+     */
+    public function test_a_control_character_in_a_value_does_not_break_the_preview(): void {
+        $this->resetAfterTest();
+        [$course, , $args] = $this->make_course(1, 0);
+        foreach (["A\x1FB", "A\x1FB", 'Recife'] as $city) {
+            $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['city' => $city]);
+            $this->assertSame($city, \core_user::get_user($student->id)->city, 'The value is stored as typed');
+        }
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = $this->call($args + [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'together']],
+        ]);
+        $this->assertSame(3, $result['totals']['memberships']);
+        $this->assertSame([2], array_column($result['rulereport'][0]['entries'], 'count'));
+    }
+
+    /**
+     * A keep-apart rule is judged with the members a group keeps, as the
+     * placement judges it: each participant this run adds beside a holder of
+     * the same value repeats it, and two members who were already together
+     * repeat nothing.
+     *
+     * Control: with the members of the selected groups ignored, the same
+     * placement repeats the value once.
+     *
+     * @return void
+     */
+    public function test_keep_apart_counts_the_members_a_group_keeps(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $rule = [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'apart']],
+        ];
+
+        // One kept, two placed beside them.
+        [$course, $groups, $args] = $this->make_course(1, 0);
+        foreach (range(1, 3) as $i) {
+            $student = $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+            if ($i === 1) {
+                $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $student->id]);
+            }
+        }
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        foreach ([[false, 2, 3, 1], [true, 1, 2, 0]] as [$ignored, $repeats, $holders, $kept]) {
+            $result = $this->call($args + $rule + ['ignoregrouped' => $ignored]);
+            $this->assertSame(2, $result['groups'][0]['allocated']);
+            $this->assertFalse($result['groups'][0]['rules'][0]['ok']);
+            $this->assertSame(
+                get_string('rulestatusrepeats', 'local_groupdist', $repeats),
+                $result['groups'][0]['rules'][0]['text']
+            );
+            $report = $result['rulereport'][0];
+            $this->assertSame([$holders], array_column($report['entries'], 'count'));
+            $this->assertSame(
+                get_string('rulereportviolations', 'local_groupdist', $repeats),
+                $report['entries'][0]['flagtext']
+            );
+            $this->assertSame($kept ? get_string('rulereportkeptone', 'local_groupdist') : '', $report['kepttext']);
+        }
+
+        // Two who were already together, and one placed elsewhere.
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        foreach (['Fortaleza', 'Fortaleza'] as $city) {
+            $student = $generator->create_and_enrol($course, 'student', ['city' => $city]);
+            $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $student->id]);
+        }
+        $generator->create_and_enrol($course, 'student', ['city' => 'Fortaleza']);
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $result = $this->call($args + $rule + ['ignoregrouped' => false]);
+        $this->assertSame([0, 1], array_column($result['groups'], 'allocated'));
+        $this->assertSame([true, true], array_map(fn(array $group): bool => $group['rules'][0]['ok'], $result['groups']));
+        $this->assertSame(['', ''], array_map(fn(array $group): string => $group['rules'][0]['text'], $result['groups']));
+        $report = $result['rulereport'][0];
+        $this->assertSame([3], array_column($report['entries'], 'count'));
+        $this->assertSame('', $report['entries'][0]['flagtext']);
+    }
+
+    /**
+     * A keep-together rule is judged with the members a group keeps: the group
+     * holds every value found in it, a value kept in two groups is split, and
+     * one person who is in both groups is one holder, not a split pair.
+     *
+     * Control: with the members of the selected groups ignored, the group shows
+     * the placed value alone.
+     *
+     * @return void
+     */
+    public function test_keep_together_counts_the_members_a_group_keeps(): void {
+        $this->resetAfterTest();
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        $generator = $this->getDataGenerator();
+        $names = array_map(fn(\stdClass $group): string => $group->name, $groups);
+        foreach (
+            [
+                ['Fortaleza', [0]],
+                ['Recife', [0]],
+                ['Recife', [1]],
+                ['Natal', [0, 1]],
+                ['', [0]],
+                ['Fortaleza', []],
+            ] as [$city, $in]
+        ) {
+            $student = $generator->create_and_enrol($course, 'student', ['city' => $city]);
+            foreach ($in as $index) {
+                $generator->create_group_member(['groupid' => $groups[$index]->id, 'userid' => $student->id]);
+            }
+        }
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $args += [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'together']],
+        ];
+
+        $result = $this->call($args + ['ignoregrouped' => false]);
+        $this->assertSame([1, 0], array_column($result['groups'], 'allocated'), 'The kept member pulls the other');
+        $this->assertFalse($result['groups'][0]['rules'][0]['ok']);
+        $this->assertSame(get_string('rulestatusvalues', 'local_groupdist', 3), $result['groups'][0]['rules'][0]['text']);
+        $report = $result['rulereport'][0];
+        $this->assertSame(['Fortaleza', 'Recife'], array_column($report['entries'], 'value'));
+        $this->assertSame([2, 2], array_column($report['entries'], 'count'));
+        $this->assertSame([$names[0], implode(', ', $names)], array_column($report['entries'], 'groups'));
+        $this->assertSame(
+            ['', get_string('rulereportsplit', 'local_groupdist', 2)],
+            array_column($report['entries'], 'flagtext')
+        );
+        $this->assertSame(1, $report['novalue']);
+        $this->assertSame(get_string('rulereportkept', 'local_groupdist', 5), $report['kepttext']);
+
+        $result = $this->call($args + ['ignoregrouped' => true]);
+        $placed = array_values(array_filter($result['groups'], fn(array $group): bool => $group['allocated'] === 1));
+        $this->assertTrue($placed[0]['rules'][0]['ok']);
+        $this->assertSame('Fortaleza', $placed[0]['rules'][0]['text']);
+        $this->assertSame([], $result['rulereport'][0]['entries']);
+        $this->assertSame('', $result['rulereport'][0]['kepttext']);
+    }
+
+    /**
      * A split cluster is named by what each rule's source shows, the country's
      * name and the group's, never by the stored code or flag.
      *

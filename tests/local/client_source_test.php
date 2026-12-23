@@ -142,6 +142,47 @@ final class client_source_test extends \basic_testcase {
     }
 
     /**
+     * A page link belongs to the search on screen: when the boxes already hold
+     * another one, the first page of that search is asked for, since the page
+     * the link names may not exist in it.
+     *
+     * @return void
+     */
+    public function test_a_page_link_of_another_search_opens_its_first_page(): void {
+        $this->assertStringContainsString(
+            'loadSections(root, answered(queries(root)) ? pageOf(link) : 0, true);',
+            $this->function_body('audit', 'init')
+        );
+        $answered = $this->function_body('audit', 'answered');
+        $this->assertStringContainsString('query.userquery === state.query.userquery', $answered);
+        $this->assertStringContainsString('query.groupquery === state.query.groupquery', $answered);
+    }
+
+    /**
+     * A page of groups that fails to load can be asked for again: nothing
+     * the load waits for is outside the catch that frees the buttons, and the
+     * offset moves only once the cards are on the page.
+     *
+     * Changes that must make it fail: rendering the skeleton before the try;
+     * moving the offset before the cards are drawn; waiting for anything
+     * between the cards and the end.
+     *
+     * @return void
+     */
+    public function test_a_page_of_groups_that_fails_can_be_asked_again(): void {
+        $load = $this->function_body('preview', 'loadPage');
+        [$before, $try] = explode('try {', $load, 2);
+        $this->assertStringNotContainsString('await', $before);
+        $this->assertStringContainsString('local_groupdist/preview_skeleton', $try);
+        $this->assertMatchesRegularExpression(
+            '/Templates\.appendNodeContents\(groupsregion, html, js\);(?:(?!await).)*state\.offset = shown;'
+                . '(?:(?!await).)*\} catch/s',
+            $try
+        );
+        $this->assertSame(1, preg_match_all('/state\.offset \+?=[^=]/', $load), 'The offset moves in one place');
+    }
+
+    /**
      * Every redraw of the rule builder puts the keyboard back: on the control
      * it was on, or where the action says; a redraw that a later one overtook
      * draws nothing, so the focus is not moved twice.

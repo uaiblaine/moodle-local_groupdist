@@ -548,7 +548,10 @@ final class apply_distribution_test extends \advanced_testcase {
         require_once($CFG->dirroot . '/group/lib.php');
         $this->resetAfterTest();
         $this->setAdminUser();
-        $this->expectOutputRegex('/fingerprint mismatch.*1 memberships from an earlier attempt were kept.*applied distribution/s');
+        $this->expectOutputRegex(
+            '/fingerprint mismatch.*or the plugin was updated, since the preview.*1 memberships from an earlier attempt were kept'
+                . '.*applied distribution/s'
+        );
 
         foreach ([true, false] as $queuedbefore) {
             [, $context, $group, $options, $fingerprint, $runid] = $this->make_plan();

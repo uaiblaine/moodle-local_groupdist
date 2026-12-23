@@ -30,7 +30,9 @@
     Context variables required for this template:
     * rules - array of entries: index, label, mode, apart, balance and numeric
       flags, entries (value, count, groups, flagtext), more, novalue,
-      novaluetext (the localised count without a value, or without a grade), table
+      novaluetext (the localised count without a value, or without a grade), kepttext
+      (the localised count of participants the groups keep, who are in the
+      rule's figures; empty when there are none), table
       (columns: value, ideal; rows: name, cells: count, off; overall: count,
       share; more; verdict; verdictok), grade (rows: name, counted, average,
       range; overall: counted, average, range; more; verdict)
@@ -66,6 +68,7 @@
                 "more": 0,
                 "novalue": 1,
                 "novaluetext": "1 participant without a value",
+                "kepttext": "Includes 2 participants already in these groups",
                 "grade": {"rows": [], "overall": {"counted": "", "average": "", "range": ""}, "more": 0, "verdict": ""},
                 "table": {
                     "columns": [
@@ -211,6 +214,9 @@
         {{/table}}
         {{/balance}}
         {{/numeric}}
+        {{#kepttext}}
+        <p class="small text-muted mt-1 mb-0 local-groupdist-keptnote">{{.}}</p>
+        {{/kepttext}}
         {{#entries.0}}
         <ul class="list-unstyled mb-0 small">
             {{#entries}}

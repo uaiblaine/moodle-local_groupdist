@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
+  group memberships a distribution wrote, with or without the course logs. They were dropped
+  without a message, and only the memberships added by hand came back. Courses restored before
+  this version are not repaired: distribute their participants again. No database changes
+  (2026100534).
 - On a site that has switched off "Remove HTML tags from all activity names"
   (`formatstringstriptags`), a name holding a `<` glued to the next character is no longer cut short:
   `Grades <5` is shown as `Grades < 5` instead of `Grades `. A rule label recorded in the distribution

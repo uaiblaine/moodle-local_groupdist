@@ -54,6 +54,28 @@ function local_groupdist_extend_settings_navigation(settings_navigation $setting
 }
 
 /**
+ * Restore a group membership a distribution wrote.
+ *
+ * Core asks this for every membership stamped with the plugin's component, and
+ * reads both a missing callback and a null answer as "restored": the membership
+ * is then lost without a message. False makes core add a plain membership and
+ * log it.
+ *
+ * The item id is the seed of the distribution, which names nothing to map: a
+ * restored run keeps its seed too ({@see \local_groupdist\local\runlog::is_seed_spent()}).
+ *
+ * @param restore_groups_members_structure_step $step The restore step.
+ * @param stdClass $data The membership, its groupid and userid already mapped.
+ * @return bool True when the user is in the group, false when core must decide.
+ */
+function local_groupdist_restore_group_member(restore_groups_members_structure_step $step, stdClass $data): bool {
+    global $CFG;
+    require_once($CFG->dirroot . '/group/lib.php');
+
+    return groups_add_member((int) $data->groupid, (int) $data->userid, 'local_groupdist', (int) $data->itemid);
+}
+
+/**
  * The plugin's own icons, mapped to Font Awesome.
  *
  * The bulk edit bar's Columns button draws a columns glyph; core maps no icon to it, and its

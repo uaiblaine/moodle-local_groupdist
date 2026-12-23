@@ -183,6 +183,134 @@ final class client_source_test extends \basic_testcase {
     }
 
     /**
+     * Pressing "Shuffle again" or "Show more groups" keeps the keyboard's
+     * place: a working button is marked, never disabled, since a browser takes
+     * the focus from a disabled one; and when the last page takes the button
+     * away, the first group it brought gets the focus if the button had it.
+     *
+     * Changes that must make it fail: disabling either button while it works;
+     * running the action again while it is marked; hiding the button before
+     * asking for the focus; moving a focus that is elsewhere by then.
+     *
+     * @return void
+     */
+    public function test_a_press_in_the_preview_keeps_the_keyboards_place(): void {
+        $busy = $this->function_body('preview', 'setBusy');
+        $this->assertStringNotContainsString('.disabled', $busy);
+        $this->assertStringContainsString("button.setAttribute('aria-disabled', 'true');", $busy);
+        $this->assertStringContainsString("button.removeAttribute('aria-disabled');", $busy);
+        $this->assertMatchesRegularExpression(
+            '/if \(button\.hasAttribute\(\x27aria-disabled\x27\)\) \{\s*return;\s*\}.*?button\.focus\(\);\s*action\(\);/s',
+            $this->function_body('preview', 'onPress')
+        );
+        $init = $this->function_body('preview', 'init');
+        $this->assertStringContainsString('onPress(root.querySelector(SELECTORS.LOADMORE), () => loadPage(root));', $init);
+        $this->assertStringContainsString('onPress(shuffle, () => reshuffle(root, shuffle));', $init);
+
+        $reshuffle = $this->function_body('preview', 'reshuffle');
+        $this->assertStringNotContainsString('button.disabled', $reshuffle);
+        $this->assertMatchesRegularExpression(
+            '/setBusy\(button, true\);.*await loadPage\(root\);\s*setBusy\(button, false\);/s',
+            $reshuffle
+        );
+        $load = $this->function_body('preview', 'loadPage');
+        $this->assertStringNotContainsString('loadmore.disabled', $load);
+        $this->assertSame(1, substr_count($load, 'setBusy(loadmore, true);'));
+        // Freed after a page and after a failure.
+        $this->assertStringContainsString(
+            'settleLoadMore(loadmore, exhausted, groupsregion.querySelectorAll(SELECTORS.GROUPNAME)[drawn]);',
+            $load
+        );
+        $this->assertMatchesRegularExpression('/catch \(error\).*setBusy\(loadmore, false\);/s', $load);
+        $this->assertMatchesRegularExpression(
+            '/if \(exhausted && next && document\.activeElement === loadmore\) \{\s*next\.focus\(\);\s*\}'
+                . '\s*loadmore\.hidden = exhausted;\s*setBusy\(loadmore, false\);/',
+            $this->function_body('preview', 'settleLoadMore')
+        );
+        $this->assertStringContainsString("GROUPNAME: '[data-region=\"groupname\"]'", $this->source('preview'));
+        $this->assert_takes_the_focus('preview_groups', 'h3', 'groupname');
+    }
+
+    /**
+     * A page link of the log, and the "show more" that brings a group's last
+     * members, are taken away by their own answer: the keyboard that was on
+     * them goes to the first group, or the first member, the answer brought,
+     * and one that is elsewhere by then is left there.
+     *
+     * Changes that must make it fail: asking for the focus after the swap,
+     * when the page's body already has it; focusing without asking; a target
+     * that cannot take the focus.
+     *
+     * @return void
+     */
+    public function test_a_page_of_the_log_keeps_the_keyboards_place(): void {
+        $load = $this->function_body('audit', 'loadSections');
+        $this->assertMatchesRegularExpression(
+            '/const removed = \[region, pagingbar\]\.some\(\(part\) => part\.contains\(document\.activeElement\)\);'
+                . '(?:(?!await).)*replaceNodeContents\(region, html, js\);\s*pagingbar\.innerHTML = data\.pagingbar;'
+                . '(?:(?!await).)*if \(removed\) \{\s*'
+                . '\(region\.querySelector\(SELECTORS\.SECTIONNAME\) \|\| empty\)\.focus\(\);\s*\}/s',
+            $load
+        );
+        $this->assertSame(1, substr_count($load, '.focus()'));
+
+        $members = $this->function_body('audit', 'loadMembers');
+        $this->assertMatchesRegularExpression(
+            '/if \(next && document\.activeElement === link\) \{\s*next\.focus\(\);\s*\}'
+                . '\s*section\.querySelector\(SELECTORS\.SECTIONMORE\)\.remove\(\);/',
+            $members
+        );
+        // Safari follows a link without focusing it, which would leave nothing to tell.
+        $this->assertSame(2, substr_count($this->function_body('audit', 'init'), 'link.focus();'));
+
+        $this->assert_takes_the_focus('audit_sections', 'h3', 'sectionname');
+        $this->assert_takes_the_focus('audit_members', 'li', 'member');
+        $this->assert_takes_the_focus('audit_detail', 'div', 'empty');
+    }
+
+    /**
+     * A template's element of a region can be given the focus by a script and
+     * is no Tab stop.
+     *
+     * @param string $template The template name.
+     * @param string $tag The element.
+     * @param string $region Its data-region.
+     * @return void
+     */
+    private function assert_takes_the_focus(string $template, string $tag, string $region): void {
+        $this->assertMatchesRegularExpression(
+            '/<' . $tag . ' (?=[^>]*data-region="' . $region . '")[^>]*tabindex="-1"/',
+            file_get_contents(dirname(__DIR__, 2) . '/templates/' . $template . '.mustache')
+        );
+    }
+
+    /**
+     * The log's counter, drawn again by the script, words a page as the page
+     * itself does ({@see \local_groupdist\output\audit_detail}): the positions
+     * it holds, or the plain count when it holds everything or nothing.
+     *
+     * @return void
+     */
+    public function test_the_log_counter_names_the_groups_of_the_page(): void {
+        $this->assertStringContainsString(
+            'const counter = await counterLabel(data);',
+            $this->function_body('audit', 'loadSections')
+        );
+        $label = $this->function_body('audit', 'counterLabel');
+        $this->assertStringContainsString('const count = data.sections.length;', $label);
+        $this->assertMatchesRegularExpression(
+            '/if \(count === 0 \|\| count === total\) \{\s*return getString\(\x27auditcountergroups\x27, \x27local_groupdist\x27, '
+                . '\{shown: count, total, members\}\);/',
+            $label
+        );
+        $this->assertMatchesRegularExpression(
+            '/getString\(\x27auditcountergroupsrange\x27, \x27local_groupdist\x27, \{\s*'
+                . 'from: data\.shown - count \+ 1,\s*to: data\.shown,\s*total,\s*members,/',
+            $label
+        );
+    }
+
+    /**
      * Every redraw of the rule builder puts the keyboard back: on the control
      * it was on, or where the action says; a redraw that a later one overtook
      * draws nothing, so the focus is not moved twice.

@@ -79,6 +79,16 @@ const queries = (root) => {
 };
 
 /**
+ * Whether a search is the one the sections on screen answer.
+ *
+ * @param {Object} query The search: keys userquery and groupquery.
+ * @returns {Boolean}
+ */
+const answered = (query) => {
+    return query.userquery === state.query.userquery && query.groupquery === state.query.groupquery;
+};
+
+/**
  * The browser URL describing the state currently on screen.
  *
  * @param {Object} query The search the sections answer: keys userquery and groupquery.
@@ -269,7 +279,8 @@ export const init = async() => {
                 return;
             }
             event.preventDefault();
-            loadSections(root, pageOf(link), true);
+            // The link counts the pages of the search on screen; a text typed since then starts on its first page.
+            loadSections(root, answered(queries(root)) ? pageOf(link) : 0, true);
         });
 
         window.addEventListener('popstate', () => {

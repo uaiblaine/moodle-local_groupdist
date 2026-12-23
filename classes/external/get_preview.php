@@ -191,6 +191,7 @@ class get_preview extends external_api {
         $valuemaps = self::build_value_maps($rules, $context, $distribution->users, $gradedisplays);
         $balancestats = self::build_balance_stats($distribution, $rules);
         $gradestats = self::build_grade_stats($distribution, $gradedisplays);
+        $kept = self::kept_candidates($distribution);
 
         $groupspayload = [];
         foreach ($window as $group) {
@@ -234,13 +235,8 @@ class get_preview extends external_api {
 
             $rulestatus = [];
             foreach ($rules as $i => $rule) {
-                $counts = [];
-                foreach ($allocated as $userid) {
-                    $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
-                    if ($value !== '') {
-                        $counts[$value] = ($counts[$value] ?? 0) + 1;
-                    }
-                }
+                $keptcounts = self::count_values($distribution, $kept[(int) $group['id']], $i);
+                $newcounts = self::count_values($distribution, $allocated, $i);
                 if (isset($gradestats[$i])) {
                     // A grade rule states the group's average beside the overall one.
                     $groupfacts = $gradestats[$i]['groups'][(int) $group['id']];
@@ -259,6 +255,7 @@ class get_preview extends external_api {
                         'ideal' => format_float($furthest['ideal'], 1),
                     ]);
                 } else if ($rule['mode'] === options::AFFINITY_TOGETHER) {
+                    $counts = $newcounts + $keptcounts;
                     $ok = count($counts) <= 1;
                     $single = $counts ? array_key_first($counts) : '';
                     $text = $ok
@@ -266,8 +263,9 @@ class get_preview extends external_api {
                         : get_string('rulestatusvalues', 'local_groupdist', count($counts));
                 } else {
                     $repeats = 0;
-                    foreach ($counts as $count) {
-                        $repeats += max(0, $count - 1);
+                    foreach ($newcounts as $value => $count) {
+                        // The first one placed repeats only a value a kept member holds.
+                        $repeats += isset($keptcounts[$value]) ? $count : $count - 1;
                     }
                     $ok = ($repeats === 0);
                     $text = $ok ? '' : get_string('rulestatusrepeats', 'local_groupdist', $repeats);
@@ -359,14 +357,14 @@ class get_preview extends external_api {
                 'numeric' => new external_value(PARAM_BOOL, 'Whether the rule balances a grade (its table is "grade")'),
                 'entries' => new external_multiple_structure(new external_single_structure([
                     'value' => new external_value(PARAM_TEXT, 'Display value'),
-                    'count' => new external_value(PARAM_INT, 'Allocated holders of the value'),
+                    'count' => new external_value(PARAM_INT, 'Holders of the value, placed or kept'),
                     'groups' => new external_value(PARAM_TEXT, 'Destination group names (capped list)'),
                     'flagtext' => new external_value(PARAM_TEXT, 'Split/violation note ("" when clean)'),
                 ])),
                 'more' => new external_value(PARAM_INT, 'Value entries beyond the cap'),
                 'novalue' => new external_value(PARAM_INT, 'Participants without a value in this rule'),
                 'novaluetext' => new external_value(PARAM_TEXT, 'Localised count without a value or grade ("" when none)'),
-                'kepttext' => new external_value(PARAM_TEXT, 'Localised count of kept members in the table ("" when none)'),
+                'kepttext' => new external_value(PARAM_TEXT, 'Localised count of kept members in the figures ("" when none)'),
                 'table' => new external_single_structure([
                     'columns' => new external_multiple_structure(new external_single_structure([
                         'value' => new external_value(PARAM_TEXT, 'Display value, "Other" or "No value"'),
@@ -429,7 +427,7 @@ class get_preview extends external_api {
                     'label' => new external_value(PARAM_TEXT, 'Rule source label'),
                     'ok' => new external_value(PARAM_BOOL, 'Whether the rule holds inside this group'),
                     'text' => new external_value(PARAM_TEXT, 'Status detail ("" when none)'),
-                ]), 'Per-rule status over the members this run allocates'),
+                ]), 'Per-rule status, the participants the group keeps included'),
                 'hiddencount' => new external_value(PARAM_INT, 'Members not shown in the sample'),
             ])),
             'locationlabel' => new external_value(PARAM_TEXT, 'Stored display name of the location field'),
@@ -557,9 +555,10 @@ class get_preview extends external_api {
     /**
      * Global per-rule report: value clusters, destinations and trouble flags.
      *
-     * Computed over the full allocation, not the paged window: which values
+     * Computed over the full allocation, not the paged window, and over the
+     * candidates the groups keep ({@see self::kept_candidates()}): which values
      * clustered where, which were split, which keep-apart values had to repeat.
-     * Values held by fewer than two allocated members are skipped; entries
+     * Values held by fewer than two participants are skipped; entries
      * beyond REPORT_VALUE_CAP are reported as a remainder count ('more'). A
      * balance rule carries its table instead of value entries.
      *
@@ -611,15 +610,21 @@ class get_preview extends external_api {
             'more' => 0,
             'verdict' => '',
         ];
-        $kept = array_unique(array_merge(...array_values(self::kept_candidates($distribution))));
+        $keptbygroup = self::kept_candidates($distribution);
+        $kept = array_unique(array_merge(...array_values($keptbygroup)));
+        $kepttext = match (count($kept)) {
+            0 => '',
+            1 => get_string('rulereportkeptone', 'local_groupdist'),
+            default => get_string('rulereportkept', 'local_groupdist', count($kept)),
+        };
         $report = [];
         foreach ($rules as $i => $rule) {
+            // The figures count the kept participants, so the count without a value does too.
+            $missing = ($novalue[$i] ?? 0) + count(array_filter($kept, function (int $userid) use ($distribution, $i): bool {
+                return trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? '')) === '';
+            }));
             if ($rule['mode'] === options::AFFINITY_BALANCE) {
                 $numeric = isset($gradestats[$i]);
-                // The table counts the kept participants, so the line above it does too.
-                $missing = ($novalue[$i] ?? 0) + count(array_filter($kept, function (int $userid) use ($distribution, $i): bool {
-                    return trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? '')) === '';
-                }));
                 $report[] = [
                     'index' => $i + 1,
                     'label' => profilefields::get_label($rule['source'], $context),
@@ -631,11 +636,7 @@ class get_preview extends external_api {
                     'more' => 0,
                     'novalue' => $missing,
                     'novaluetext' => self::no_value_text($missing, $numeric),
-                    'kepttext' => match (count($kept)) {
-                        0 => '',
-                        1 => get_string('rulereportkeptone', 'local_groupdist'),
-                        default => get_string('rulereportkept', 'local_groupdist', count($kept)),
-                    },
+                    'kepttext' => $kepttext,
                     'table' => $numeric
                         ? $emptytable
                         : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
@@ -645,20 +646,21 @@ class get_preview extends external_api {
             }
             $buckets = [];
             foreach ($distribution->allocation->assignments as $groupid => $userids) {
-                foreach ($userids as $userid) {
+                foreach (array_merge($keptbygroup[$groupid], $userids) as $userid) {
                     $value = trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? ''));
                     if ($value === '') {
                         continue;
                     }
-                    $buckets[$value]['count'] = ($buckets[$value]['count'] ?? 0) + 1;
+                    // Holders are people: one kept in two groups is one, in both.
+                    $buckets[$value]['users'][$userid] = true;
                     $buckets[$value]['groups'][$groupid] = true;
                 }
             }
             $buckets = array_filter($buckets, function (array $bucket): bool {
-                return $bucket['count'] >= 2;
+                return count($bucket['users']) >= 2;
             });
             uksort($buckets, function ($a, $b) use ($buckets): int {
-                $bysize = $buckets[$b]['count'] <=> $buckets[$a]['count'];
+                $bysize = count($buckets[$b]['users']) <=> count($buckets[$a]['users']);
                 return $bysize !== 0 ? $bysize : strcmp((string) $a, (string) $b);
             });
 
@@ -676,7 +678,7 @@ class get_preview extends external_api {
                 }
                 $entries[] = [
                     'value' => self::display_value($valuemaps, $i, (string) $value, $context),
-                    'count' => $bucket['count'],
+                    'count' => count($bucket['users']),
                     'groups' => $groupstext,
                     'flagtext' => $flagtext,
                 ];
@@ -691,9 +693,9 @@ class get_preview extends external_api {
                 'numeric' => false,
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
-                'novalue' => $novalue[$i] ?? 0,
-                'novaluetext' => self::no_value_text($novalue[$i] ?? 0, false),
-                'kepttext' => '',
+                'novalue' => $missing,
+                'novaluetext' => self::no_value_text($missing, false),
+                'kepttext' => $kepttext,
                 'table' => $emptytable,
                 'grade' => $emptygrade,
             ];
@@ -718,6 +720,25 @@ class get_preview extends external_api {
             $kept[(int) $group['id']] = array_keys(array_intersect_key($group['existing'], $distribution->users));
         }
         return $kept;
+    }
+
+    /**
+     * How many of some participants hold each value of one rule.
+     *
+     * @param distribution $distribution The distribution.
+     * @param array $userids Candidate ids.
+     * @param int $ruleindex Position of the rule in the ruleset.
+     * @return array Value => holders, in the order found; no entry for "no value".
+     */
+    private static function count_values(distribution $distribution, array $userids, int $ruleindex): array {
+        $counts = [];
+        foreach ($userids as $userid) {
+            $value = trim((string) ($distribution->users[$userid]->{'affinity' . $ruleindex} ?? ''));
+            if ($value !== '') {
+                $counts[$value] = ($counts[$value] ?? 0) + 1;
+            }
+        }
+        return $counts;
     }
 
     /**

@@ -28,7 +28,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(\local_groupdist\local\allocator::class)]
 final class allocator_test extends \basic_testcase {
     /** @var array allocator::VERSION => digest of the plans of test_a_changed_plan_comes_with_a_new_allocator_version(). */
-    private const PLAN_DIGESTS = [2 => '8bdc5c7f41caf2ea7fc85cc289e5e99fd0739c0380e1c6a1f24171527127484a'];
+    private const PLAN_DIGESTS = [2 => 'd405ec049913c6309b1d12835e80000b23bcf67019d4e1b010a22a8e9f4558b5'];
 
     /**
      * Build an options object for allocator input.
@@ -1335,6 +1335,146 @@ final class allocator_test extends \basic_testcase {
     }
 
     /**
+     * A value is a person's own text and may hold any character, the ones the
+     * allocator joins values with included: it fails nothing, reaches the
+     * warning as it is, and two combinations that read alike once joined stay
+     * two clusters.
+     *
+     * Changes that must make it fail: reading the values back from the joined
+     * key; joining them without escaping the separator or the escape itself.
+     *
+     * @return void
+     */
+    public function test_a_value_may_hold_the_characters_that_join_values(): void {
+        $options = $this->make_options([
+            'affinityrules' => [
+                ['source' => 'department', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'institution', 'mode' => options::AFFINITY_TOGETHER],
+            ],
+        ]);
+        foreach (
+            [
+                [["A\x1FB", 'C'], ['A', "B\x1FC"]],
+                [["A\x1E2B", 'C'], ["A\x1FB", 'C']],
+                [["A\x1E1", 'C'], ["A\x1E", 'C']],
+            ] as $case => [$one, $other]
+        ) {
+            $affinity = [
+                [1 => $one[0], 2 => $other[0], 3 => $one[0], 4 => $other[0]],
+                [1 => $one[1], 2 => $other[1], 3 => $one[1], 4 => $other[1]],
+            ];
+            $groups = [$this->make_group(1, 2), $this->make_group(2, 2)];
+            $result = allocator::allocate([1, 2, 3, 4], $affinity, $groups, $options);
+            $this->assertSame([], $result->warnings, "case $case");
+            $pairs = array_values($result->assignments);
+            sort($pairs);
+            $this->assertSame([[1, 3], [2, 4]], $pairs, "case $case");
+
+            $groups = [$this->make_group(1, 1), $this->make_group(2, 1)];
+            $split = $this->warnings_of(
+                allocator::allocate([1, 3], $affinity, $groups, $options),
+                allocator::WARNING_SPLIT
+            );
+            $this->assertSame(implode(' / ', $one), $split[0]['value'], "case $case");
+            $this->assertSame(
+                [['rule' => 0, 'value' => $one[0]], ['rule' => 1, 'value' => $one[1]]],
+                $split[0]['parts'],
+                "case $case"
+            );
+        }
+    }
+
+    /**
+     * The swap pass takes two participants for alike by their values, not by
+     * how those read once joined: an exchange between the two departments here
+     * would bring the averages closer, and is not made.
+     *
+     * @return void
+     */
+    public function test_swap_pass_tells_apart_values_that_join_alike(): void {
+        $options = $this->make_options([
+            'affinityrules' => [
+                ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'institution', 'mode' => options::AFFINITY_BALANCE],
+                ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE],
+            ],
+        ]);
+        $department = [1 => "X\x1F", 2 => "X\x1F", 3 => 'X', 4 => 'X'];
+        $institution = [1 => 'Y', 2 => 'Y', 3 => "\x1FY", 4 => "\x1FY"];
+        $grades = $this->grades([1 => 100, 2 => 0, 3 => 60, 4 => 50]);
+        $groups = [$this->make_group(1, null), $this->make_group(2, null)];
+        $result = allocator::allocate([1, 2, 3, 4], [$department, $institution, $grades], $groups, $options);
+
+        foreach ($result->assignments as $groupid => $userids) {
+            $this->assertCount(1, array_intersect([1, 2], $userids), "group $groupid");
+            $this->assertCount(1, array_intersect([3, 4], $userids), "group $groupid");
+        }
+    }
+
+    /**
+     * A rule below keep together does not split a cluster a group can take
+     * whole: placing two members costs a lower rule less than placing four,
+     * and that must not send the cluster to the group with two seats.
+     *
+     * Control: with that rule above keep together, it decides, and the cluster
+     * is split. Changes that must make it fail: asking whether the cluster fits
+     * after the rules below keep together.
+     *
+     * @return void
+     */
+    public function test_a_rule_below_together_does_not_split_a_cluster_that_fits(): void {
+        $together = ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER];
+        $values = array_fill_keys(range(1, 4), 'A');
+        $groups = [$this->make_group(1, 2), $this->make_group(2, 6, 10)];
+        foreach ([options::AFFINITY_BALANCE, options::AFFINITY_APART] as $mode) {
+            $lower = ['source' => 'department', 'mode' => $mode];
+            $options = $this->make_options(['affinityrules' => [$together, $lower]]);
+            $result = allocator::allocate(range(1, 4), [$values, $values], $groups, $options);
+            $this->assertSame([1 => 0, 2 => 4], array_map('count', $result->assignments), $mode);
+            $this->assertSame([], $this->warnings_of($result, allocator::WARNING_SPLIT), $mode);
+        }
+
+        $options = $this->make_options(['affinityrules' => [
+            ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+            $together,
+        ]]);
+        $result = allocator::allocate(range(1, 4), [$values, $values], $groups, $options);
+        $this->assertSame([1 => 2, 2 => 2], array_map('count', $result->assignments));
+    }
+
+    /**
+     * A cluster no group can take whole is split into as few parts as it can
+     * be, whatever a rule below keep together would rather have.
+     *
+     * @return void
+     */
+    public function test_a_rule_below_together_does_not_split_a_cluster_further(): void {
+        $values = array_fill_keys(range(1, 7), 'A');
+        $groups = [$this->make_group(1, 2), $this->make_group(2, 2), $this->make_group(3, 6, 10)];
+        $options = $this->make_options(['affinityrules' => [
+            ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+            ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+        ]]);
+        $result = allocator::allocate(range(1, 7), [$values, $values], $groups, $options);
+        $this->assertSame([1 => 1, 2 => 0, 3 => 6], array_map('count', $result->assignments));
+    }
+
+    /**
+     * The group of a kept member pulls its cluster even when it cannot take
+     * all of it: who fits joins the member, and the others stay together
+     * elsewhere.
+     *
+     * @return void
+     */
+    public function test_a_kept_members_pull_outranks_a_group_that_takes_the_whole_cluster(): void {
+        $city = array_fill_keys(range(1, 4), 'A');
+        $groups = [$this->make_group(1, null), $this->make_group(2, 1, 1, [1])];
+        $options = $this->make_options(['affinityrules' => [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]]);
+        $result = allocator::allocate(range(1, 4), [$city], $groups, $options);
+        $this->assertSame([1 => [3, 4], 2 => [2]], $result->assignments);
+    }
+
+    /**
      * The plans the allocator gives today, under the version it declares.
      *
      * The apply step recomputes the plan a person confirmed, minutes or an
@@ -1358,11 +1498,18 @@ final class allocator_test extends \basic_testcase {
         $apart = ['source' => 'city', 'mode' => options::AFFINITY_APART];
         $balance = ['source' => 'city', 'mode' => options::AFFINITY_BALANCE];
         $numeric = ['source' => 'grade_7', 'mode' => options::AFFINITY_BALANCE];
-        $groups = [
+        $roomy = [
             $this->make_group(1, 14, 3, [1, 2]),
             $this->make_group(2, null, 9),
             $this->make_group(3, 20),
             $this->make_group(4, 16, 1, [2]),
+        ];
+        // Seats for fewer than the participants, and a group smaller than a cluster.
+        $tight = [
+            $this->make_group(1, 4),
+            $this->make_group(2, 13, 3, [1, 2]),
+            $this->make_group(3, 21),
+            $this->make_group(4, 17),
         ];
         $plans = [];
         foreach (
@@ -1376,12 +1523,14 @@ final class allocator_test extends \basic_testcase {
                 [[$apart, $together], [$city, $team]],
             ] as [$rules, $affinity]
         ) {
-            foreach ([options::ALLOCATE_LASTNAME, options::ALLOCATE_RANDOM] as $allocateby) {
-                $result = allocator::allocate(range(1, 60), $affinity, $groups, $this->make_options([
-                    'affinityrules' => $rules,
-                    'allocateby' => $allocateby,
-                ]));
-                $plans[] = [$result->assignments, $result->unassigned];
+            foreach ([$roomy, $tight] as $groups) {
+                foreach ([options::ALLOCATE_LASTNAME, options::ALLOCATE_RANDOM] as $allocateby) {
+                    $result = allocator::allocate(range(1, 60), $affinity, $groups, $this->make_options([
+                        'affinityrules' => $rules,
+                        'allocateby' => $allocateby,
+                    ]));
+                    $plans[] = [$result->assignments, $result->unassigned];
+                }
             }
         }
 

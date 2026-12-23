@@ -84,7 +84,7 @@ class allocator {
     /** @var string Warning: together and apart rules bound the same pair; priority decided. */
     public const WARNING_CONTRADICTION = 'affinitycontradiction';
 
-    /** @var string Separator joining composite key components (a control character, not expected in field values). */
+    /** @var string Separator joining composite key components; a value may hold it too ({@see self::join_values()}). */
     private const KEY_SEPARATOR = "\x1F";
 
     /** @var string Spread kind: keep apart, a group holding the value or not. */
@@ -311,12 +311,19 @@ class allocator {
             }
             foreach ($map as $key => $members) {
                 $parts = [];
-                foreach (array_combine($togetheridx, explode(self::KEY_SEPARATOR, (string) $key)) as $i => $value) {
+                // Every member holds the same values, so the first one's name the cluster.
+                $values = array_map(fn(int $i): string => $val($i, $members[0]), $togetheridx);
+                foreach (array_combine($togetheridx, $values) as $i => $value) {
                     if ($value !== '') {
                         $parts[] = ['rule' => $i, 'value' => $value];
                     }
                 }
-                $clusters[] = ['key' => (string) $key, 'parts' => $parts, 'members' => $members];
+                $clusters[] = [
+                    'key' => (string) $key,
+                    'value' => implode(' / ', $values),
+                    'parts' => $parts,
+                    'members' => $members,
+                ];
             }
             usort($clusters, function (array $a, array $b): int {
                 $bysize = count($b['members']) <=> count($a['members']);
@@ -414,7 +421,7 @@ class allocator {
                         $numeric = ($spread[$j] ?? '') === self::SPREAD_NUMERIC;
                         $parts[] = $numeric ? (string) ($num($j, $userid) ?? '') : $val($j, $userid);
                     }
-                    return implode(self::KEY_SEPARATOR, $parts);
+                    return self::join_values($parts);
                 };
                 self::improve_grade($state, $i, $where, $num, $signature);
             }
@@ -440,7 +447,7 @@ class allocator {
      * @param array $togetheridx Together rule indexes in priority order.
      * @param int $userid The user.
      * @param callable $val Value lookup: fn (ruleindex, userid) => trimmed string.
-     * @return string|null The components joined by KEY_SEPARATOR.
+     * @return string|null The components, joined by {@see self::join_values()}.
      */
     private static function together_key(array $togetheridx, int $userid, callable $val): ?string {
         $parts = [];
@@ -452,7 +459,23 @@ class allocator {
                 $allempty = false;
             }
         }
-        return $allempty ? null : implode(self::KEY_SEPARATOR, $parts);
+        return $allempty ? null : self::join_values($parts);
+    }
+
+    /**
+     * One key for a list of values, different for every different list.
+     *
+     * A value is free text and may hold the separator: it is escaped, and so is
+     * the escape character. For identity only: what a list holds is read from
+     * the values, never back from its key.
+     *
+     * @param array $values The values.
+     * @return string The key.
+     */
+    private static function join_values(array $values): string {
+        return implode(self::KEY_SEPARATOR, array_map(function (string $value): string {
+            return strtr($value, ["\x1E" => "\x1E1", self::KEY_SEPARATOR => "\x1E2"]);
+        }, $values));
     }
 
     /**
@@ -461,13 +484,15 @@ class allocator {
      * Groups are chosen by a lexicographic key in rule priority order: the
      * cost of each spread rule above the highest together rule, then the
      * pull of the cluster's kept members (more of them in a group is better),
-     * then the cost of the spread rules below it. After those come the groups
-     * that take the whole cluster, smallest final size first, as in the fill
-     * without rules; then the ones that do not, most remaining capacity first,
-     * so the cluster is split into few parts. Group order decides the ties.
+     * then whether the group takes the whole cluster and, when it does not,
+     * the most remaining capacity, so the cluster is split into few parts,
+     * then the cost of the spread rules below it. The smallest final size, as
+     * in the fill without rules, and the group order decide the ties. The fit
+     * comes before the lower rules because their cost is that of the members
+     * the group takes: the fewer it takes, the cheaper it looks.
      *
      * @param array $state Group state, modified in place.
-     * @param array $cluster Cluster entry ('key', 'parts' and 'members').
+     * @param array $cluster Cluster entry ('key', 'value', 'parts' and 'members').
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
@@ -498,24 +523,25 @@ class allocator {
                 }
                 $take = min(count($remainder), $groupstate['remaining']);
                 $chunkvector = self::chunk_costs($groupstate, array_slice($remainder, 0, $take), $spread, $lookup);
-                $key = [];
-                $pulled = false;
-                foreach ($chunkvector as $i => $costs) {
-                    if (!$pulled && $mintogether !== null && $i > $mintogether) {
-                        $key[] = -($prefer[$index] ?? 0);
-                        $pulled = true;
-                    }
-                    $key = array_merge($key, $costs);
-                }
-                if (!$pulled) {
-                    $key[] = -($prefer[$index] ?? 0);
-                }
                 /* Remaining capacity ranks only the groups the cluster does not
                    fit: a group without a seat limit has more of it than any
                    other, always, and would take every cluster. */
                 $overflow = count($remainder) > $groupstate['remaining'];
                 $room = $overflow ? $groupstate['remaining'] : 0;
-                $key = array_merge($key, [(int) $overflow, -$room, $groupstate['final'], $index]);
+                $bond = [-($prefer[$index] ?? 0), (int) $overflow, -$room];
+                $key = [];
+                $bound = false;
+                foreach ($chunkvector as $i => $costs) {
+                    if (!$bound && $mintogether !== null && $i > $mintogether) {
+                        $key = array_merge($key, $bond);
+                        $bound = true;
+                    }
+                    $key = array_merge($key, $costs);
+                }
+                if (!$bound) {
+                    $key = array_merge($key, $bond);
+                }
+                $key = array_merge($key, [$groupstate['final'], $index]);
                 if ($best === null || $key < $bestkey) {
                     $best = $index;
                     $bestkey = $key;
@@ -534,7 +560,7 @@ class allocator {
         if ($parts > 1) {
             $result->warnings[] = [
                 'type' => self::WARNING_SPLIT,
-                'value' => str_replace(self::KEY_SEPARATOR, ' / ', $cluster['key']),
+                'value' => $cluster['value'],
                 'parts' => $cluster['parts'],
                 'count' => $parts,
             ];

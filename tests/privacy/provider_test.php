@@ -309,16 +309,17 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * The metadata links core_group, whose rows the plugin writes.
+     * The metadata links core_group, whose rows the plugin writes, and
+     * core_message, whose group conversations it exports and deletes with them.
      *
      * @return void
      */
-    public function test_the_metadata_links_core_group(): void {
+    public function test_the_metadata_links_the_subsystems_it_exports(): void {
         $collection = provider::get_metadata(new collection('local_groupdist'));
         $links = array_filter($collection->get_collection(), static function ($item): bool {
             return $item instanceof \core_privacy\local\metadata\types\subsystem_link;
         });
-        $this->assertSame(['core_group'], array_values(array_map(static function ($item): string {
+        $this->assertSame(['core_group', 'core_message'], array_values(array_map(static function ($item): string {
             return $item->get_name();
         }, $links)));
     }

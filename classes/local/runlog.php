@@ -450,7 +450,9 @@ class runlog {
      * values of the keep-together rules, values that participants share. Once
      * the last of them is pseudonymised the value describes nobody left in the
      * run, so it is erased: the warning keeps its type and count, carries
-     * 'erased', and the log reads a sentence that names no value ({@see auditreader}). The
+     * 'erased', and the log reads a sentence that names no value ({@see auditreader}).
+     * A split warning's 'parts' name values as well, so they go with the value,
+     * and also when a warning holds them beside an empty one. The
      * remaining rows are read once per run, only for a run whose warnings name a
      * value, and only until a holder of each is found.
      *
@@ -469,7 +471,8 @@ class runlog {
             }
             $named = array_filter($warnings, function ($warning) use ($valuetypes): bool {
                 return is_array($warning) && in_array($warning['type'] ?? null, $valuetypes, true)
-                    && is_scalar($warning['value'] ?? null) && (string) $warning['value'] !== '';
+                    && (isset($warning['parts'])
+                        || (is_scalar($warning['value'] ?? null) && (string) $warning['value'] !== ''));
             });
             if (!$named) {
                 continue;
@@ -501,17 +504,9 @@ class runlog {
                 $values = array_map(function ($value): string {
                     return is_scalar($value) ? trim((string) $value) : '';
                 }, $values);
-                $tuple = implode(' / ', array_map(function (int $i) use ($values): string {
-                    return $values[$i] ?? '';
-                }, $together));
-                foreach ($orphans as $key => $warning) {
-                    $held = $warning['type'] === allocator::WARNING_APART
-                        ? ($values[(int) ($warning['rule'] ?? -1)] ?? null)
-                        : $tuple;
-                    if ($held === (string) $warning['value']) {
-                        unset($orphans[$key]);
-                    }
-                }
+                $orphans = array_filter($orphans, function (array $warning) use ($values, $together): bool {
+                    return !self::holds_warning_values($warning, $values, $together);
+                });
                 if (!$orphans) {
                     break;
                 }
@@ -528,5 +523,34 @@ class runlog {
                 $DB->set_field('local_groupdist_run', 'warningsjson', json_encode($warnings), ['id' => $runid]);
             }
         }
+    }
+
+    /**
+     * Whether a participant holds what a warning names.
+     *
+     * A split warning is compared rule by rule when it stores its 'parts',
+     * since two combinations can read alike once joined; one logged before it
+     * did has the joined text only.
+     *
+     * @param array $warning The stored warning, of a type that names a value.
+     * @param array $values The participant's values: rule index => trimmed string.
+     * @param array $together Indexes of the run's keep-together rules, in order.
+     * @return bool Whether the participant holds it.
+     */
+    private static function holds_warning_values(array $warning, array $values, array $together): bool {
+        $named = is_scalar($warning['value'] ?? null) ? (string) $warning['value'] : '';
+        if ($warning['type'] === allocator::WARNING_APART) {
+            return $named === ($values[(int) ($warning['rule'] ?? -1)] ?? null) && !isset($warning['parts']);
+        }
+        $joined = [];
+        $parts = [];
+        foreach ($together as $i) {
+            $value = $values[$i] ?? '';
+            $joined[] = $value;
+            if ($value !== '') {
+                $parts[] = ['rule' => $i, 'value' => $value];
+            }
+        }
+        return $named === implode(' / ', $joined) && (!isset($warning['parts']) || $warning['parts'] === $parts);
     }
 }

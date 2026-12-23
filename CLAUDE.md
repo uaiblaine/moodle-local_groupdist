@@ -412,7 +412,8 @@ reviews).
   them. Their rule values still count: an apart value they hold is held by each
   of their groups, and a together cluster with their composite value prefers
   their group, at the priority of the highest together rule (an apart rule above
-  it outranks the pull, one below it yields). Members who are not candidates (the
+  it outranks the pull, one below it yields). Right after the pull, and before
+  any lower rule, comes whether the group takes the whole cluster. Members who are not candidates (the
   role or cohort filter left them out) are not considered. Until then the option
   meant "may be added to further groups", and the cluster and single paths
   disagreed about a member already in the chosen group.
@@ -457,7 +458,8 @@ reviews).
   destination groups, computed in `get_preview::build_balance_stats()` and
   `auditreader::plan_explanations()`; change both together, except in whom they
   count: the preview counts the candidates a group keeps
-  (`kept_candidates()`, ignore-grouped off), as the allocator does, and the log
+  (`kept_candidates()`, ignore-grouped off) for every rule, as the allocator does
+  (a keep-apart card counts only the repeats the run adds), and the log
   counts the members the run allocated alone (owner's decision, 2026100535). The balance line
   needs the whole run's rows, so it forces the audit's full peer scan like a
   keep-apart rule does.
@@ -775,7 +777,9 @@ reviews).
   A SPLIT value is the keep-together values joined with `' / '`, compared as
   a tuple: each part held apart does not keep it. The warning also stores
   `parts`, one `rule` and `value` each, so that both readers word them as their
-  sources do; an erasure removes them with the value. A run logged before
+  sources do; an erasure compares them and removes them with the value. A value
+  is a person's free text: never split a joined text back into values, and key
+  a combination through `allocator::join_values()`, which escapes its separator. A run logged before
   2026100535 has none and reads as its joined text.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
@@ -836,7 +840,8 @@ reviews).
   helpers with the plugin's component, the `enrol_meta` pattern. The messages of
   those groups' conversations are core_group's to export only for the
   memberships it exports, so `export_user_data()` calls
-  `core_message`'s `export_conversations()` for each stamped one. A new user
+  `core_message`'s `export_conversations()` for each stamped one, and the
+  metadata links `core_message`. A new user
   preference means extending BOTH lib.php and the privacy provider; a new core
   write stamped with the component means a new subsystem link.
 - **Native user columns are sources only where core shows them.** Department

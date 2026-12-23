@@ -51,7 +51,8 @@ use local_groupdist\local\runlog;
  * an empty component, so this provider lists and deletes them through the
  * core_group helpers, the way enrol_meta does for its memberships, and exports
  * them itself ({@see self::export_user_data()}), with the messages of each
- * group's conversation.
+ * group's conversation. Those helpers delete the user's data in that
+ * conversation with the membership.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -96,6 +97,7 @@ class provider implements
         );
 
         $collection->add_subsystem_link('core_group', [], 'privacy:metadata:core_group');
+        $collection->add_subsystem_link('core_message', [], 'privacy:metadata:core_message');
         return $collection;
     }
 

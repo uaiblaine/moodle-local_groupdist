@@ -16,6 +16,7 @@
 
 namespace local_groupdist\backup;
 
+use local_groupdist\local\applier;
 use local_groupdist\local\distribution;
 use local_groupdist\local\options;
 use local_groupdist\local\runlog;
@@ -39,6 +40,7 @@ require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  * @covers     \backup_local_groupdist_plugin
  * @covers     \restore_local_groupdist_plugin
+ * @covers     ::local_groupdist_restore_group_member
  */
 final class backup_restore_test extends \advanced_testcase {
     /**
@@ -79,25 +81,36 @@ final class backup_restore_test extends \advanced_testcase {
     }
 
     /**
-     * Back the course up in import mode (plain directory, no zip).
+     * Back the course up (its temp directory is what restore_course() reads).
+     *
+     * Import mode is the quick default, and carries no enrolment: a test about
+     * group memberships, which need one, asks for MODE_SAMESITE.
      *
      * @param \stdClass $course The course.
      * @param bool $logs Value for the root logs setting.
      * @param bool $anonymize Value for the root anonymize setting.
+     * @param int $mode The backup mode.
      * @return string The backup id (also the temp directory name).
      */
-    private function backup_course(\stdClass $course, bool $logs = true, bool $anonymize = false): string {
+    private function backup_course(
+        \stdClass $course,
+        bool $logs = true,
+        bool $anonymize = false,
+        int $mode = \backup::MODE_IMPORT
+    ): string {
         global $CFG, $USER;
 
         // Turn off file logging, otherwise it can't delete the file (Windows).
         $CFG->backup_file_logger_level = \backup::LOG_NONE;
+        // Outside import mode core clears the directory the restore reads.
+        $CFG->keeptempdirectoriesonbackup = true;
 
         $bc = new \backup_controller(
             \backup::TYPE_1COURSE,
             $course->id,
             \backup::FORMAT_MOODLE,
             \backup::INTERACTIVE_NO,
-            \backup::MODE_IMPORT,
+            $mode,
             $USER->id
         );
         $bc->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
@@ -288,6 +301,123 @@ final class backup_restore_test extends \advanced_testcase {
         $newcourseid = $this->restore_course($backupid, $course, '_rg', false);
         $this->assertCount(2, groups_get_all_groups($newcourseid));
         $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $newcourseid]));
+    }
+
+    /**
+     * Apply a run to a seeded course and add one membership by hand.
+     *
+     * @return array [course record, run id, seed, userid of the hand-made membership].
+     */
+    private function seed_applied(): array {
+        global $DB;
+        [$course, , $userids] = $this->seed();
+        $context = \core\context\course::instance($course->id);
+        $options = options::from_array([
+            'courseid' => $course->id,
+            'groupids' => array_map('intval', array_keys(groups_get_all_groups($course->id))),
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'seed' => 4242,
+        ]);
+        $distribution = distribution::build($options, $context);
+        $runid = runlog::create($distribution, (int) get_admin()->id, $context);
+        runlog::complete($runid, applier::apply($distribution, null, $runid));
+        $manual = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        groups_add_member((int) current(groups_get_all_groups($course->id))->id, $manual->id);
+
+        $written = $DB->count_records('groups_members', ['component' => 'local_groupdist', 'itemid' => 4242]);
+        $this->assertSame(count($userids), $written);
+        return [$course, (int) $runid, 4242, (int) $manual->id];
+    }
+
+    /**
+     * The memberships of a course as "group name/user id" => "component/itemid".
+     *
+     * @param int $courseid The course id.
+     * @return array The memberships, sorted by key.
+     */
+    private function memberships(int $courseid): array {
+        global $DB;
+        $rows = $DB->get_records_sql(
+            'SELECT gm.id, g.name, gm.userid, gm.component, gm.itemid
+               FROM {groups_members} gm
+               JOIN {groups} g ON g.id = gm.groupid
+              WHERE g.courseid = :courseid',
+            ['courseid' => $courseid]
+        );
+        $memberships = [];
+        foreach ($rows as $row) {
+            $memberships[$row->name . '/' . (int) $row->userid] = $row->component . '/' . (int) $row->itemid;
+        }
+        ksort($memberships);
+        return $memberships;
+    }
+
+    /**
+     * The memberships a run wrote come back with their stamp, with the log or without it.
+     *
+     * @param bool $logs Whether the restore brings the distribution log.
+     * @dataProvider restore_logs_provider
+     */
+    public function test_restore_keeps_the_memberships_a_run_wrote(bool $logs): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, , $seed, $manualid] = $this->seed_applied();
+        $before = $this->memberships((int) $course->id);
+        $this->assertCount(5, $before);
+        $this->assertCount(4, array_keys($before, 'local_groupdist/' . $seed, true));
+
+        $backupid = $this->backup_course($course, $logs, false, \backup::MODE_SAMESITE);
+        $newcourseid = $this->restore_course($backupid, $course, '_gm', $logs);
+
+        $this->assertSame($before, $this->memberships($newcourseid));
+        // The hand-made membership is the control: core restores it on its own.
+        $this->assertTrue($DB->record_exists_select(
+            'groups_members',
+            "userid = :userid AND component = '' AND groupid IN (SELECT id FROM {groups} WHERE courseid = :courseid)",
+            ['userid' => $manualid, 'courseid' => $newcourseid]
+        ));
+        // The log follows its own setting, and the seed is spent in the copy either way.
+        $this->assertSame($logs ? 2 : 0, $DB->count_records('local_groupdist_run', ['courseid' => $newcourseid]));
+        $this->assertTrue(runlog::is_seed_spent($newcourseid, $seed));
+    }
+
+    /**
+     * Data provider: the restore with and without course logs.
+     *
+     * @return array The cases.
+     */
+    public static function restore_logs_provider(): array {
+        return [
+            'with the log' => [true],
+            'without the log' => [false],
+        ];
+    }
+
+    /**
+     * The callback core asks answers a strict boolean: core reads null as "restored".
+     */
+    public function test_the_restore_callback_reports_what_it_did(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $enrolled = $generator->create_and_enrol($course, 'student');
+        $outsider = $generator->create_user();
+        $step = $this->createStub(\restore_groups_members_structure_step::class);
+        $answer = fn(\stdClass $user): mixed => component_callback('local_groupdist', 'restore_group_member', [
+            $step,
+            (object) ['groupid' => $group->id, 'userid' => $user->id, 'component' => 'local_groupdist', 'itemid' => '77'],
+        ], 'core default');
+
+        $this->assertTrue($answer($enrolled));
+        $row = $DB->get_record('groups_members', ['groupid' => $group->id, 'userid' => $enrolled->id], '*', MUST_EXIST);
+        $this->assertSame('local_groupdist', $row->component);
+        $this->assertSame(77, (int) $row->itemid);
+
+        // Not enrolled in the target: nothing is written, and core is told so.
+        $this->assertFalse($answer($outsider));
+        $this->assertFalse($DB->record_exists('groups_members', ['groupid' => $group->id, 'userid' => $outsider->id]));
     }
 
     /**

@@ -273,7 +273,8 @@ The plugin keeps personal data in two tables, the audit log:
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group
 memberships of each run into core's `groups_members` table, stamped with its
-component, and stores two user preferences, `local_groupdist_bulkedit_columns`
+component (a backup with users carries them, and a restore writes them back with
+the same stamp), and stores two user preferences, `local_groupdist_bulkedit_columns`
 (the columns the user shows on the bulk edit table and the custom fields the
 user has seen there) and `local_groupdist_bulkedit_widths` (the widths, in
 pixels, the user gave those columns), each kept until the user changes it or is

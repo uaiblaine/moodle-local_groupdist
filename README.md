@@ -96,7 +96,7 @@ Before the button appears
 Requirements
 ------------
 
-- Moodle 5.1 (branch `MOODLE_501_STABLE`; releases `v5.1-rN`). Other Moodle versions have their own branches.
+- Moodle 5.1 (branch `MOODLE_501_STABLE`; releases `v5.1.0.N`). Other Moodle versions have their own branches.
 
 Installation
 ------------

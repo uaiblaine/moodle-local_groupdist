@@ -166,10 +166,12 @@ One branch per Moodle version, in the Boost Union style:
 - A fix lands on `main` first and is cherry-picked to the older branches.
   `version.php` and `.github/workflows/ci.yml` **diverge on purpose**: when a
   cherry-pick conflicts there, keep each branch's own values.
-- Release strings are `v<major>.<minor>-r<N>` (`v4.5-r1`, `v5.1-r1`,
-  `v5.2-r1`), `N` counted per branch, and `$plugin->release` carries the same
-  string as the tag. A tag triggers the moodle.org release workflow, so
-  none is pushed without the owner's instruction.
+- Release strings are `v<major>.<minor>.0.<N>` (`v4.5.0.3`, `v5.1.0.4`,
+  `v5.2.0.4`), `N` counted per branch and continued from the older
+  `v<major>.<minor>-r<N>` tags, which stay as they are (Composer rejects them);
+  `$plugin->release` carries the same string as the tag. A tag triggers the
+  moodle.org and CAMP release workflows, so none is pushed without the owner's
+  instruction.
 - **`$plugin->version` is a number per branch, in the namespace of its Moodle version**
   (the pattern Boost Union uses). moodle.org needs a different number for each
   Moodle-specific release and ignores `$plugin->release`. The first eight digits are the
@@ -435,7 +437,7 @@ One branch per Moodle version, in the Boost Union style:
   count: the preview counts the candidates a group keeps
   (`kept_candidates()`, ignore-grouped off) for every rule, as the allocator does
   (a keep-apart card counts only the repeats the run adds), and the log
-  counts the members the run allocated alone (owner's decision, 2026100535). The balance line
+  counts the members the run allocated alone (owner's decision, 2025100632). The balance line
   needs the whole run's rows, so it forces the audit's full peer scan like a
   keep-apart rule does.
 - **A grade source (`grade_<itemid>`) is the third spread kind, numeric, and
@@ -755,7 +757,7 @@ One branch per Moodle version, in the Boost Union style:
   sources do; an erasure compares them and removes them with the value. A value
   is a person's free text: never split a joined text back into values, and key
   a combination through `allocator::join_values()`, which escapes its separator. A run logged before
-  2026100535 has none and reads as its joined text.
+  2025100632 has none and reads as its joined text.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
 - **A membership the plugin stamped is restored by the plugin.** Core calls

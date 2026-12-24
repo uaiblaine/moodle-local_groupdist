@@ -51,9 +51,9 @@ const PAGESIZE = 5;
 
 const state = {
     options: null,
+    // Raised by every shuffle: a load started before the last one draws and stores nothing.
+    load: 0,
     offset: 0,
-    total: 0,
-    shownmax: 0,
     fingerprint: null,
     stale: false,
 };
@@ -125,25 +125,33 @@ const addGroupLabels = (groups) => Promise.all(groups.map(async(group) => {
  *
  * @param {Element} root The preview region.
  * @param {Object} data The web service payload.
+ * @param {Number} load The load the payload answers.
  * @returns {Promise<void>}
  */
-const renderHeader = async(root, data) => {
-    const {html, js} = await Templates.renderForPromise('local_groupdist/preview_stats', {
-        ...data.totals,
-        hasseats: data.totals.seatstotal >= 0,
-        warningcount: data.warnings.length,
-    });
-    Templates.replaceNodeContents(root.querySelector(SELECTORS.STATS), html, js);
+const renderHeader = async(root, data, load) => {
+    const rules = await addReportLabels(data.rulereport);
+    if (load !== state.load) {
+        return;
+    }
+    const [stats, report] = await Promise.all([
+        Templates.renderForPromise('local_groupdist/preview_stats', {
+            ...data.totals,
+            hasseats: data.totals.seatstotal >= 0,
+            warningcount: data.warnings.length,
+        }),
+        Templates.renderForPromise('local_groupdist/preview_rulereport', {rules}),
+    ]);
+    if (load !== state.load) {
+        return;
+    }
+    Templates.replaceNodeContents(root.querySelector(SELECTORS.STATS), stats.html, stats.js);
 
     const warningsregion = root.querySelector(SELECTORS.WARNINGS);
     warningsregion.textContent = '';
     data.warnings.forEach((warning) => addAlert(warningsregion, warning.message));
 
     const reportregion = root.querySelector(SELECTORS.RULEREPORT);
-    if (data.rulereport.length) {
-        const report = await Templates.renderForPromise('local_groupdist/preview_rulereport', {
-            rules: await addReportLabels(data.rulereport),
-        });
+    if (rules.length) {
         Templates.replaceNodeContents(reportregion, report.html, report.js);
     } else {
         reportregion.textContent = '';
@@ -173,6 +181,11 @@ const renderHeader = async(root, data) => {
 /**
  * Load and append one page of groups.
  *
+ * "Shuffle again" may be pressed while an answer is on its way. That answer is
+ * another plan: drawn, it would mix two of them, and stored, it would pair its
+ * fingerprint with the new seed. So each await is followed by a check that no
+ * shuffle came in the meantime.
+ *
  * @param {Element} root The preview region.
  * @returns {Promise<void>}
  */
@@ -180,60 +193,89 @@ const loadPage = async(root) => {
     const groupsregion = root.querySelector(SELECTORS.GROUPS);
     const loadmore = root.querySelector(SELECTORS.LOADMORE);
     const first = state.offset === 0;
+    const load = state.load;
 
     loadmore.disabled = true;
-    const skeleton = await Templates.renderForPromise('local_groupdist/preview_skeleton', {
-        cards: new Array(first ? 3 : PAGESIZE).fill({}),
-    });
-    Templates.appendNodeContents(groupsregion, skeleton.html, skeleton.js);
-
     try {
+        const skeleton = await Templates.renderForPromise('local_groupdist/preview_skeleton', {
+            cards: new Array(first ? 3 : PAGESIZE).fill({}),
+        });
+        if (load !== state.load) {
+            return;
+        }
+        Templates.appendNodeContents(groupsregion, skeleton.html, skeleton.js);
+
         const data = await fetchPage(state.offset, PAGESIZE);
+        if (load !== state.load) {
+            return;
+        }
         groupsregion.querySelectorAll(SELECTORS.SKELETONS).forEach((node) => node.remove());
 
         if (first) {
-            await renderHeader(root, data);
+            await renderHeader(root, data, load);
+            if (load !== state.load) {
+                return;
+            }
         } else if (data.fingerprint !== state.fingerprint && !state.stale) {
             // The course changed while paging: the pages no longer belong to
             // one consistent plan. Block apply and tell the teacher, once.
+            const message = await getString('previewstale', 'local_groupdist');
+            if (load !== state.load) {
+                return;
+            }
             state.stale = true;
-            addAlert(root.querySelector(SELECTORS.WARNINGS), await getString('previewstale', 'local_groupdist'), 'danger');
+            addAlert(root.querySelector(SELECTORS.WARNINGS), message, 'danger');
             document.querySelectorAll(SELECTORS.APPLY).forEach((button) => {
                 button.disabled = true;
             });
         }
 
-        state.total = data.total;
-        state.shownmax = data.shownmax;
-        state.offset += data.groups.length;
-
+        const groups = await addGroupLabels(data.groups);
+        if (load !== state.load) {
+            return;
+        }
         const {html, js} = await Templates.renderForPromise('local_groupdist/preview_groups', {
-            groups: await addGroupLabels(data.groups),
+            groups,
             locationlabel: data.locationlabel,
         });
-        Templates.appendNodeContents(groupsregion, html, js);
-
-        const counter = root.querySelector(SELECTORS.COUNTER);
-        counter.textContent = await getString('showinggroups', 'local_groupdist', {
-            shown: Math.min(state.offset, state.total),
-            total: state.total,
+        if (load !== state.load) {
+            return;
+        }
+        const shown = state.offset + data.groups.length;
+        const counter = await getString('showinggroups', 'local_groupdist', {
+            shown: Math.min(shown, data.total),
+            total: data.total,
         });
+        if (load !== state.load) {
+            return;
+        }
+        const capped = await getString('previewcapped', 'local_groupdist', {
+            cap: data.shownmax,
+            total: data.total,
+        });
+        if (load !== state.load) {
+            return;
+        }
 
-        const exhausted = state.offset >= state.shownmax || data.groups.length === 0 || state.stale;
+        // Nothing is awaited from here on, so a page is on screen and counted, or neither and asked for again.
+        Templates.appendNodeContents(groupsregion, html, js);
+        state.offset = shown;
+        root.querySelector(SELECTORS.COUNTER).textContent = counter;
+        const exhausted = shown >= data.shownmax || data.groups.length === 0 || state.stale;
         loadmore.hidden = exhausted;
         loadmore.disabled = false;
         if (exhausted && data.capped) {
             const capnote = root.querySelector(SELECTORS.CAPNOTE);
-            capnote.textContent = await getString('previewcapped', 'local_groupdist', {
-                cap: state.shownmax,
-                total: state.total,
-            });
+            capnote.textContent = capped;
             capnote.hidden = false;
         }
     } catch (error) {
+        if (load !== state.load) {
+            return;
+        }
         groupsregion.querySelectorAll(SELECTORS.SKELETONS).forEach((node) => node.remove());
-        // The offset was not advanced, so the button retries the same page —
-        // unhide it even on a first-page failure.
+        // The offset moves only with the cards, so the button retries the same
+        // page: unhide it even on a first-page failure.
         loadmore.hidden = false;
         loadmore.disabled = false;
         Notification.exception(error);
@@ -265,10 +307,9 @@ const newSeed = () => {
 const reshuffle = async(root, button) => {
     button.disabled = true;
     const seed = newSeed();
+    state.load++;
     state.options = {...state.options, seed};
     state.offset = 0;
-    state.total = 0;
-    state.shownmax = 0;
     state.fingerprint = null;
     state.stale = false;
 

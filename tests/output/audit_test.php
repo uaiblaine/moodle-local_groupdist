@@ -364,6 +364,17 @@ final class audit_test extends \advanced_testcase {
         $row = $export['runs'][0];
         $this->assertSame(get_string('auditstatuspending', 'local_groupdist'), $row['status']['label']);
         $this->assertSame(2, $row['rulecount']);
+        // Each rule is named by its mode, in the page as in the data: a colour says nothing by itself.
+        $modes = array_column($row['rules'], 'mode');
+        $this->assertCount(2, $modes);
+        foreach ($modes as $i => $mode) {
+            $this->assertContains($mode, [
+                get_string('modetogether', 'local_groupdist'),
+                get_string('modeapart', 'local_groupdist'),
+            ]);
+            $html = $this->renderer()->render_from_template('local_groupdist/audit_list', $export);
+            $this->assertMatchesRegularExpression('/>\s*' . ($i + 1) . ' · ' . preg_quote($mode, '/') . '\s*</u', $html);
+        }
         $this->assertStringContainsString('run=' . $runid, $row['detailurl']);
     }
 

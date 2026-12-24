@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- In the preview, a member's name is written whole beside a long rule value. The value's badge took
+  the room and left about two letters of the name, with nothing to tell the rest. The badges now go to
+  a second line, and a name or a value longer than its column breaks. No database changes
+  (2024100732).
+- On a phone, the preview's footer keeps its buttons on one line, each with a short label (*Apply*,
+  *Shuffle*, *Back*, *Cancel*). They took two lines, which the footer's fixed height cut. Screen
+  readers hear the full label at every width. The bulk edit page's two buttons, whose Portuguese
+  labels wrapped on the narrowest phones, scroll sideways there instead.
+- The keyboard keeps its place after "Shuffle again" and "Show more groups" in the preview, and after
+  a page link and "Show more" in the distribution log. The focus fell back to the top of the page. It
+  stays on the button pressed or, when that button or link goes away, moves to the first group or
+  participant it brought; somebody who has moved elsewhere by then is left there.
+- The distribution log says which groups a page holds, "Showing 9 to 16 of 20 groups", and which
+  participants when one group is read on its own. It counted the pages before as well, and said
+  "Showing 16 of 20 groups" over eight of them.
 - **Keep together** no longer sends everybody to a group without a seat limit. Groups that can take
   a cluster whole are now ranked by their final size, as in the fill without rules, so groups with
   and without seats, and groups that start with different numbers of members, fill evenly; only a

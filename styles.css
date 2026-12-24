@@ -24,8 +24,47 @@
     gap: 0.25rem 0.9rem;
 }
 
-.local-groupdist-members .badge {
-    flex-shrink: 0;
+/* A member's name is never cut: the badges beside it go to a second line first, and a name or a value longer
+   than the column breaks inside its own line. */
+.local-groupdist-members .local-groupdist-member {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.local-groupdist-member .local-groupdist-membername,
+.local-groupdist-member .badge {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.local-groupdist-member .badge {
+    text-align: start;
+    white-space: normal;
+}
+
+/* The buttons of the preview's and the bulk edit page's sticky footer: core gives it one line's height and clips
+   the rest, so they never wrap. Below 768 px the preview's show their short labels (footer_actions.mustache),
+   and what still does not fit scrolls sideways.
+   The padding keeps a button's focus ring inside the scrolling line. */
+.local-groupdist-footeractions {
+    gap: 0.5rem;
+    padding: 0.25rem;
+    overflow-x: auto;
+}
+
+.local-groupdist-footeractions .btn {
+    white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+    .local-groupdist-footeractions {
+        gap: 0.25rem;
+    }
+
+    .local-groupdist-footeractions .btn {
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
 }
 
 .local-groupdist-skeleton .placeholder {
@@ -642,6 +681,14 @@ body.local-groupdist-bs4 .gap-2 {
 
 body.local-groupdist-bs4 .gap-3 {
     gap: 1rem;
+}
+
+body.local-groupdist-bs4 .column-gap-2 {
+    column-gap: 0.5rem;
+}
+
+body.local-groupdist-bs4 .row-gap-1 {
+    row-gap: 0.25rem;
 }
 
 body.local-groupdist-bs4 .fw-normal {

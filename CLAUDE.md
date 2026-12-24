@@ -282,6 +282,17 @@ the same code; the divergences that cannot go to `main` are marked.
   replaces its rows on every change, so each action that removes or disables its
   own control passes `render()` where the keyboard goes. Held by
   `tests/local/client_source_test.php`, which reads the sources.
+- **A control that works keeps the focus.** A browser drops the focus of a control
+  that is disabled, hidden or removed onto `<body>`. `preview.js` marks its buttons with
+  `aria-disabled` (`setBusy()`, `onPress()`) and never sets `disabled` on a pressed one;
+  where the answer removes the control (the last page of groups, a page link or the last
+  "show more" of the log), the script asks where the focus is **before** the swap and moves it
+  to the first group or member brought, only if the control had it. Those targets carry
+  `tabindex="-1"`. Same test file.
+- **The preview's footer never wraps**: core's sticky footer is one line high with the
+  overflow hidden. Each button of `footer_actions` has a short label below 768 px, its full
+  label as `aria-label`, and the row scrolls when even those do not fit. A new button there
+  needs both labels. The bulk edit footer shares the row's class (`tests/local/preview_layout_test.php`).
 - **Interrupted applies resume via seed-stamped invisibility**: every
   recompute (counts, existing sets, the ignore-grouped exclusion) skips
   memberships stamped `component='local_groupdist' AND itemid = <this seed>`,

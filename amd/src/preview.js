@@ -41,6 +41,7 @@ const SELECTORS = {
     COUNTER: '[data-region="counter"]',
     CAPNOTE: '[data-region="capnote"]',
     SKELETONS: '[data-region="skeleton"]',
+    GROUPNAME: '[data-region="groupname"]',
     FINGERPRINT: '[data-region="fingerprint"]',
     APPLY: '[data-action="apply"]',
     RESHUFFLE: '[data-action="reshuffle"]',
@@ -69,6 +70,37 @@ const fetchPage = (limitfrom, limitnum) => Ajax.call([{
     methodname: 'local_groupdist_get_preview',
     args: {...state.options, limitfrom, limitnum},
 }])[0];
+
+/**
+ * Mark a button as working, without the disabled attribute: a browser takes the focus from a disabled button
+ * and leaves it on the page's body, so the keyboard would lose its place.
+ *
+ * @param {Element} button The button.
+ * @param {Boolean} busy Whether it is working.
+ */
+const setBusy = (button, busy) => {
+    button.classList.toggle('disabled', busy);
+    if (busy) {
+        button.setAttribute('aria-disabled', 'true');
+    } else {
+        button.removeAttribute('aria-disabled');
+    }
+};
+
+/**
+ * Run a button's action when it is pressed, unless the last one is still running.
+ *
+ * @param {Element} button The button.
+ * @param {Function} action What it does.
+ */
+const onPress = (button, action) => button.addEventListener('click', () => {
+    if (button.hasAttribute('aria-disabled')) {
+        return;
+    }
+    // Safari does not focus a button it presses.
+    button.focus();
+    action();
+});
 
 /**
  * Render an alert into the warnings region.
@@ -179,6 +211,23 @@ const renderHeader = async(root, data, load) => {
 };
 
 /**
+ * Free the "Show more groups" button, or take it away once there is nothing more to show.
+ *
+ * When it goes away under the keyboard, the keyboard's place is the first group the press brought.
+ *
+ * @param {Element} loadmore The button.
+ * @param {Boolean} exhausted Whether there is nothing more to show.
+ * @param {Element|undefined} next The name of the first group the press brought.
+ */
+const settleLoadMore = (loadmore, exhausted, next) => {
+    if (exhausted && next && document.activeElement === loadmore) {
+        next.focus();
+    }
+    loadmore.hidden = exhausted;
+    setBusy(loadmore, false);
+};
+
+/**
  * Load and append one page of groups.
  *
  * "Shuffle again" may be pressed while an answer is on its way. That answer is
@@ -195,7 +244,7 @@ const loadPage = async(root) => {
     const first = state.offset === 0;
     const load = state.load;
 
-    loadmore.disabled = true;
+    setBusy(loadmore, true);
     try {
         const skeleton = await Templates.renderForPromise('local_groupdist/preview_skeleton', {
             cards: new Array(first ? 3 : PAGESIZE).fill({}),
@@ -258,12 +307,12 @@ const loadPage = async(root) => {
         }
 
         // Nothing is awaited from here on, so a page is on screen and counted, or neither and asked for again.
+        const drawn = groupsregion.querySelectorAll(SELECTORS.GROUPNAME).length;
         Templates.appendNodeContents(groupsregion, html, js);
         state.offset = shown;
         root.querySelector(SELECTORS.COUNTER).textContent = counter;
         const exhausted = shown >= data.shownmax || data.groups.length === 0 || state.stale;
-        loadmore.hidden = exhausted;
-        loadmore.disabled = false;
+        settleLoadMore(loadmore, exhausted, groupsregion.querySelectorAll(SELECTORS.GROUPNAME)[drawn]);
         if (exhausted && data.capped) {
             const capnote = root.querySelector(SELECTORS.CAPNOTE);
             capnote.textContent = capped;
@@ -277,7 +326,7 @@ const loadPage = async(root) => {
         // The offset moves only with the cards, so the button retries the same
         // page: unhide it even on a first-page failure.
         loadmore.hidden = false;
-        loadmore.disabled = false;
+        setBusy(loadmore, false);
         Notification.exception(error);
     }
 };
@@ -298,14 +347,15 @@ const newSeed = () => {
  *
  * The footer forms carry the new seed at once, while the fingerprint is
  * emptied and Apply stays disabled until the new first page fills them in,
- * so a failed reload can never pair the new seed with the old plan.
+ * so a failed reload can never pair the new seed with the old plan. The button
+ * keeps the focus, so it can be pressed again at once.
  *
  * @param {Element} root The preview region.
  * @param {Element} button The "Shuffle again" button.
  * @returns {Promise<void>}
  */
 const reshuffle = async(root, button) => {
-    button.disabled = true;
+    setBusy(button, true);
     const seed = newSeed();
     state.load++;
     state.options = {...state.options, seed};
@@ -327,7 +377,7 @@ const reshuffle = async(root, button) => {
     root.querySelector(SELECTORS.CAPNOTE).hidden = true;
 
     await loadPage(root);
-    button.disabled = false;
+    setBusy(button, false);
 };
 
 /**
@@ -354,10 +404,10 @@ export const init = async() => {
         }
     });
 
-    root.querySelector(SELECTORS.LOADMORE).addEventListener('click', () => loadPage(root));
+    onPress(root.querySelector(SELECTORS.LOADMORE), () => loadPage(root));
     const shuffle = document.querySelector(SELECTORS.RESHUFFLE);
     if (shuffle) {
-        shuffle.addEventListener('click', () => reshuffle(root, shuffle));
+        onPress(shuffle, () => reshuffle(root, shuffle));
     }
     await loadPage(root);
     if (shuffle) {

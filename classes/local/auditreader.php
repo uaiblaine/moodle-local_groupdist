@@ -245,7 +245,7 @@ class auditreader {
                 : get_string('auditmaskedgrouplabel', 'local_groupdist');
         }
         $label = is_scalar($rule['label'] ?? null) ? (string) $rule['label'] : $source;
-        return plaintext::format($label, $this->context);
+        return plaintext::reformat($label, $this->context);
     }
 
     /**

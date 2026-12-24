@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- On a site that has switched off "Remove HTML tags from all activity names"
+  (`formatstringstriptags`), a name holding a `<` glued to the next character is no longer cut short:
+  `Grades <5` is shown as `Grades < 5` instead of `Grades `. A rule label recorded in the distribution
+  log is no longer decoded a second time there. A test now scans the plugin so that unescaped
+  formatting keeps going through `local\plaintext`. Nothing changes with the setting on. No database
+  changes (2024100730).
 - Labels that carried a number or a field name into a lang string (the rule row labels, the preview
   cards and rules report, the audit "show more" link, the bulk edit legend, the preview notice and
   the selected groups heading) are now built by the exporter or the module and printed escaped once,

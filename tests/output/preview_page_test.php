@@ -100,7 +100,7 @@ final class preview_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/distribute.php');
         $PAGE->set_context($context);
 
-        foreach (['Ciencias & Letras' => 'Ciencias & Letras', 'Turno <3 anos' => 'Turno '] as $name => $expected) {
+        foreach (['Ciencias & Letras' => 'Ciencias & Letras', 'Turno <3 anos' => 'Turno < 3 anos'] as $name => $expected) {
             $cohort = $this->getDataGenerator()->create_cohort([
                 'contextid' => \core\context\system::instance()->id,
                 'name' => $name,

@@ -61,6 +61,7 @@ const SELECTORS = {
     MODE: '[data-action="mode"]',
     SOURCESEARCH: '[data-action="sourcesearch"]',
     SOURCERESULTS: '[data-region="sourceresults"]',
+    SOURCESTATUS: '[data-region="sourcestatus"]',
     SOURCEPICK: '[data-region="sourcepick"]',
     CLEARSOURCE: '[data-action="clearsource"]',
 };
@@ -87,6 +88,7 @@ const ROWLABELS = [
     {key: 'rulemoveup', name: 'moveuplabel'},
     {key: 'rulemovedown', name: 'movedownlabel'},
     {key: 'ruledelete', name: 'deletelabel'},
+    {key: 'rulesearchresults', name: 'resultslabel'},
 ];
 
 // Placeholder passed to getString() once at init and replaced by each group's
@@ -107,8 +109,16 @@ const state = {
     courseid: 0,
     maxrules: 10,
     rules: [],
+    // The rules as the rows on screen show them: a row's position is its rule's here.
+    drawn: [],
+    // Raised by every redraw: one overtaken by a later one draws nothing.
+    renders: 0,
+    // Where the keyboard goes when the rows are redrawn ({@see focusTarget()}).
+    focus: null,
     dragindex: null,
     searchtimer: null,
+    // Raised by every source search and by closing its list: an earlier answer is dropped.
+    searchrequest: 0,
 };
 
 /**
@@ -142,14 +152,15 @@ const syncInputs = () => {
  *
  * @param {Number} from Source index.
  * @param {Number} to Target index.
+ * @param {Array|null} actions The moved rule's controls to focus, the first enabled one; null for a drag.
  */
-const move = (from, to) => {
+const move = (from, to, actions = null) => {
     if (to < 0 || to >= state.rules.length || from === to) {
         return;
     }
     const [rule] = state.rules.splice(from, 1);
     state.rules.splice(to, 0, rule);
-    render();
+    render(actions && {rule, actions});
 };
 
 /**
@@ -217,6 +228,20 @@ const optionsFor = (rule) => {
 };
 
 /**
+ * What a search found, as announced beside its list.
+ *
+ * @param {Number} count How many sources match.
+ * @param {String} empty The string saying that none does.
+ * @returns {Promise<String>} The sentence.
+ */
+const foundText = (count, empty) => {
+    if (count === 0) {
+        return getString(empty, 'local_groupdist');
+    }
+    return getString(count === 1 ? 'rulesearchcountone' : 'rulesearchcount', 'local_groupdist', count);
+};
+
+/**
  * Render the suggestion list for one search row, whichever kind it is.
  *
  * @param {Element} row The row element.
@@ -237,15 +262,27 @@ const searchSources = async(row, index, kind, query) => {
     if (!results) {
         return;
     }
+    const status = row.querySelector(SELECTORS.SOURCESTATUS);
+    const request = ++state.searchrequest;
     let matches = [];
+    let found = '';
     try {
         const response = await Ajax.call([{
             methodname: search.method,
             args: {courseid: state.courseid, query},
         }])[0];
+        if (request !== state.searchrequest) {
+            return;
+        }
         matches = response[search.key];
+        found = await foundText(matches.length, search.empty);
     } catch (error) {
-        Notification.exception(error);
+        if (request === state.searchrequest) {
+            Notification.exception(error);
+        }
+        return;
+    }
+    if (request !== state.searchrequest) {
         return;
     }
 
@@ -253,14 +290,13 @@ const searchSources = async(row, index, kind, query) => {
     if (!matches.length) {
         const empty = document.createElement('span');
         empty.className = 'list-group-item small text-muted';
-        empty.textContent = await getString(search.empty, 'local_groupdist');
+        empty.textContent = found;
         results.appendChild(empty);
     }
     matches.forEach((match) => {
         const option = document.createElement('button');
         option.type = 'button';
         option.className = 'list-group-item list-group-item-action small';
-        option.setAttribute('role', 'option');
         const blocked = isDestination(match.value);
         option.disabled = blocked;
         option.textContent = optionLabel(match.value, match.label);
@@ -270,25 +306,31 @@ const searchSources = async(row, index, kind, query) => {
             }
             state.rules[index].source = match.value;
             state.rules[index].label = match.label;
-            render();
+            render({rule: state.rules[index], actions: ['clearsource']});
         });
         results.appendChild(option);
     });
     results.hidden = false;
+    status.textContent = found;
 };
 
 /**
- * Hide every open suggestion list.
+ * Hide every open suggestion list, and drop the search still to answer.
  *
- * Called on Escape in a search box and on any click outside a picker;
- * otherwise a list stays open until the next re-render replaces its row.
+ * Called on Escape in a picker and on any click outside one; otherwise a list
+ * stays open until the next re-render replaces its row.
  */
 const closeResults = () => {
     if (!state.root) {
         return;
     }
+    window.clearTimeout(state.searchtimer);
+    state.searchrequest++;
     state.root.querySelectorAll(SELECTORS.SOURCERESULTS).forEach((list) => {
         list.hidden = true;
+    });
+    state.root.querySelectorAll(SELECTORS.SOURCESTATUS).forEach((status) => {
+        status.textContent = '';
     });
 };
 
@@ -324,9 +366,10 @@ const wireRow = (row, index) => {
             window.clearTimeout(state.searchtimer);
             state.searchtimer = window.setTimeout(() => searchSources(row, index, kind, query), SEARCHDELAY);
         });
-        search.addEventListener('keydown', (event) => {
+        search.closest(SELECTORS.SOURCEPICK).addEventListener('keydown', (event) => {
             if (event.key === 'Escape') {
                 closeResults();
+                search.focus();
             }
         });
     }
@@ -335,18 +378,23 @@ const wireRow = (row, index) => {
         clear.addEventListener('click', () => {
             state.rules[index].source = '';
             state.rules[index].label = '';
-            render();
+            render({rule: state.rules[index], actions: ['sourcesearch']});
         });
     }
     row.querySelector(SELECTORS.MODE).addEventListener('change', (event) => {
         state.rules[index].mode = event.target.value;
         render();
     });
-    row.querySelector('[data-action="moveup"]').addEventListener('click', () => move(index, index - 1));
-    row.querySelector('[data-action="movedown"]').addEventListener('click', () => move(index, index + 1));
+    row.querySelector('[data-action="moveup"]').addEventListener('click', () => {
+        move(index, index - 1, ['moveup', 'movedown']);
+    });
+    row.querySelector('[data-action="movedown"]').addEventListener('click', () => {
+        move(index, index + 1, ['movedown', 'moveup']);
+    });
     row.querySelector('[data-action="delete"]').addEventListener('click', () => {
         state.rules.splice(index, 1);
-        render();
+        // The rule that took its place, else the one above; with none left, the "Add rule" button.
+        render({rule: state.rules[index] || state.rules[index - 1] || null, actions: ['delete']});
     });
 
     row.addEventListener('dragstart', () => {
@@ -373,12 +421,60 @@ const wireRow = (row, index) => {
 };
 
 /**
+ * Where the keyboard goes once the rows on screen are replaced.
+ *
+ * An action that removes or disables the control it was given from says where
+ * to go; any other redraw keeps the control the keyboard is on. A keyboard
+ * that has left the builder is not brought back.
+ *
+ * @param {Element} rows The rows' container, still holding the old rows.
+ * @returns {Object|null} Keys rule (null for the "Add rule" button) and actions; null to leave the focus alone.
+ */
+const focusTarget = (rows) => {
+    const active = document.activeElement;
+    const wanted = state.focus;
+    state.focus = null;
+    // A control removed or disabled under the keyboard, and a button Safari pressed without focusing it, leave the body.
+    if (wanted && (active === wanted.from || active === document.body)) {
+        return wanted;
+    }
+    if (!rows.contains(active)) {
+        return null;
+    }
+    const position = [...rows.querySelectorAll(SELECTORS.RULE)].indexOf(active.closest(SELECTORS.RULE));
+    return {rule: state.drawn[position], actions: [active.dataset.action || 'sourcesearch']};
+};
+
+/**
+ * Focus a rule's control on the new rows.
+ *
+ * @param {Element} rows The rows' container, holding the new rows.
+ * @param {Object|null} target What focusTarget() answered.
+ */
+const placeFocus = (rows, target) => {
+    if (!target) {
+        return;
+    }
+    const row = rows.querySelectorAll(SELECTORS.RULE)[state.drawn.indexOf(target.rule)];
+    const control = row && [...target.actions, 'kind']
+        .map((action) => row.querySelector('[data-action="' + action + '"]'))
+        .find((element) => element && !element.disabled);
+    (control || state.root.querySelector(SELECTORS.ADD)).focus();
+};
+
+/**
  * Render every row from the state and re-sync the hidden inputs.
  *
+ * @param {Object|null} focus Where the keyboard goes: keys rule (null for the "Add rule"
+ *     button) and actions, the first enabled control of which takes it. Null keeps its place.
  * @returns {Promise<void>}
  */
-const render = async() => {
+const render = async(focus = null) => {
     const pending = new Pending('local_groupdist/rules:render');
+    const number = ++state.renders;
+    if (focus) {
+        state.focus = {...focus, from: document.activeElement};
+    }
     const rows = state.root.querySelector(SELECTORS.ROWS);
     // The row labels carry the rule number, so they are built here from the plain number and
     // printed by the template with double stashes (no string helper takes a variable).
@@ -410,6 +506,13 @@ const render = async() => {
         }
     )));
 
+    // A later redraw draws the newer state, and takes the focus with it.
+    if (number !== state.renders) {
+        pending.resolve();
+        return;
+    }
+    const target = focusTarget(rows);
+    state.drawn = [...state.rules];
     rows.textContent = '';
     rendered.forEach(({html, js}, index) => {
         Templates.appendNodeContents(rows, html, js);
@@ -417,6 +520,7 @@ const render = async() => {
     });
 
     state.root.querySelector(SELECTORS.ADD).disabled = state.rules.length >= state.maxrules;
+    placeFocus(rows, target);
     syncInputs();
     pending.resolve();
 };
@@ -474,8 +578,9 @@ export const init = async() => {
     state.destinationblocked = await getString('rulegroupdestinationblocked', 'local_groupdist', NAMETOKEN);
 
     state.root.querySelector(SELECTORS.ADD).addEventListener('click', () => {
-        state.rules.push({kind: 'field', source: '', mode: 'together', label: ''});
-        render();
+        const rule = {kind: 'field', source: '', mode: 'together', label: ''};
+        state.rules.push(rule);
+        render({rule, actions: ['kind']});
     });
     /* Clicking anywhere outside a picker closes its suggestion list. Bound
        once on the document rather than per row, because render() rebuilds

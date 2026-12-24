@@ -592,6 +592,11 @@ final class runlog_test extends \advanced_testcase {
             return array_column(array_filter($warnings, fn(array $w): bool => $w['type'] === allocator::WARNING_SPLIT), 'value');
         };
         $this->assertSame(['Olinda / BR'], $split(), 'Three holders of one combination over two seats is the premise');
+        $this->assertStringContainsString(
+            '"value":"Olinda"',
+            $DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]),
+            'The warning also stores each value with its rule'
+        );
 
         // Control: one holder of the combination left.
         delete_user($holders[0]);
@@ -601,5 +606,71 @@ final class runlog_test extends \advanced_testcase {
         // The last one: 'Olinda' and 'BR' are each still held apart, the combination is not.
         delete_user($holders[2]);
         $this->assertSame([''], $split());
+        // Neither spelling of the values is left in the record.
+        $stored = $DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]);
+        $this->assertStringNotContainsString('Olinda', $stored);
+        $this->assertStringNotContainsString('"BR"', $stored);
+    }
+
+    /**
+     * A split warning's values are erased by what they are: parts beside an
+     * empty value go, as do parts of a combination nobody holds whose joined
+     * text reads like one somebody does.
+     *
+     * Controls in the same run: the warning whose values a participant holds
+     * keeps both spellings, and one stored without parts is judged by its text.
+     *
+     * @return void
+     */
+    public function test_split_parts_are_erased_with_or_without_the_joined_value(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $rules = [
+            ['source' => 'department', 'mode' => options::AFFINITY_TOGETHER],
+            ['source' => 'institution', 'mode' => options::AFFINITY_TOGETHER],
+        ];
+        $parts = fn(string $one, string $other): array => [['rule' => 0, 'value' => $one], ['rule' => 1, 'value' => $other]];
+        $split = ['type' => allocator::WARNING_SPLIT, 'count' => 2];
+        $runid = (int) $DB->insert_record('local_groupdist_run', (object) [
+            'courseid' => $course->id,
+            'userid' => 0,
+            'status' => runlog::STATUS_COMPLETED,
+            'seed' => 1,
+            'fingerprint' => str_repeat('0', 64),
+            'pluginversion' => 1,
+            'restored' => 1,
+            'optionsjson' => '{}',
+            'rulesjson' => json_encode(['v' => 1, 'rules' => $rules]),
+            'groupsjson' => '[]',
+            'warningsjson' => json_encode([
+                $split + ['value' => 'A / B / C', 'parts' => $parts('A', 'B / C')],
+                $split + ['value' => 'A / B / C', 'parts' => $parts('A / B', 'C')],
+                $split + ['value' => 'A / B / C'],
+                $split + ['value' => '', 'erased' => true, 'parts' => $parts('A', 'B / C')],
+                $split + ['value' => '', 'parts' => $parts('Gone', 'Left')],
+            ]),
+            'timecreated' => time(),
+        ]);
+        $DB->insert_record('local_groupdist_run_user', (object) [
+            'runid' => $runid,
+            'userid' => $generator->create_user()->id,
+            'groupid' => 0,
+            'writestatus' => runlog::WRITE_WRITTEN,
+            'valuesjson' => json_encode(['A', 'B / C']),
+        ]);
+
+        runlog::erase_orphan_warning_values([$runid]);
+
+        $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
+        $erased = $split + ['value' => '', 'erased' => true];
+        $this->assertEquals([
+            $split + ['value' => 'A / B / C', 'parts' => $parts('A', 'B / C')],
+            $erased,
+            $split + ['value' => 'A / B / C'],
+            $erased,
+            $erased,
+        ], $warnings);
     }
 }

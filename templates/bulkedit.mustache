@@ -421,16 +421,22 @@
             </tbody>
         </table>
         <p class="local-groupdist-tablenote" data-region="tablenote">{{#str}} loadingrows, local_groupdist {{/str}}</p>
+        <button type="button" class="btn btn-outline-secondary local-groupdist-retryload" data-action="retryload" hidden>
+            {{#str}} loadingretry, local_groupdist {{/str}}
+        </button>
     </div>
 
     {{!
         The Design System's bulk dock (data-report.md, "Bulk dock", D133 to D135):
         present only while rows of the page on screen are selected, sticky above
         core's sticky footer, whose height bulkedit.js measures into --lgd-footer-h.
+        The status before it announces the count: a live region inside the dock
+        is hidden when the first row is selected, and would say nothing then.
     }}
+    <span class="visually-hidden" role="status" data-region="selectionstatus"></span>
     <div class="local-groupdist-dock" role="region" aria-label="{{#str}} docklabel, local_groupdist {{/str}}"
          data-region="dock" hidden>
-        <span class="local-groupdist-dockcount" data-region="dockcount" aria-live="polite"></span>
+        <span class="local-groupdist-dockcount" data-region="dockcount"></span>
         <div class="local-groupdist-dockactions">
             <button type="button" class="btn btn-outline-secondary" data-action="clearselection">
                 {{#str}} clearselection, local_groupdist {{/str}}

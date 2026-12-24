@@ -24,9 +24,10 @@
     across groups, so for it the other two modes stay listed but disabled,
     with the reason beside the menu; the grade type is listed only when the
     reader may read grades (hasgrades). When that kind's picker is in search mode it is instead a
-    search box whose suggestions the AMD module fills from the matching search
-    web service, or, once a value is chosen, that value as a chip with a clear
-    button. Chip and box are exclusive: a box beside the chip reads as nothing
+    search box whose suggestions, plain buttons in a named group, the AMD module
+    fills from the matching search web service, announcing how many there are,
+    or, once a value is chosen, that value as a chip with a clear button.
+    Chip and box are exclusive: a box beside the chip reads as nothing
     selected, and clearing the chip brings the box back. A group option may
     arrive disabled when it is also a destination of this run and the
     ignore-grouped filter is on (see the rules_builder template). The priority
@@ -63,6 +64,7 @@
         "moveuplabel": "Move rule 2 up",
         "movedownlabel": "Move rule 2 down",
         "deletelabel": "Remove rule 2",
+        "resultslabel": "Search results for rule 2",
         "isapart": true,
         "isbalance": false,
         "notfirst": true,
@@ -152,9 +154,12 @@
         <input type="text" id="local-groupdist-rulesearch-{{index}}"
                class="form-control form-control-sm w-100"
                data-action="sourcesearch" autocomplete="off"
+               aria-controls="local-groupdist-ruleresults-{{index}}"
                placeholder="{{#str}} rulechoosecohort, local_groupdist {{/str}}" value="{{query}}">
-        <span class="list-group position-absolute local-groupdist-sourceresults" data-region="sourceresults"
-              role="listbox" hidden></span>
+        <span class="list-group position-absolute local-groupdist-sourceresults"
+              id="local-groupdist-ruleresults-{{index}}" data-region="sourceresults"
+              role="group" aria-label="{{resultslabel}}" hidden></span>
+        <span class="visually-hidden" role="status" data-region="sourcestatus"></span>
         {{/chosenlabel}}
     </span>
     {{/searchmode}}
@@ -192,9 +197,12 @@
         <input type="text" id="local-groupdist-rulesearch-{{index}}"
                class="form-control form-control-sm w-100"
                data-action="sourcesearch" autocomplete="off"
+               aria-controls="local-groupdist-ruleresults-{{index}}"
                placeholder="{{#str}} rulechoosegroup, local_groupdist {{/str}}" value="{{query}}">
-        <span class="list-group position-absolute local-groupdist-sourceresults" data-region="sourceresults"
-              role="listbox" hidden></span>
+        <span class="list-group position-absolute local-groupdist-sourceresults"
+              id="local-groupdist-ruleresults-{{index}}" data-region="sourceresults"
+              role="group" aria-label="{{resultslabel}}" hidden></span>
+        <span class="visually-hidden" role="status" data-region="sourcestatus"></span>
         {{/chosenlabel}}
     </span>
     {{/searchmode}}

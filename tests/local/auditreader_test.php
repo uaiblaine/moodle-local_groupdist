@@ -1572,4 +1572,51 @@ final class auditreader_test extends \advanced_testcase {
         $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
         $this->assertStringContainsString('Turma A', json_encode((new auditreader($run, $context))->get_sections('', '', 0, 8)));
     }
+
+    /**
+     * A split cluster is named by what each rule's source shows; parts that
+     * are not a value of a keep-together rule of the run are read as absent,
+     * and the stored text stands, as in a run logged before parts were stored.
+     *
+     * @return void
+     */
+    public function test_split_warning_words_each_value_as_its_source_does(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $run] = $this->seed(
+            ['Turma A'],
+            $this->users(2),
+            [
+                ['source' => 'country', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+                ['source' => 'department', 'mode' => options::AFFINITY_APART],
+            ]
+        );
+        $good = [['rule' => 0, 'value' => 'BR'], ['rule' => 1, 'value' => 'Recife']];
+        $brazil = get_string('BR', 'countries');
+        foreach (
+            [
+                [$good, $brazil . ' / Recife'],
+                [[$good[0]], $brazil],
+                [null, 'BR / Recife'],
+                [[], 'BR / Recife'],
+                ['BR', 'BR / Recife'],
+                [[['rule' => 2, 'value' => 'Staff']], 'BR / Recife'],
+                [[['rule' => 9, 'value' => 'BR']], 'BR / Recife'],
+                [[['rule' => 0, 'value' => ['BR']]], 'BR / Recife'],
+                [[$good[0], 'Recife'], 'BR / Recife'],
+            ] as [$parts, $expected]
+        ) {
+            $warning = ['type' => 'affinitysplit', 'value' => 'BR / Recife', 'count' => 2];
+            $DB->set_field('local_groupdist_run', 'warningsjson', json_encode([
+                $warning + ($parts === null ? [] : ['parts' => $parts]),
+            ]), ['id' => $run->id]);
+            $run = $DB->get_record('local_groupdist_run', ['id' => $run->id], '*', MUST_EXIST);
+            $this->assertSame(
+                [get_string('warningsplit', 'local_groupdist', (object) ['value' => $expected, 'count' => 2])],
+                array_column((new auditreader($run, $context))->get_warnings(), 'message'),
+                json_encode($parts)
+            );
+        }
+    }
 }

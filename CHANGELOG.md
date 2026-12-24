@@ -81,6 +81,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `\local_groupdist\seats::for_groups()`, a public reader of each group's
+  declared seats and current member count for other plugins. It is the only
+  class outside `classes/local/`, which stays internal (2024100733).
 - **Balance across groups**, a third affinity rule mode beside keep together and keep apart,
   for profile field, cohort and course group sources: each value is spread over the groups in
   proportion (30 holders over 8 groups land 4, 4, 4, 4, 4, 4, 3, 3), where keep apart stops

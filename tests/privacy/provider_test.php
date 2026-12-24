@@ -312,16 +312,17 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * The metadata links core_group, whose rows the plugin writes.
+     * The metadata links core_group, whose rows the plugin writes, and
+     * core_message, whose group conversations it exports and deletes with them.
      *
      * @return void
      */
-    public function test_the_metadata_links_core_group(): void {
+    public function test_the_metadata_links_the_subsystems_it_exports(): void {
         $collection = provider::get_metadata(new collection('local_groupdist'));
         $links = array_filter($collection->get_collection(), static function ($item): bool {
             return $item instanceof \core_privacy\local\metadata\types\subsystem_link;
         });
-        $this->assertSame(['core_group'], array_values(array_map(static function ($item): string {
+        $this->assertSame(['core_group', 'core_message'], array_values(array_map(static function ($item): string {
             return $item->get_name();
         }, $links)));
     }
@@ -479,5 +480,45 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_users(new approved_userlist($context, 'local_groupdist', $holderids));
         $this->assertNotContains('Olinda', $values());
         $this->assertContains('', $values());
+    }
+
+    /**
+     * The messages a person sent in the conversation of a group the plugin put
+     * them in are in their export, whoever runs it: core_group exports the
+     * conversations of memberships made by hand only.
+     *
+     * Control: the conversation of the group they were added to by hand is not
+     * exported here, although it holds a message of theirs too.
+     *
+     * @return void
+     */
+    public function test_the_conversation_of_a_plugin_membership_is_exported(): void {
+        $this->resetAfterTest();
+        // A group gets its conversation only from somebody who may create one.
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $member = $generator->create_and_enrol($course);
+        foreach (['Turma A' => 'local_groupdist', 'Turma B' => ''] as $name => $component) {
+            $group = $generator->create_group(['courseid' => $course->id, 'name' => $name, 'enablemessaging' => 1]);
+            $this->assertTrue(groups_add_member($group, $member, $component, $component === '' ? 0 : 7));
+            $conversation = \core_message\api::get_conversation_by_area('core_group', 'groups', $group->id, $context->id);
+            \core_message\tests\helper::send_fake_message_to_conversation($member, $conversation->id, 'Hello ' . $name);
+        }
+
+        $this->setUser($generator->create_user());
+        provider::export_user_data(new approved_contextlist($member, 'local_groupdist', [$context->id]));
+
+        $messages = function (string $name) use ($context): array {
+            return array_values((array) writer::with_context($context)->get_data([
+                get_string('messages', 'core_message'),
+                get_string('groups', 'core_group'),
+                get_string('privacy:export:conversationprefix', 'core_message') . $name,
+            ]));
+        };
+        $this->assertCount(1, $messages('Turma A'));
+        $this->assertStringContainsString('Hello Turma A', $messages('Turma A')[0]->message);
+        $this->assertSame([], $messages('Turma B'));
     }
 }

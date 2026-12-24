@@ -1923,6 +1923,15 @@ body.local-groupdist-bs4 .placeholder-glow .placeholder {
     display: none;
 }
 
+.local-groupdist-bulkedit .local-groupdist-retryload {
+    display: block;
+    margin: 0 auto 1.5rem;
+}
+
+.local-groupdist-bulkedit .local-groupdist-retryload[hidden] {
+    display: none;
+}
+
 /* The pager under the table: page size, range, previous and next. */
 .local-groupdist-bulkedit .local-groupdist-pager {
     display: flex;

@@ -96,7 +96,7 @@ Before the button appears
 Requirements
 ------------
 
-- Moodle 4.5 LTS (branch `MOODLE_405_STABLE`; releases `v4.5-rN`). Other Moodle versions have their own branches.
+- Moodle 4.5 LTS (branch `MOODLE_405_STABLE`; releases `v4.5.0.N`). Other Moodle versions have their own branches.
 
 Installation
 ------------

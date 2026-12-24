@@ -6,84 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-### Fixed
-
-- In the preview, a member's name is written whole beside a long rule value. The value's badge took
-  the room and left about two letters of the name, with nothing to tell the rest. The badges now go to
-  a second line, and a name or a value longer than its column breaks. No database changes
-  (2024100732).
-- On a phone, the preview's footer keeps its buttons on one line, each with a short label (*Apply*,
-  *Shuffle*, *Back*, *Cancel*). They took two lines, which the footer's fixed height cut. Screen
-  readers hear the full label at every width. The bulk edit page's two buttons, whose Portuguese
-  labels wrapped on the narrowest phones, scroll sideways there instead.
-- The keyboard keeps its place after "Shuffle again" and "Show more groups" in the preview, and after
-  a page link and "Show more" in the distribution log. The focus fell back to the top of the page. It
-  stays on the button pressed or, when that button or link goes away, moves to the first group or
-  participant it brought; somebody who has moved elsewhere by then is left there.
-- The distribution log says which groups a page holds, "Showing 9 to 16 of 20 groups", and which
-  participants when one group is read on its own. It counted the pages before as well, and said
-  "Showing 16 of 20 groups" over eight of them.
-- **Keep together** no longer sends everybody to a group without a seat limit. Groups that can take
-  a cluster whole are now ranked by their final size, as in the fill without rules, so groups with
-  and without seats, and groups that start with different numbers of members, fill evenly; only a
-  cluster no group can take whole still starts in the group with the most room. A keep-apart or
-  balance rule below it no longer splits a cluster that a group can take whole. Plans with a
-  keep-together rule can differ from those of the previous version, so the preview's fingerprint now
-  carries the allocator's version: a preview opened before the upgrade is refused and asks for a new
-  one, and a background run queued or interrupted before it stops as *Aborted*. The participants
-  such a run had already placed keep their groups, the others stay without one, and whoever
-  applied it gets a message saying how many were placed. No database changes (2024100731).
-- A value holding a control character the plugin joins values with (U+001F, which a person can save in
-  their own city) counted as another combination of keep-together values, or as the same one as
-  somebody else's. Values are now joined without ambiguity and never read back from the joined text.
-- With *Ignore users already in the selected groups* off, the preview's rules report, its verdicts and
-  the group cards count the participants the groups already have, for every rule, as the placement
-  does, and a note says how many. An even result was flagged as uneven, and the reverse. A keep-apart
-  rule counts only the repeats this run adds. The distribution log is unchanged.
-- The personal data export carries the messages of the conversations of the groups a distribution
-  put the person in, and the plugin's privacy text says so. Core exports only those of memberships
-  made by hand.
-- "Shuffle again" pressed while more groups were loading could draw two plans in one preview and send
-  the old plan's fingerprint with the new seed. An answer to an earlier request is now dropped. A
-  page of groups that fails to load can be asked for again, and none is skipped.
-- The distribution log ignored what was typed while a search was loading, and "Show more" used the
-  text being typed instead of the search on screen. The last search typed is now the one answered,
-  and a page link pressed after typing opens that search on its first page.
-- The rule builder keeps the keyboard's place when a rule is added, moved, removed or changed. The
-  suggestions of its search are buttons in a named group, their number is announced, Escape on any of
-  them closes the list, and a slower answer to an earlier text no longer replaces the current one.
-- On the bulk edit page, a list that fails to load says so and offers "Try again" instead of showing
-  "Loading groups..." for good, and switching between selected and all groups goes back when the rows
-  do not arrive. The number of selected groups is announced from the first selection on.
-- The warning about a split cluster shows a country's, a cohort's, a group's or a checkbox's name
-  instead of the stored code. Runs logged before this version keep the text they stored.
-- The list of distributions names each rule's mode, which only a colour told.
-- The help of *Ignore users already in the selected groups*, *Include future-start enrolments*, the
-  overbooking and the seats setting says what each choice does, when to use it and gives an example.
-- Erasing a participant's data reads a run's rows only until another holder of each warning value is
-  found, and compares a split cluster's values one by one.
-- On a site that has switched off "Remove HTML tags from all activity names"
-  (`formatstringstriptags`), a name holding a `<` glued to the next character is no longer cut short:
-  `Grades <5` is shown as `Grades < 5` instead of `Grades `. A rule label recorded in the distribution
-  log is no longer decoded a second time there. A test now scans the plugin so that unescaped
-  formatting keeps going through `local\plaintext`. Nothing changes with the setting on. No database
-  changes (2024100730).
-- Labels that carried a number or a field name into a lang string (the rule row labels, the preview
-  cards and rules report, the audit "show more" link, the bulk edit legend, the preview notice and
-  the selected groups heading) are now built by the exporter or the module and printed escaped once,
-  instead of being handed to the string helper as a variable (D200, K41). No visible change; a new
-  test fails when a template does it again (2024100729).
-- Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
-  group memberships a distribution wrote, with or without the course logs. They were dropped
-  without a message, and only the memberships added by hand came back. Courses restored before
-  this version are not repaired: distribute their participants again. No database changes
-  (2024100728).
+## v4.5.0.3 (2024100733) - 2026-12-24
 
 ### Added
 
 - `\local_groupdist\seats::for_groups()`, a public reader of each group's
-  declared seats and current member count for other plugins. It is the only
-  class outside `classes/local/`, which stays internal (2024100733).
+  declared seats and current member count for other plugins. It is the one
+  class meant for them; the rest of the plugin stays internal (2024100733).
 - **Balance across groups**, a third affinity rule mode beside keep together and keep apart,
   for profile field, cohort and course group sources: each value is spread over the groups in
   proportion (30 holders over 8 groups land 4, 4, 4, 4, 4, 4, 3, 3), where keep apart stops
@@ -212,6 +141,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- In the preview, a member's name is written whole beside a long rule value. The value's badge took
+  the room and left about two letters of the name, with nothing to tell the rest. The badges now go to
+  a second line, and a name or a value longer than its column breaks. No database changes
+  (2024100732).
+- On a phone, the preview's footer keeps its buttons on one line, each with a short label (*Apply*,
+  *Shuffle*, *Back*, *Cancel*). They took two lines, which the footer's fixed height cut. Screen
+  readers hear the full label at every width. The bulk edit page's two buttons, whose Portuguese
+  labels wrapped on the narrowest phones, scroll sideways there instead.
+- The keyboard keeps its place after "Shuffle again" and "Show more groups" in the preview, and after
+  a page link and "Show more" in the distribution log. The focus fell back to the top of the page. It
+  stays on the button pressed or, when that button or link goes away, moves to the first group or
+  participant it brought; somebody who has moved elsewhere by then is left there.
+- The distribution log says which groups a page holds, "Showing 9 to 16 of 20 groups", and which
+  participants when one group is read on its own. It counted the pages before as well, and said
+  "Showing 16 of 20 groups" over eight of them.
+- **Keep together** no longer sends everybody to a group without a seat limit. Groups that can take
+  a cluster whole are now ranked by their final size, as in the fill without rules, so groups with
+  and without seats, and groups that start with different numbers of members, fill evenly; only a
+  cluster no group can take whole still starts in the group with the most room. A keep-apart or
+  balance rule below it no longer splits a cluster that a group can take whole. Plans with a
+  keep-together rule can differ from those of the previous version, so the preview's fingerprint now
+  carries the allocator's version: a preview opened before the upgrade is refused and asks for a new
+  one, and a background run queued or interrupted before it stops as *Aborted*. The participants
+  such a run had already placed keep their groups, the others stay without one, and whoever
+  applied it gets a message saying how many were placed. No database changes (2024100731).
+- A value holding a control character the plugin joins values with (U+001F, which a person can save in
+  their own city) counted as another combination of keep-together values, or as the same one as
+  somebody else's. Values are now joined without ambiguity and never read back from the joined text.
+- With *Ignore users already in the selected groups* off, the preview's rules report, its verdicts and
+  the group cards count the participants the groups already have, for every rule, as the placement
+  does, and a note says how many. An even result was flagged as uneven, and the reverse. A keep-apart
+  rule counts only the repeats this run adds. The distribution log is unchanged.
+- The personal data export carries the messages of the conversations of the groups a distribution
+  put the person in, and the plugin's privacy text says so. Core exports only those of memberships
+  made by hand.
+- "Shuffle again" pressed while more groups were loading could draw two plans in one preview and send
+  the old plan's fingerprint with the new seed. An answer to an earlier request is now dropped. A
+  page of groups that fails to load can be asked for again, and none is skipped.
+- The distribution log ignored what was typed while a search was loading, and "Show more" used the
+  text being typed instead of the search on screen. The last search typed is now the one answered,
+  and a page link pressed after typing opens that search on its first page.
+- The rule builder keeps the keyboard's place when a rule is added, moved, removed or changed. The
+  suggestions of its search are buttons in a named group, their number is announced, Escape on any of
+  them closes the list, and a slower answer to an earlier text no longer replaces the current one.
+- On the bulk edit page, a list that fails to load says so and offers "Try again" instead of showing
+  "Loading groups..." for good, and switching between selected and all groups goes back when the rows
+  do not arrive. The number of selected groups is announced from the first selection on.
+- The warning about a split cluster shows a country's, a cohort's, a group's or a checkbox's name
+  instead of the stored code. Runs logged before this version keep the text they stored.
+- The list of distributions names each rule's mode, which only a colour told.
+- The help of *Ignore users already in the selected groups*, *Include future-start enrolments*, the
+  overbooking and the seats setting says what each choice does, when to use it and gives an example.
+- Erasing a participant's data reads a run's rows only until another holder of each warning value is
+  found, and compares a split cluster's values one by one.
+- On a site that has switched off "Remove HTML tags from all activity names"
+  (`formatstringstriptags`), a name holding a `<` glued to the next character is no longer cut short:
+  `Grades <5` is shown as `Grades < 5` instead of `Grades `. A rule label recorded in the distribution
+  log is no longer decoded a second time there. A test now scans the plugin so that unescaped
+  formatting keeps going through `local\plaintext`. Nothing changes with the setting on. No database
+  changes (2024100730).
+- Labels that carried a number or a field name into a lang string (the rule row labels, the preview
+  cards and rules report, the audit "show more" link, the bulk edit legend, the preview notice and
+  the selected groups heading) are now built by the exporter or the module and printed escaped once,
+  instead of being handed to the string helper as a variable (D200, K41). No visible change; a new
+  test fails when a template does it again (2024100729).
+- Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
+  group memberships a distribution wrote, with or without the course logs. They were dropped
+  without a message, and only the memberships added by hand came back. Courses restored before
+  this version are not repaired: distribute their participants again. No database changes
+  (2024100728).
 - The distribution log names a participant or an applier who can no longer be identified
   "Deleted or anonymised user" instead of "Removed participant", which read as somebody who had
   only left the course. A deleted account and a privacy erasure are stored alike (the account's

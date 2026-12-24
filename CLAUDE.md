@@ -761,6 +761,11 @@ reviews).
   a tuple: each part held apart does not keep it.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
+- **A membership the plugin stamped is restored by the plugin.** Core calls
+  `local_groupdist_restore_group_member()` (`lib.php`) for each row of this component and
+  takes a missing function, or null, as "restored", so the row is lost in silence: the
+  function returns `groups_add_member()`'s own boolean. The item id is the seed and is kept,
+  so the seed is spent in the copy even when the log did not travel.
 - **Restore remaps what it can and marks the rest.** A group rule source is
   rewritten to the restored group, or marked `unresolved`; a grade rule is
   always unresolved (grade item ids are not mapped), profile and cohort rules

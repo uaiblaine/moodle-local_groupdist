@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Fixed
+
+- Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
+  group memberships a distribution wrote, with or without the course logs. They were dropped
+  without a message, and only the memberships added by hand came back. Courses restored before
+  this version are not repaired: distribute their participants again. No database changes
+  (2026042029).
+
 ### Added
 
 - **Balance across groups**, a third affinity rule mode beside keep together and keep apart,

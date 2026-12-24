@@ -402,4 +402,27 @@ final class audit_test extends \advanced_testcase {
         $DB->set_field('user', 'deleted', 1, ['id' => $teacherid]);
         $this->assertSame([$removed, '', $removed, ''], $read());
     }
+
+    /**
+     * Every section of the page export carries the "show more" label built from its plain count,
+     * since the template prints it with a double stash instead of handing the count to a string helper.
+     *
+     * @return void
+     */
+    public function test_every_section_carries_its_show_more_label(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $runid] = $this->seed();
+
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $export = (new audit_detail($run, $context))->export_for_template($this->renderer());
+
+        $this->assertNotEmpty($export['sections']);
+        foreach ($export['sections'] as $section) {
+            $this->assertSame(
+                get_string('auditshowmoremembers', 'local_groupdist', (int) $section['remaining']),
+                $section['remaininglabel']
+            );
+        }
+    }
 }

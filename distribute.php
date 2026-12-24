@@ -211,7 +211,7 @@ if ($data && !empty($data->previewbutton)) {
             array_slice($groupids, 0, 8)
         ),
         'morecount' => max(0, count($groupids) - 8),
-        'total' => count($groupids),
+        'selectedlabel' => get_string('selectedgroups', 'local_groupdist', count($groupids)),
     ]);
     $form->display();
     echo $OUTPUT->footer();

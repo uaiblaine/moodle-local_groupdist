@@ -240,7 +240,11 @@ class audit_detail implements \renderable, \templatable {
      * @return array The decorated section.
      */
     protected function decorate_section(array $section, bool $canpin = true): array {
-        return self::decorate_run_section($this->run, $section, $this->userquery, $canpin);
+        $section = self::decorate_run_section($this->run, $section, $this->userquery, $canpin);
+        // Built from the plain count here and printed with a double stash: the web service path
+        // builds the same label in amd/src/audit.js, since its returns carry no label.
+        $section['remaininglabel'] = get_string('auditshowmoremembers', 'local_groupdist', (int) $section['remaining']);
+        return $section;
     }
 
     /**

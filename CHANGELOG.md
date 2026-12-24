@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Labels that carried a number or a field name into a lang string (the rule row labels, the preview
+  cards and rules report, the audit "show more" link, the bulk edit legend, the preview notice and
+  the selected groups heading) are now built by the exporter or the module and printed escaped once,
+  instead of being handed to the string helper as a variable (D200, K41). No visible change; a new
+  test fails when a template does it again (2024100729).
 - Restoring a course, copying it with its users or recovering it from the recycle bin keeps the
   group memberships a distribution wrote, with or without the course logs. They were dropped
   without a message, and only the memberships added by hand came back. Courses restored before

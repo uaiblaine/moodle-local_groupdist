@@ -48,7 +48,7 @@ import Ajax from 'core/ajax';
 import Notification from 'core/notification';
 import Pending from 'core/pending';
 import Templates from 'core/templates';
-import {getString} from 'core/str';
+import {getString, getStrings} from 'core/str';
 
 const SELECTORS = {
     REGION: '[data-region="local-groupdist-rules"]',
@@ -72,6 +72,22 @@ const SEARCHMETHOD = {
 };
 
 const SEARCHDELAY = 300;
+
+// Lang strings of a rule row that carry the rule number, keyed by their context name.
+const ROWLABELS = [
+    {key: 'ruletypelabel', name: 'typelabel'},
+    {key: 'rulefieldlabel', name: 'fieldlabel'},
+    {key: 'rulecohortlabel', name: 'cohortlabel'},
+    {key: 'ruleclearsource', name: 'clearlabel'},
+    {key: 'rulecohortsearchlabel', name: 'cohortsearchlabel'},
+    {key: 'rulegrouplabel', name: 'grouplabel'},
+    {key: 'rulegroupsearchlabel', name: 'groupsearchlabel'},
+    {key: 'rulegradelabel', name: 'gradelabel'},
+    {key: 'rulemodelabel', name: 'modelabel'},
+    {key: 'rulemoveup', name: 'moveuplabel'},
+    {key: 'rulemovedown', name: 'movedownlabel'},
+    {key: 'ruledelete', name: 'deletelabel'},
+];
 
 // Placeholder passed to getString() once at init and replaced by each group's
 // name at render time, so optionsFor() stays synchronous while the whole label,
@@ -364,9 +380,15 @@ const wireRow = (row, index) => {
 const render = async() => {
     const pending = new Pending('local_groupdist/rules:render');
     const rows = state.root.querySelector(SELECTORS.ROWS);
+    // The row labels carry the rule number, so they are built here from the plain number and
+    // printed by the template with double stashes (no string helper takes a variable).
+    const labels = await Promise.all(state.rules.map((rule, index) => getStrings(
+        ROWLABELS.map(({key}) => ({key, component: 'local_groupdist', param: index + 1}))
+    )));
     const rendered = await Promise.all(state.rules.map((rule, index) => Templates.renderForPromise(
         'local_groupdist/rules_row',
         {
+            ...Object.fromEntries(ROWLABELS.map(({name}, position) => [name, labels[index][position]])),
             index: index + 1,
             isapart: rule.mode === 'apart',
             isbalance: rule.mode === 'balance',

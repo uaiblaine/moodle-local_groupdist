@@ -131,12 +131,12 @@ final class profilefields_test extends \advanced_testcase {
         $this->assertSame('Turma A & B', profilefields::get_fields($context)['profile_' . $field->id]);
         $this->assertSame('Turma A & B', profilefields::get_label('profile_' . $field->id, $context));
         $this->assertSame(
-            get_string('cohortsourcelabel', 'local_groupdist', 'Turno '),
+            get_string('cohortsourcelabel', 'local_groupdist', 'Turno < 3 anos'),
             profilefields::get_label('cohort_' . $cohort->id, $context)
         );
         $groups = profilefields::get_source_groups($context);
         $this->assertSame('Ciencias & Letras', $groups[(int) $group->id]);
-        $this->assertSame('Turma ', $groups[(int) $angled->id]);
+        $this->assertSame('Turma < 3 anos', $groups[(int) $angled->id]);
         $this->assertSame(
             get_string('groupsourcelabel', 'local_groupdist', 'Ciencias & Letras'),
             profilefields::get_label('group_' . $group->id, $context)

@@ -894,8 +894,8 @@ final class get_preview_test extends \externallib_advanced_testcase {
 
         $cards = array_column($result['groups'], null, 'id');
         $this->assertSame('Turma A & B', $cards[(int) $group1->id]['name']);
-        // The bare "<" and what follows it go, as strip_tags() removes them with the setting on.
-        $this->assertSame('Turma ', $cards[(int) $group2->id]['name']);
+        // A bare "<" that would open a tag keeps what follows it, behind a space.
+        $this->assertSame('Turma < 3 anos', $cards[(int) $group2->id]['name']);
         $this->assertSame('Bloco 2 & 3', $cards[(int) $group1->id]['location']);
         $this->assertSame('Sala & Local', $result['locationlabel']);
         $this->assertSame('Turno & Sala', $cards[(int) $group1->id]['rules'][0]['label']);
@@ -910,7 +910,7 @@ final class get_preview_test extends \externallib_advanced_testcase {
         }
         $this->assertCount(4, $badges, 'Every participant fits the sample, so each carries one badge.');
         sort($badges);
-        $this->assertSame(['Manha & Tarde', 'Manha & Tarde', 'Manha & Tarde', 'Turno '], $badges);
+        $this->assertSame(['Manha & Tarde', 'Manha & Tarde', 'Manha & Tarde', 'Turno < 3 anos'], $badges);
         $messages = implode("\n", array_column($result['warnings'], 'message'));
         $this->assertStringContainsString('Manha & Tarde', $messages);
         $this->assertStringContainsString('Vagas & Lugares', $messages);

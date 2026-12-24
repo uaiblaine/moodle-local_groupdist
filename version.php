@@ -28,5 +28,5 @@ $plugin->component = 'local_groupdist';
 $plugin->version = 2026042033;
 $plugin->requires = 2026042000;
 $plugin->maturity = MATURITY_STABLE;
-$plugin->release = 'v5.2-r3';
+$plugin->release = 'v5.2.0.4';
 $plugin->supported = [502, 502];

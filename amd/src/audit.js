@@ -338,10 +338,14 @@ export const init = async() => {
 
     root.addEventListener('click', (event) => {
         const link = event.target.closest(SELECTORS.LOADMEMBERS);
-        if (!link || link.classList.contains('disabled')) {
+        if (!link) {
             return;
         }
+        // Its address reloads the page: a press while the answer is on its way does nothing.
         event.preventDefault();
+        if (link.classList.contains('disabled')) {
+            return;
+        }
         link.focus();
         loadMembers(link.closest(SELECTORS.SECTION));
     });

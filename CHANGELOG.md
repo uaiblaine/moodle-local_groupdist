@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- In the distribution log, pressing Enter twice on "Show N more" of a group's participants followed the
+  link and reloaded the page. The second press now does nothing. No database changes (2026100538).
+- When the seats run out, the preview gave two counts of participants without a value, or without a
+  grade: the warning and the line beside the rule counted everybody, while the rule's table counted who
+  got a group. The warning says they "were allocated", so all of them now count who got a group. The
+  distribution log words the same warning, for runs applied from this version on.
 - In the preview, a member's name is written whole beside a long rule value. The value's badge took
   the room and left about two letters of the name, with nothing to tell the rest. The badges now go to
   a second line, and a name or a value longer than its column breaks. No database changes

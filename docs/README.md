@@ -238,3 +238,25 @@ AND-only ruleset:
   a minority value alone in a group (e.g. a single woman on a team): a soft
   constraint preferring two-or-none per group, evaluated after the
   together/apart rules.
+
+## Suited group decisions (approved 2026-12-25)
+
+A fourth rule mode joins what a participant needs to what a group has: parking, step-free access, a venue
+for people from another state. The study, its measurements and the interactive mockup are in the
+`moodle-dev` repository, `docs/designs/groupdist-proximity.md` (section 8) and
+`docs/designs/groupdist-proximity/mockups.html` ("Parking and similar needs").
+
+- **P16: it lives in this plugin alone.** No address, no map service, no companion plugin.
+- **P17: ask, do not guess.** The rule reads an answer. What becomes of who has none is a choice of the rule
+  (it does not apply, or it applies too), and the preview counts them.
+- **P18: a check box or a number.** A number is a supply, used up by the group's current members as well as
+  by the run. Empty is none, the opposite of Seats.
+- **P19: "Must" may leave somebody without a group.** It is meant for accessibility. Whoever must have
+  something is placed first, fewest suited groups first, so that it happens only when there is no place.
+- **Owner's correction: "without", and a venue for visitors.** People from another city come mostly by public
+  transport and people from another state by plane, so the rule can also send them to the groups that lack a
+  field, or to the one marked for them.
+- **The log erases a rule's answer with the last participant who had it**, the rule its warnings already
+  followed. An answer nobody in the run had stays, since it is nobody's value.
+- **Not built: "the others avoid venues with parking".** Simulated in two strengths, it changed nothing once
+  the drivers are placed first.

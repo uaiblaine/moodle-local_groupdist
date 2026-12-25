@@ -188,6 +188,46 @@ Feature: Distribute participants into selected groups
     And I should see "Every group within 1 of the ideal"
     And I should see "ideal 1.0" in the "[data-region='rulereport']" "css_element"
 
+  Scenario: Send who needs something to the group that has it
+    Given the following "custom field categories" exist:
+      | name   | component  | area  | itemid |
+      | Venues | core_group | group | 0      |
+    And the following "custom fields" exist:
+      | name    | category | type   | shortname |
+      | Parking | Venues   | number | parking   |
+    And the following "groups" exist:
+      | name    | course | idnumber | customfield_parking |
+      | Venue P | C1     | VP       | 2                   |
+    And the following "users" exist:
+      | username | firstname | lastname | city   |
+      | driver1  | Dan       | Driver   | Recife |
+    And the following "course enrolments" exist:
+      | user    | course | role    |
+      | driver1 | C1     | student |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Venue P (0)"
+    And I click on "Distribute participants" "button"
+    And I click on "Add rule" "button"
+    And I set the field "Rule 1 field" to "City"
+    And I set the field "Rule 1 strategy" to "Suited group"
+    # A row left half filled comes back with its number instead of vanishing from the preview.
+    And I press "Preview distribution"
+    And I should see "Rule 1 is incomplete"
+    And I set the field "Rule 1 answer" to "recife"
+    And I set the field "Rule 1 group field" to "Parking"
+    And I press "Preview distribution"
+    Then I should see "→ groups with Parking"
+    And I should see "R1 City/town: 1 served"
+    And I click on "groups with Parking" "text" in the "[data-region='rulereport']" "css_element"
+    And I should see "1 of 1 participants who should go to groups with Parking are there."
+    # The second line of the row is drawn again from what the preview posted back.
+    And I click on "Back and adjust" "button"
+    And the field "Rule 1 answer" matches value "recife"
+    And the field "Rule 1 group field" matches value "Parking"
+    And I press "Preview distribution"
+    And I click on "Apply distribution" "button"
+    And I should see "Distribution applied: 5 memberships across 2 groups."
+
   Scenario: Balance the groups' average grades by a grade item
     Given the following "grade items" exist:
       | itemname | course |

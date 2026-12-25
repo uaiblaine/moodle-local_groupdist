@@ -21,9 +21,11 @@
     The type select decides the second control, which is always driven by the
     same options list: a profile-field select, a cohort select, a course
     group select or a grade item select. A grade item can only be balanced
-    across groups, so for it the other two modes stay listed but disabled,
+    across groups, so for it the other modes stay listed but disabled,
     with the reason beside the menu; the grade type is listed only when the
-    reader may read grades (hasgrades). When that kind's picker is in search mode it is instead a
+    reader may read grades (hasgrades). The suited mode, disabled when the
+    groups have no field to ask for (hasfeatures), adds a line with its
+    condition and the group field (rules_suited). When that kind's picker is in search mode it is instead a
     search box whose suggestions, plain buttons in a named group, the AMD module
     fills from the matching search web service, announcing how many there are,
     or, once a value is chosen, that value as a chip with a clear button.
@@ -36,8 +38,8 @@
 
     Context variables required for this template:
     * index - 1-based position (priority)
-    * isapart / isbalance - whether the current mode is keep apart or balance
-      (row accent; keep together is the default accent)
+    * isapart / isbalance / issuited - whether the current mode is keep apart,
+      balance or suited (row accent; keep together is the default accent)
     * notfirst - whether the connector row is shown
     * isfirst / islast - disable the up/down buttons at the edges
     * isfield / iscohort / isgroup / isgrade - which source type is selected (exactly one)
@@ -48,6 +50,8 @@
     * query - current search text
     * options - options for the source select (value, label, selected, disabled)
     * together / apart / balance - selected flags for the mode select
+    * hasfeatures - whether the groups have a field the suited mode can ask for
+    * suited - the context of rules_suited, or false for another mode
 
     Example context (json):
     {
@@ -67,6 +71,7 @@
         "resultslabel": "Search results for rule 2",
         "isapart": true,
         "isbalance": false,
+        "issuited": false,
         "notfirst": true,
         "isfirst": false,
         "islast": true,
@@ -81,6 +86,8 @@
         "together": false,
         "apart": true,
         "balance": false,
+        "hasfeatures": true,
+        "suited": false,
         "options": [
             {"value": "group_7", "label": "Lab team 2026.1", "selected": true, "disabled": false},
             {"value": "group_9", "label": "Group 01 - a destination of this run (unavailable)",
@@ -93,11 +100,11 @@
     <span class="badge bg-light text-dark border fw-normal">{{#str}} ruleconnector, local_groupdist {{/str}}</span>
 </div>
 {{/notfirst}}
-<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}} {{#isbalance}}local-groupdist-rule-balance{{/isbalance}}"
+<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}} {{#isbalance}}local-groupdist-rule-balance{{/isbalance}} {{#issuited}}local-groupdist-rule-suited{{/issuited}}"
     data-region="rule"
     draggable="true">
     <span class="local-groupdist-rulegrip text-muted" aria-hidden="true">&#10303;</span>
-    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{^isapart}}{{^isbalance}}text-bg-success{{/isbalance}}{{/isapart}}">{{index}}</span>
+    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{#issuited}}text-bg-primary{{/issuited}}{{^isapart}}{{^isbalance}}{{^issuited}}text-bg-success{{/issuited}}{{/isbalance}}{{/isapart}}">{{index}}</span>
     <label class="visually-hidden" for="local-groupdist-ruletype-{{index}}">
         {{typelabel}}
     </label>
@@ -227,6 +234,12 @@
         <option value="together" {{#together}}selected{{/together}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modetogether, local_groupdist {{/str}}</option>
         <option value="apart" {{#apart}}selected{{/apart}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modeapart, local_groupdist {{/str}}</option>
         <option value="balance" {{#balance}}selected{{/balance}}>{{#str}} modebalance, local_groupdist {{/str}}</option>
+        {{#hasfeatures}}
+        <option value="suited" {{#issuited}}selected{{/issuited}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modesuited, local_groupdist {{/str}}</option>
+        {{/hasfeatures}}
+        {{^hasfeatures}}
+        <option value="suited" {{#issuited}}selected{{/issuited}} disabled>{{#str}} modesuitednofeature, local_groupdist {{/str}}</option>
+        {{/hasfeatures}}
     </select>
     {{#isgrade}}
     <span class="small text-muted" id="local-groupdist-rulemodehint-{{index}}">{{#str}} rulegradeonlybalance, local_groupdist {{/str}}</span>
@@ -245,4 +258,7 @@
             <i class="fa fa-times" aria-hidden="true"></i>
         </button>
     </span>
+    {{#suited}}
+    {{> local_groupdist/rules_suited }}
+    {{/suited}}
 </div>

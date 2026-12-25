@@ -84,8 +84,11 @@ class auditreader {
     /** @var array Decoded ruleset entries, in priority order. */
     protected array $rules;
 
-    /** @var array Per-rule display info: index, label, mode, apart, balance, membership, numeric, masked. */
+    /** @var array Per-rule display info: index, label, details, mode, apart, balance, suited, membership, numeric, masked. */
     protected array $ruleinfo;
+
+    /** @var array The suited rules a reader can be told about, by position: the validated rule plus its 'groups' phrase. */
+    protected array $suited = [];
 
     /** @var array Snapshot group entries the reader may see, in snapshot order. */
     protected array $snapshotgroups;
@@ -112,6 +115,9 @@ class auditreader {
         allocator::WARNING_APART,
         allocator::WARNING_NOVALUE,
         allocator::WARNING_CONTRADICTION,
+        allocator::WARNING_UNSUITED,
+        allocator::WARNING_MUST,
+        allocator::WARNING_ASSUMED,
         distribution::WARNING_NOSEATS,
         distribution::WARNING_COMMSLOW,
     ];
@@ -121,6 +127,9 @@ class auditreader {
         allocator::WARNING_APART,
         allocator::WARNING_NOVALUE,
         allocator::WARNING_CONTRADICTION,
+        allocator::WARNING_UNSUITED,
+        allocator::WARNING_MUST,
+        allocator::WARNING_ASSUMED,
     ];
 
     /**
@@ -164,7 +173,9 @@ class auditreader {
            source id names another course's or another site's object. A rule
            on a password text field is masked for every reader too: such a
            field is no longer offered as a source, but a run recorded before
-           that, or before the field became a password, holds its plaintext. */
+           that, or before the field became a password, holds its plaintext.
+           A suited rule also tells what the groups had, which is masked from a
+           reader who may not see the groups' custom fields. */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
             $source = is_string($rule['source'] ?? null) ? $rule['source'] : '';
@@ -174,14 +185,19 @@ class auditreader {
             }
             $numeric = ruleset::is_grade_source($source);
             $membership = ruleset::is_membership_source($source);
+            $suited = $mode === options::AFFINITY_SUITED;
             $masked = !empty($rule['unresolved'])
                 || self::is_password_field($source)
+                || ($suited && !access::may_read_group_fields($context))
                 || ($numeric
                     ? !profilefields::can_read_grades($context)
                     : !profilefields::is_allowed($source, $context));
+            $label = $this->rule_label($rule, $source, $membership && $masked);
             $this->ruleinfo[$i] = [
                 'index' => $i + 1,
-                'label' => $this->rule_label($rule, $source, $membership && $masked),
+                'label' => $label,
+                'details' => ($suited && !$masked) ? $this->read_suited_rule($i, $rule, $label) : '',
+                'suited' => $suited,
                 'mode' => $mode,
                 'apart' => $mode === options::AFFINITY_APART,
                 'balance' => $mode === options::AFFINITY_BALANCE,
@@ -202,6 +218,42 @@ class auditreader {
             // Filters may rewrite the name, so the search accepts either form.
             $this->searchnames[$groupid] = [$raw, $this->groupnames[$groupid]];
         }
+    }
+
+    /**
+     * Read one recorded suited rule into {@see self::$suited} and word it.
+     *
+     * The entry goes through the ruleset again: a restored snapshot carries
+     * whatever its file held, and a rule that does not read keeps its label and
+     * mode and explains nothing. A rule whose answer was erased
+     * ({@see runlog::erase_orphan_values()}) reads without it.
+     *
+     * @param int $ruleindex The rule's position.
+     * @param array $rule The recorded rule entry.
+     * @param string $label The rule's display label.
+     * @return string The rule in one line, '' when it does not read.
+     */
+    protected function read_suited_rule(int $ruleindex, array $rule, string $label): string {
+        $entry = array_intersect_key($rule, array_flip(array_merge(['source', 'mode'], ruleset::SUITED_KEYS)));
+        $erased = !empty($rule['erased']);
+        if ($erased) {
+            // Stands in for the answer while the rest is validated: the ruleset refuses a rule without one.
+            $entry['answer'] = '-';
+        }
+        try {
+            $entry = ruleset::from_array([$entry])->get_rules()[0];
+        } catch (\moodle_exception $exception) {
+            return '';
+        }
+        if ($erased) {
+            $entry = ['answer' => '', 'erased' => true] + $entry;
+        }
+        $names = ['field' => $label];
+        foreach (['answer' => 'answerlabel', 'feature' => 'featurelabel'] as $name => $key) {
+            $names[$name] = plaintext::reformat(is_scalar($rule[$key] ?? null) ? (string) $rule[$key] : '', $this->context);
+        }
+        $this->suited[$ruleindex] = $entry + ['groups' => suitedtext::groups($entry, $names['feature'])];
+        return suitedtext::describe($entry, $names);
     }
 
     /**
@@ -581,7 +633,7 @@ class auditreader {
             $count = is_numeric($warning['count'] ?? null) ? (int) $warning['count'] : 0;
             $ruleindex = is_numeric($warning['rule'] ?? null) ? (int) $warning['rule'] : null;
             $rawvalue = is_scalar($warning['value'] ?? null) ? (string) $warning['value'] : '';
-            // Erased when its last holder was pseudonymised (runlog::erase_orphan_warning_values()).
+            // Erased when its last holder was pseudonymised (runlog::erase_orphan_values()).
             $erased = !empty($warning['erased']);
             $info = ($ruleindex !== null) ? ($this->ruleinfo[$ruleindex] ?? null) : null;
             $rulebound = in_array($type, self::RULE_WARNING_TYPES, true);
@@ -593,6 +645,9 @@ class auditreader {
                 $message = match ($type) {
                     allocator::WARNING_APART => get_string('warningapartmasked', 'local_groupdist', $info['label']),
                     allocator::WARNING_CONTRADICTION => get_string('warningcontradictionmasked', 'local_groupdist', $info['label']),
+                    allocator::WARNING_UNSUITED,
+                    allocator::WARNING_MUST,
+                    allocator::WARNING_ASSUMED => suitedtext::masked_warning($type, $info['label']),
                     default => $info['numeric']
                         ? get_string('warningnogrademasked', 'local_groupdist', $info['label'])
                         : get_string('warningnovaluemasked', 'local_groupdist', $info['label']),
@@ -653,6 +708,14 @@ class auditreader {
                         'count' => $count,
                         'field' => $info['label'],
                     ]);
+                    break;
+                case allocator::WARNING_UNSUITED:
+                case allocator::WARNING_MUST:
+                case allocator::WARNING_ASSUMED:
+                    if (!isset($this->suited[$ruleindex])) {
+                        continue 2;
+                    }
+                    $message = suitedtext::warning($type, $count, $info['label'], $this->suited[$ruleindex]['groups']);
                     break;
                 case distribution::WARNING_NOSEATS:
                     if ($this->hiddengroupids) {
@@ -897,7 +960,13 @@ class auditreader {
         foreach ($rows as $row) {
             $groupids[(int) $row->groupid] = true;
             foreach ($this->row_values($row) as $i => $value) {
-                if ($value === '' || empty($this->ruleinfo[$i]) || $this->ruleinfo[$i]['masked']) {
+                // A suited rule names no peer: its line reads what the snapshot recorded of the group.
+                if (
+                    $value === ''
+                    || empty($this->ruleinfo[$i])
+                    || $this->ruleinfo[$i]['masked']
+                    || $this->ruleinfo[$i]['suited']
+                ) {
                     continue;
                 }
                 if ($this->ruleinfo[$i]['numeric']) {
@@ -995,6 +1064,13 @@ class auditreader {
                 continue;
             }
             $value = $values[$i] ?? '';
+            if ($info['suited']) {
+                // A pseudonymised row has no values at all, which is not an unanswered question.
+                if (isset($this->suited[$i]) && $values && ruleset::needs($this->suited[$i], $value)) {
+                    $plan = array_merge($plan, $this->plan_suited($i, $row));
+                }
+                continue;
+            }
             if ($value === '') {
                 continue;
             }
@@ -1109,6 +1185,53 @@ class auditreader {
     }
 
     /**
+     * The line of one suited rule for a participant it sends to certain groups.
+     *
+     * From what the run recorded of the group: how many it had to serve, how
+     * many of them it did not, and the supply it had. Who of several got the
+     * last place is not recorded, so a group that served only some says so.
+     *
+     * @param int $ruleindex The rule's position.
+     * @param \stdClass $row The member's run_user row.
+     * @return array One line plan, or none for a participant this rule did not leave without a group.
+     */
+    protected function plan_suited(int $ruleindex, \stdClass $row): array {
+        $rule = $this->suited[$ruleindex];
+        $line = ['rule' => $ruleindex];
+        if ((int) $row->groupid === 0) {
+            $refused = $rule['must'] && (int) $row->writestatus === runlog::WRITE_UNASSIGNED;
+            return $refused ? [$line + ['type' => 'suitedmust']] : [];
+        }
+        $group = [];
+        foreach ($this->snapshotgroups as $candidate) {
+            if ((int) $candidate['id'] === (int) $row->groupid) {
+                $group = $candidate;
+                break;
+            }
+        }
+        $number = function ($facts, string $key): int {
+            return (is_array($facts) && is_numeric($facts[$key] ?? null)) ? max(0, (int) $facts[$key]) : 0;
+        };
+        $facts = $group['suited'][$ruleindex] ?? null;
+        $needed = $number($facts, 'needed');
+        $unsuited = $number($facts, 'unsuited');
+        if ($needed === 0) {
+            return [];
+        }
+        if ($unsuited === 0) {
+            return [$line + ['type' => 'suited']];
+        }
+        if ($unsuited >= $needed) {
+            return [$line + ['type' => 'unsuited']];
+        }
+        return [$line + [
+            'type' => 'suitedpartly',
+            'needed' => $needed,
+            'left' => $number($group['features'][$rule['feature']] ?? null, 'left'),
+        ]];
+    }
+
+    /**
      * Turn one member's line plan into the rendered member context.
      *
      * @param \stdClass $row The member's run_user row.
@@ -1126,6 +1249,25 @@ class auditreader {
                         'index' => $info['index'],
                         'label' => $info['label'],
                     ]), 'muted' => true, 'warn' => false];
+                    break;
+                case 'suited':
+                case 'suitedpartly':
+                case 'unsuited':
+                case 'suitedmust':
+                    $a = (object) [
+                        'index' => $info['index'],
+                        'label' => $info['label'],
+                        'groups' => $this->suited[$entry['rule']]['groups'],
+                        'needed' => $entry['needed'] ?? 0,
+                        'left' => $entry['left'] ?? 0,
+                    ];
+                    $text = match ($entry['type']) {
+                        'suited' => get_string('auditwhysuited', 'local_groupdist', $a),
+                        'suitedpartly' => get_string('auditwhysuitedpartly', 'local_groupdist', $a),
+                        'unsuited' => get_string('auditwhyunsuited', 'local_groupdist', $a),
+                        'suitedmust' => get_string('auditwhysuitedmust', 'local_groupdist', $a),
+                    };
+                    $why[] = ['text' => $text, 'muted' => false, 'warn' => $entry['type'] !== 'suited'];
                     break;
                 case 'together':
                     $why[] = ['text' => get_string('auditwhytogether', 'local_groupdist', (object) [

@@ -55,7 +55,9 @@ class distribution {
     /**
      * @var array Ordered group entries: arrays with 'id', 'name', 'seats' (?int),
      *   'location' (?string), 'current' (int), 'capacity' (?int, null = unlimited),
-     *   'existing' (map of userid => true; filled only when ignoregrouped is off).
+     *   'existing' (map of userid => true; filled only when ignoregrouped is off)
+     *   and 'features' (field id => 'has', 'total' and 'left', for the features
+     *   the suited rules ask for; {@see self::group_features()}).
      */
     public array $groups = [];
 
@@ -123,6 +125,8 @@ class distribution {
             $members->close();
         }
 
+        $features = self::group_features($options, $groupids);
+
         $noseats = 0;
         foreach ($selected as $group) {
             $groupid = (int) $group->id;
@@ -144,6 +148,7 @@ class distribution {
                 'current' => $current,
                 'capacity' => $capacity,
                 'existing' => $existing[$groupid],
+                'features' => $features[$groupid] ?? [],
             ];
         }
         if ($noseats > 0) {
@@ -176,6 +181,93 @@ class distribution {
         $distribution->warnings = array_merge($distribution->warnings, $distribution->allocation->warnings);
         $distribution->fingerprint = self::compute_fingerprint($distribution);
         return $distribution;
+    }
+
+    /**
+     * What each destination group has left of the features the suited rules ask for.
+     *
+     * A number feature is a supply, and the members a group already has may be
+     * using it. Every member counts, a candidate or not: the role or cohort
+     * filter of this run says nothing about who parks there. So what is left
+     * also reflects the answers of members the teacher cannot list here (a
+     * suspended enrolment, without the capability to see those): accepted, since
+     * leaving them out would promise their places twice. Somebody whom two
+     * rules send to the same feature uses one place of it. This run's own
+     * partial writes stay invisible, like everywhere in the recompute.
+     *
+     * @param options $options The distribution options.
+     * @param array $groupids The destination group ids.
+     * @return array Group id => field id => array with 'has' (bool), 'total' and
+     *   'left' (?int, null when the feature sets no limit); [] without a suited rule.
+     */
+    private static function group_features(options $options, array $groupids): array {
+        global $DB;
+
+        $suited = [];
+        foreach ($options->affinityrules->get_rules() as $rule) {
+            if ($rule['mode'] === options::AFFINITY_SUITED) {
+                $suited[] = $rule;
+            }
+        }
+        if (!$suited || !$groupids) {
+            return [];
+        }
+        $features = features::get_values($groupids, array_values(array_unique(array_column($suited, 'feature'))));
+
+        // Only a supply that is there can be used up, and only by a rule that asks for it.
+        $limited = [];
+        foreach ($features as $values) {
+            foreach ($values as $fieldid => $value) {
+                if (!empty($value['total'])) {
+                    $limited[$fieldid] = true;
+                }
+            }
+        }
+        $consumers = array_filter($suited, function (array $rule) use ($limited): bool {
+            return !$rule['without'] && isset($limited[$rule['feature']]);
+        });
+        $used = [];
+        if ($consumers) {
+            $members = [];
+            [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, 'g');
+            $rows = $DB->get_recordset_select(
+                'groups_members',
+                "groupid {$insql} AND (component <> 'local_groupdist' OR itemid <> :exseed)",
+                $params + ['exseed' => $options->seed],
+                '',
+                'id, groupid, userid'
+            );
+            foreach ($rows as $row) {
+                $members[(int) $row->userid][] = (int) $row->groupid;
+            }
+            $rows->close();
+
+            $needing = [];
+            foreach ($members ? $consumers : [] as $rule) {
+                $values = candidates::source_values($rule['source'], array_keys($members), $options);
+                foreach (array_keys($members) as $userid) {
+                    if (ruleset::needs($rule, (string) ($values[$userid] ?? ''))) {
+                        $needing[$rule['feature']][$userid] = true;
+                    }
+                }
+            }
+            foreach ($needing as $fieldid => $userids) {
+                foreach (array_keys($userids) as $userid) {
+                    foreach ($members[$userid] as $groupid) {
+                        $used[$groupid][$fieldid] = ($used[$groupid][$fieldid] ?? 0) + 1;
+                    }
+                }
+            }
+        }
+
+        foreach ($features as $groupid => $values) {
+            foreach ($values as $fieldid => $value) {
+                $features[$groupid][$fieldid]['left'] = ($value['total'] === null)
+                    ? null
+                    : max(0, $value['total'] - ($used[$groupid][$fieldid] ?? 0));
+            }
+        }
+        return $features;
     }
 
     /**
@@ -330,7 +422,8 @@ class distribution {
      * candidate's id, sort keys (name, idnumber — they drive the ordering,
      * including the seeded shuffle's input permutation) and one affinity value
      * per rule in rule order, plus each group's id, declared seats, current
-     * member count and existing-member set. Any concurrent
+     * member count, existing-member set and, with a suited rule, what it has
+     * left of each feature. Any concurrent
      * change to one of these shifts the fingerprint and the apply step refuses
      * to write a plan the teacher never saw.
      *
@@ -362,7 +455,11 @@ class distribution {
         foreach ($distribution->groups as $group) {
             $existing = array_map('intval', array_keys($group['existing']));
             sort($existing);
-            $groupparts[] = [$group['id'], $group['seats'], $group['current'], $existing];
+            $part = [$group['id'], $group['seats'], $group['current'], $existing];
+            if ($group['features']) {
+                $part[] = $group['features'];
+            }
+            $groupparts[] = $part;
         }
         return hash('sha256', json_encode([allocator::VERSION, $userparts, $groupparts]));
     }

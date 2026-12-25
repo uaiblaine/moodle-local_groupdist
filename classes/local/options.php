@@ -52,8 +52,34 @@ class options {
     /** @var string Affinity strategy: spread each field value over the groups in proportion. */
     public const AFFINITY_BALANCE = 'balance';
 
+    /** @var string Affinity strategy: participants who need a feature go to groups that have it. */
+    public const AFFINITY_SUITED = 'suited';
+
     /** @var string[] Every affinity strategy, the allowlist {@see ruleset::from_array()} checks. */
-    public const AFFINITY_MODES = [self::AFFINITY_TOGETHER, self::AFFINITY_APART, self::AFFINITY_BALANCE];
+    public const AFFINITY_MODES = [
+        self::AFFINITY_TOGETHER,
+        self::AFFINITY_APART,
+        self::AFFINITY_BALANCE,
+        self::AFFINITY_SUITED,
+    ];
+
+    /**
+     * The POST array of each rule key, read by rules_from_post() and written by rules_to_post().
+     *
+     * amd/src/rules.js writes the same names.
+     *
+     * @var array
+     */
+    private const POST_NAMES = [
+        'source' => 'affinityrulesources',
+        'mode' => 'affinityrulemodes',
+        'answer' => 'affinityruleanswers',
+        'negate' => 'affinityrulenegates',
+        'unanswered' => 'affinityruleunanswered',
+        'feature' => 'affinityrulefeatures',
+        'without' => 'affinityrulewithouts',
+        'must' => 'affinityrulemusts',
+    ];
 
     /** @var int Most extra members a group may take beyond its seats. */
     public const MAX_OVERBOOK = 99;
@@ -109,7 +135,7 @@ class options {
      *
      * @param array $data Values keyed by property name; groupids may be an array
      *   of ints or a comma-separated string, affinityrules a list of entries
-     *   each carrying 'source' and 'mode' (arrays or stdClass).
+     *   as {@see ruleset::from_array()} takes them (arrays or stdClass).
      * @return self The validated options.
      * @throws \moodle_exception When an enumerated value is out of range.
      */
@@ -176,23 +202,59 @@ class options {
     /**
      * Read affinity rules from the flattened POST transport.
      *
-     * The preview/apply round trip carries the ruleset as two parallel scalar
-     * arrays (honest PARAM types, no JSON blob): affinityrulesources[i] and
-     * affinityrulemodes[i]. Shared indexes pair them back up.
+     * The preview/apply round trip carries the ruleset as parallel scalar
+     * arrays (honest PARAM types, no JSON blob), one per rule key
+     * (POST_NAMES). Shared indexes pair them back up; the arrays past the
+     * first two hold entries for the suited rules only.
+     *
+     * An answer is compared with what participants stored, so it is read raw:
+     * {@see ruleset::from_array()} bounds it and every sink formats it.
      *
      * @return array List of rule entries for from_array().
      */
     public static function rules_from_post(): array {
-        $sources = optional_param_array('affinityrulesources', [], PARAM_ALPHANUMEXT);
-        $modes = optional_param_array('affinityrulemodes', [], PARAM_ALPHA);
+        $sources = optional_param_array(self::POST_NAMES['source'], [], PARAM_ALPHANUMEXT);
+        $modes = optional_param_array(self::POST_NAMES['mode'], [], PARAM_ALPHA);
+        $answers = optional_param_array(self::POST_NAMES['answer'], [], PARAM_RAW);
+        $features = optional_param_array(self::POST_NAMES['feature'], [], PARAM_INT);
+        $flags = [];
+        foreach (['negate', 'unanswered', 'without', 'must'] as $flag) {
+            $flags[$flag] = optional_param_array(self::POST_NAMES[$flag], [], PARAM_BOOL);
+        }
         $rules = [];
         foreach ($sources as $key => $source) {
-            $rules[] = [
+            $rule = [
                 'source' => (string) $source,
                 'mode' => (string) ($modes[$key] ?? self::AFFINITY_TOGETHER),
             ];
+            if ($rule['mode'] === self::AFFINITY_SUITED) {
+                $rule['answer'] = (string) ($answers[$key] ?? '');
+                $rule['feature'] = (int) ($features[$key] ?? 0);
+                foreach ($flags as $flag => $values) {
+                    $rule[$flag] = !empty($values[$key]);
+                }
+            }
+            $rules[] = $rule;
         }
         return $rules;
+    }
+
+    /**
+     * The ruleset as the flattened POST fields rules_from_post() reads.
+     *
+     * @return array List of 'name' and 'value' pairs, one per hidden input.
+     */
+    public function rules_to_post(): array {
+        $fields = [];
+        foreach ($this->affinityrules->to_array() as $i => $rule) {
+            foreach ($rule as $key => $value) {
+                $fields[] = [
+                    'name' => self::POST_NAMES[$key] . '[' . $i . ']',
+                    'value' => is_bool($value) ? (int) $value : $value,
+                ];
+            }
+        }
+        return $fields;
     }
 
     /**
@@ -208,6 +270,7 @@ class options {
         return match ($mode) {
             self::AFFINITY_APART => get_string('modeapart', 'local_groupdist'),
             self::AFFINITY_BALANCE => get_string('modebalance', 'local_groupdist'),
+            self::AFFINITY_SUITED => get_string('modesuited', 'local_groupdist'),
             default => get_string('modetogether', 'local_groupdist'),
         };
     }

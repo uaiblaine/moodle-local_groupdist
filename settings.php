@@ -28,6 +28,18 @@ if ($hassiteconfig) {
     $settings = new admin_settingpage('local_groupdist', new lang_string('pluginname', 'local_groupdist'));
     $ADMIN->add('localplugins', $settings);
 
+    $features = new admin_setting_configmulticheckbox(
+        'local_groupdist/featurefields',
+        new lang_string('featurefields', 'local_groupdist'),
+        new lang_string('featurefields_desc', 'local_groupdist'),
+        [],
+        \local_groupdist\local\features::preset_names()
+    );
+    $features->set_updatedcallback(function (): void {
+        \local_groupdist\local\fields::create_chosen_features();
+    });
+    $settings->add($features);
+
     $settings->add(new admin_setting_configcheckbox(
         'local_groupdist/cleanupfieldsonuninstall',
         new lang_string('cleanupfieldsonuninstall', 'local_groupdist'),

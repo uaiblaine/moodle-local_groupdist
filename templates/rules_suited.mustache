@@ -1,0 +1,114 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_groupdist/rules_suited
+
+    The second line of a suited rule's row: whose answer the rule speaks of,
+    which group field their group must have (or lack), how strictly, and what
+    becomes of who has no answer. Rendered inside rules_row by the
+    local_groupdist/rules AMD module, which reads every control by its data
+    attributes. A field with a closed list of answers gets a menu, any other a
+    text box; membership of a cohort or a group is a yes or no, so it has
+    neither, and nobody is without an answer.
+
+    Context variables required for this template:
+    * index - 1-based position of the rule
+    * ismember - whether the source is a cohort or a group
+    * negate - whether the condition reads "is not"
+    * hasanswers / answers - the answers the field can hold (value, label, selected)
+    * answer - the typed answer, when there is no list
+    * without - whether the groups must lack the field
+    * features - the group fields (value, label, selected)
+    * must - whether an unsuited group is refused rather than avoided
+    * unanswered - whether the rule applies to who has no answer
+    * negatelabel, answerlabel, withlabel, featurelabel, mustlabel,
+      unansweredlabel - the controls' names, carrying the rule number
+
+    Example context (json):
+    {
+        "index": 1,
+        "ismember": false,
+        "negate": false,
+        "hasanswers": true,
+        "answers": [
+            {"value": "My own car", "label": "My own car", "selected": true},
+            {"value": "App or taxi", "label": "App or taxi", "selected": false}
+        ],
+        "answer": "My own car",
+        "without": false,
+        "features": [{"value": 7, "label": "Parking spaces", "selected": true}],
+        "must": false,
+        "unanswered": false,
+        "negatelabel": "Rule 1 condition",
+        "answerlabel": "Rule 1 answer",
+        "withlabel": "Rule 1: groups with or without the field",
+        "featurelabel": "Rule 1 group field",
+        "mustlabel": "Rule 1 strength",
+        "unansweredlabel": "Rule 1: who has no answer"
+    }
+}}
+<div class="local-groupdist-suited d-flex flex-wrap align-items-center gap-2 w-100 small">
+    <span>{{#ismember}}{{#str}} rulesuitedmember, local_groupdist {{/str}}{{/ismember}}{{^ismember}}{{#str}} rulesuitedanswer, local_groupdist {{/str}}{{/ismember}}</span>
+    <label class="visually-hidden" for="local-groupdist-rulenegate-{{index}}">{{negatelabel}}</label>
+    <select id="local-groupdist-rulenegate-{{index}}" class="form-select form-select-sm w-auto" data-action="negate" data-choice="negate">
+        <option value="0">{{#ismember}}{{#str}} rulemember, local_groupdist {{/str}}{{/ismember}}{{^ismember}}{{#str}} ruleis, local_groupdist {{/str}}{{/ismember}}</option>
+        <option value="1" {{#negate}}selected{{/negate}}>{{#ismember}}{{#str}} rulenonmember, local_groupdist {{/str}}{{/ismember}}{{^ismember}}{{#str}} ruleisnot, local_groupdist {{/str}}{{/ismember}}</option>
+    </select>
+    {{^ismember}}
+    {{#hasanswers}}
+    <label class="visually-hidden" for="local-groupdist-ruleanswer-{{index}}">{{answerlabel}}</label>
+    <select id="local-groupdist-ruleanswer-{{index}}" class="form-select form-select-sm w-auto" data-action="answer">
+        <option value="">{{#str}} rulechooseanswer, local_groupdist {{/str}}</option>
+        {{#answers}}
+        <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+        {{/answers}}
+    </select>
+    {{/hasanswers}}
+    {{^hasanswers}}
+    <label class="visually-hidden" for="local-groupdist-ruleanswer-{{index}}">{{answerlabel}}</label>
+    <input id="local-groupdist-ruleanswer-{{index}}" type="text" class="form-control form-control-sm w-auto" data-action="answer" maxlength="255" autocomplete="off" placeholder="{{#str}} ruleanswer, local_groupdist {{/str}}" value="{{answer}}">
+    {{/hasanswers}}
+    {{/ismember}}
+    <span>{{#str}} rulesuitedgroups, local_groupdist {{/str}}</span>
+    <label class="visually-hidden" for="local-groupdist-rulewithout-{{index}}">{{withlabel}}</label>
+    <select id="local-groupdist-rulewithout-{{index}}" class="form-select form-select-sm w-auto" data-action="without" data-choice="without">
+        <option value="0">{{#str}} rulewith, local_groupdist {{/str}}</option>
+        <option value="1" {{#without}}selected{{/without}}>{{#str}} rulewithout, local_groupdist {{/str}}</option>
+    </select>
+    <label class="visually-hidden" for="local-groupdist-rulefeature-{{index}}">{{featurelabel}}</label>
+    <select id="local-groupdist-rulefeature-{{index}}" class="form-select form-select-sm w-auto" data-action="feature">
+        <option value="">{{#str}} rulechoosefeature, local_groupdist {{/str}}</option>
+        {{#features}}
+        <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+        {{/features}}
+    </select>
+    <label class="visually-hidden" for="local-groupdist-rulemust-{{index}}">{{mustlabel}}</label>
+    <select id="local-groupdist-rulemust-{{index}}" class="form-select form-select-sm w-auto" data-action="must" data-choice="must">
+        <option value="0">{{#str}} ruleprefer, local_groupdist {{/str}}</option>
+        <option value="1" {{#must}}selected{{/must}}>{{#str}} rulemust, local_groupdist {{/str}}</option>
+    </select>
+    {{^ismember}}
+    <span class="d-flex align-items-center gap-2">
+        <span>{{#str}} rulesuitedunanswered, local_groupdist {{/str}}</span>
+        <label class="visually-hidden" for="local-groupdist-ruleunanswered-{{index}}">{{unansweredlabel}}</label>
+        <select id="local-groupdist-ruleunanswered-{{index}}" class="form-select form-select-sm w-auto" data-action="unanswered" data-choice="unanswered">
+            <option value="0">{{#str}} ruleunansweredno, local_groupdist {{/str}}</option>
+            <option value="1" {{#unanswered}}selected{{/unanswered}}>{{#str}} ruleunansweredyes, local_groupdist {{/str}}</option>
+        </select>
+    </span>
+    {{/ismember}}
+</div>

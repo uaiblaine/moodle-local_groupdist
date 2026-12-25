@@ -255,6 +255,17 @@ final class allocator_suited_test extends \basic_testcase {
         $this->assertSame([['type' => allocator::WARNING_ASSUMED, 'rule' => 0, 'count' => 2]], $assumed->warnings);
         $this->assertSame(3, $assumed->suited[0][2]['needed']);
 
+        // Seats for one of the three: the first warning is of who was allocated, the second of who the rule was applied to.
+        $full = [$this->group(1, 1), $this->group(2, 0, 5)];
+        $this->assertSame([], array_filter(
+            $this->allocate([$this->rule()], [[1 => 'car']], $full, 3)->warnings,
+            fn(array $warning): bool => $warning['type'] === allocator::WARNING_NOVALUE
+        ));
+        $this->assertContains(
+            ['type' => allocator::WARNING_ASSUMED, 'rule' => 0, 'count' => 2],
+            $this->allocate([$this->rule(['unanswered' => true])], [[1 => 'car']], $full, 3)->warnings
+        );
+
         // A cohort answers for everybody: outside it is a no, not a missing answer.
         $cohort = $this->allocate([$this->rule(['source' => 'cohort_4'])], [[1 => '1']], $groups, 3);
         $this->assertSame([], $cohort->warnings);

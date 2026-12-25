@@ -23,7 +23,7 @@
     Context variables required for this template:
     * hasruns - whether any run exists
     * runs - array of rows: when, byname, byprofileurl (empty when there is no
-      profile to reach), rules (index, mode label, apart and balance flags), rulecount, written, total,
+      profile to reach), rules (index, mode label, apart, balance and suited flags), rulecount, written, total,
       status (label, class), restored, detailurl
 
     Example context (json):
@@ -78,7 +78,7 @@
                 </td>
                 <td>
                     {{#rules}}
-                    <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{^apart}}{{^balance}}text-bg-success{{/balance}}{{/apart}}">{{index}} · {{mode}}</span>
+                    <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{#suited}}text-bg-primary{{/suited}}{{^apart}}{{^balance}}{{^suited}}text-bg-success{{/suited}}{{/balance}}{{/apart}}">{{index}} · {{mode}}</span>
                     {{/rules}}
                     {{^rules}}<span class="text-muted">—</span>{{/rules}}
                 </td>

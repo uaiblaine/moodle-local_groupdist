@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added
+
+- **Suited group**, a fourth rule mode: whoever has an answer goes to groups that have, or do not
+  have, what a group custom field says. *How will you get there?: My own car → groups with Parking
+  spaces*; *State: not SP → groups with For visitors*; *Needs step-free access → groups with Step-free
+  access (must)*. A check box field says yes or no. A number field is a supply: with 40 parking spaces
+  the 41st driver counts as not served, and the members a group already has use their share. *Prefer*
+  places everybody and warns; *Must* leaves without a group whoever no suited group has a place for,
+  and places them before everybody else so that it happens only when there is none. The rule reads a
+  profile field, a cohort or a course group, speaks of who has no answer when told to, and matches any
+  part of a field that stores several (a state and a city). The preview shows what each group had, who
+  should go there and who is not served, and the distribution log explains it for each participant. The
+  log keeps the rule's answer while a participant of the run who had it remains, and erases it with the
+  last of them, as it does the values its warnings name; an answer nobody in the run had stays. It needs
+  no other plugin. No database changes (2026100537).
+- The setting *Group features to create* creates the fields such rules ask for: parking spaces,
+  motorcycle and bicycle places, a station nearby, a drop-off area, a late start, a place for
+  visitors, step-free access, special service places and computers in the room. Any other check box or
+  number field of the groups works too.
+
 ### Fixed
 
 - In the preview, a member's name is written whole beside a long rule value. The value's badge took

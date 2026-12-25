@@ -101,18 +101,18 @@ class restore_local_groupdist_plugin extends restore_local_plugin {
     }
 
     /**
-     * Erase the warning values no restored participant holds.
+     * Erase the values of warnings and rules whose holders were not restored.
      *
      * A participant missing from the backup is restored pseudonymised, so a
      * value only they held would name nobody left in the run: the same rule
-     * as a deletion ({@see runlog::erase_orphan_warning_values()}). Called by
+     * as a deletion ({@see runlog::erase_orphan_values()}). Called by
      * core once every row of the course structure is in.
      *
      * @return void
      */
     public function after_execute_course() {
         if ($this->restoredrunids) {
-            runlog::erase_orphan_warning_values($this->restoredrunids);
+            runlog::erase_orphan_values($this->restoredrunids);
         }
     }
 

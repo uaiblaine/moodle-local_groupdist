@@ -17,9 +17,11 @@
 namespace local_groupdist\form;
 
 use local_groupdist\local\access;
+use local_groupdist\local\features;
 use local_groupdist\local\fields;
 use local_groupdist\local\options;
 use local_groupdist\local\profilefields;
+use local_groupdist\local\ruleset;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -50,7 +52,7 @@ class options_form extends \moodleform {
     public const GROUP_MENU_LIMIT = \local_groupdist\external\get_preview::GROUP_CAP;
 
     /** @var int Rule count guardrail, resolved once in definition() so the builder and validation() agree. */
-    private int $maxrules = \local_groupdist\local\ruleset::DEFAULT_MAX_RULES;
+    private int $maxrules = ruleset::DEFAULT_MAX_RULES;
 
     /**
      * Form definition.
@@ -145,7 +147,7 @@ class options_form extends \moodleform {
 
         $fields = [];
         foreach (profilefields::get_offered_fields($context) as $value => $label) {
-            $fields[] = ['value' => $value, 'label' => $label];
+            $fields[] = ['value' => $value, 'label' => $label, 'answers' => profilefields::get_answers($value)];
         }
         $cohorts = [];
         $cohortsearch = false;
@@ -209,6 +211,7 @@ class options_form extends \moodleform {
             'groupsjson' => json_encode($groups),
             'groupsearch' => $groupsearch,
             'gradesjson' => json_encode($grades),
+            'featuresjson' => json_encode(array_values(features::get_offered($context))),
             'destinationsjson' => json_encode(array_values(array_map('intval', (array) $groupids))),
             'courseid' => $courseid,
             'rulesjson' => json_encode($initialrules),
@@ -290,12 +293,23 @@ class options_form extends \moodleform {
            (shape, duplicates, guardrail) and per-source authorization both
            run here so a bad ruleset never reaches the preview. */
         $rules = options::rules_from_post();
+        foreach ($rules as $i => $rule) {
+            // A row the teacher left half filled, named here because the ruleset only says that it is malformed.
+            if (
+                $rule['mode'] === options::AFFINITY_SUITED
+                && ($rule['feature'] <= 0
+                    || (trim($rule['answer']) === '' && !ruleset::is_membership_source($rule['source'])))
+            ) {
+                $errors['affinityruleserr'] = get_string('errorsuitedincomplete', 'local_groupdist', $i + 1);
+                return $errors;
+            }
+        }
         try {
-            $ruleset = \local_groupdist\local\ruleset::from_array($rules, $this->maxrules);
+            $ruleset = ruleset::from_array($rules, $this->maxrules);
             $destinations = array_map('intval', (array) ($this->_customdata['groupids'] ?? []));
             foreach ($ruleset->get_rules() as $i => $rule) {
-                // A new rule: what is_allowed() accepts, less a password field.
-                if (!profilefields::may_rule_on($rule['source'], $context)) {
+                // A new rule: what is_allowed() accepts, less a password field, and a feature the builder offers.
+                if (!access::may_use_rule($rule, $context)) {
                     $errors['affinityruleserr'] = get_string('invaliddata', 'error');
                     break;
                 }
@@ -305,7 +319,7 @@ class options_form extends \moodleform {
                    no candidate being placed holds the value. The builder disables
                    these options; this catches a forged POST, and names the rule
                    and the reason. */
-                $groupid = \local_groupdist\local\ruleset::source_groupid($rule['source']);
+                $groupid = ruleset::source_groupid($rule['source']);
                 if ($groupid && in_array($groupid, $destinations, true)) {
                     /* Escaped, unlike the picker list in definition(): core
                        renders an element's error through a triple stash

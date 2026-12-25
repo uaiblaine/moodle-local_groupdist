@@ -19,6 +19,7 @@ namespace local_groupdist\output;
 use local_groupdist\local\options;
 use local_groupdist\local\plaintext;
 use local_groupdist\local\profilefields;
+use local_groupdist\local\suitedtext;
 
 /**
  * Preview page (step 2): options recap + client-rendered distribution sample.
@@ -109,7 +110,9 @@ class preview_page implements \renderable, \templatable {
             $affinitychips[] = ['text' => get_string('recaprule', 'local_groupdist', (object) [
                 'index' => $i + 1,
                 'mode' => options::mode_label($rule['mode']),
-                'label' => profilefields::get_label($rule['source'], $this->context),
+                'label' => ($rule['mode'] === options::AFFINITY_SUITED)
+                    ? suitedtext::describe($rule, suitedtext::names($rule, $this->context))
+                    : profilefields::get_label($rule['source'], $this->context),
             ])];
         }
         if (!$affinitychips) {

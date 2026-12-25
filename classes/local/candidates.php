@@ -126,30 +126,15 @@ class candidates {
         // after the base query, one indexed lookup each, so there is no join
         // fan-out as the rule count grows.
         $affinityselects = [];
-        $profilerules = [];
-        $cohortrules = [];
-        $grouprules = [];
-        $graderules = [];
+        $lookuprules = [];
         foreach ($options->affinityrules->get_rules() as $i => $rule) {
-            $kind = ruleset::source_kind($rule['source']);
-            if ($kind === ruleset::KIND_NATIVE) {
+            if (ruleset::source_kind($rule['source']) === ruleset::KIND_NATIVE) {
                 // The column name is validated against the native whitelist in the ruleset.
                 $affinityselects[] = 'u.' . $rule['source'] . ' AS affinity' . $i;
                 continue;
             }
             $affinityselects[] = 'NULL AS affinity' . $i;
-            /* One explicit arm per kind and no else: a catch-all would route a
-               new source kind into the cohort lookup, where it resolves to
-               cohort 0 and silently yields an all-empty column. */
-            if ($kind === ruleset::KIND_PROFILE) {
-                $profilerules[$i] = ruleset::source_profile_fieldid($rule['source']);
-            } else if ($kind === ruleset::KIND_COHORT) {
-                $cohortrules[$i] = ruleset::source_cohortid($rule['source']);
-            } else if ($kind === ruleset::KIND_GROUP) {
-                $grouprules[$i] = ruleset::source_groupid($rule['source']);
-            } else if ($kind === ruleset::KIND_GRADE) {
-                $graderules[$i] = ruleset::source_gradeitemid($rule['source']);
-            }
+            $lookuprules[$i] = $rule['source'];
         }
         $affinitysql = $affinityselects ? (', ' . implode(', ', $affinityselects)) : '';
 
@@ -175,116 +160,12 @@ class candidates {
             $params
         );
 
-        foreach ($profilerules as $i => $fieldid) {
-            if (!$users) {
-                break;
-            }
-            $data = static::by_user_chunks(
-                array_keys($users),
-                'pf',
-                function (string $insql, array $inparams) use ($DB, $fieldid): array {
-                    // Cast for cross-DB comparability; 255 chars are plenty for grouping.
-                    return $DB->get_records_sql_menu(
-                        'SELECT uid.userid, ' . $DB->sql_compare_text('uid.data', 255) . ' AS data
-                           FROM {user_info_data} uid
-                          WHERE uid.fieldid = :pffieldid AND uid.userid ' . $insql,
-                        $inparams + ['pffieldid' => $fieldid]
-                    );
+        if ($users) {
+            foreach ($lookuprules as $i => $source) {
+                $values = static::source_values($source, array_keys($users), $options);
+                foreach ($users as $user) {
+                    $user->{'affinity' . $i} = $values[$user->id] ?? null;
                 }
-            );
-            foreach ($users as $user) {
-                $user->{'affinity' . $i} = $data[$user->id] ?? null;
-            }
-        }
-
-        foreach ($cohortrules as $i => $cohortid) {
-            if (!$users) {
-                break;
-            }
-            // Binary source: '1' for members, empty otherwise. Keep-apart then
-            // separates cohort mates pairwise (clique semantics without ever
-            // materialising edges); keep-together clusters them.
-            $members = static::by_user_chunks(
-                array_keys($users),
-                'cs',
-                function (string $insql, array $inparams) use ($DB, $cohortid): array {
-                    return $DB->get_records_sql_menu(
-                        'SELECT cm.userid, 1 AS member
-                           FROM {cohort_members} cm
-                          WHERE cm.cohortid = :cscohortid AND cm.userid ' . $insql,
-                        $inparams + ['cscohortid' => $cohortid]
-                    );
-                }
-            );
-            foreach ($users as $user) {
-                $user->{'affinity' . $i} = isset($members[$user->id]) ? '1' : null;
-            }
-        }
-
-        foreach ($grouprules as $i => $groupid) {
-            if (!$users) {
-                break;
-            }
-            /* Binary source like the cohort one above: '1' for members, empty
-               otherwise.
-
-               The seed exclusion is the rule the ignoregrouped predicate and
-               distribution::build() apply: a membership this run wrote
-               (component + itemid = seed) must be invisible to every recompute,
-               or a resumed adhoc apply reads different values, the fingerprint
-               shifts and the task aborts as stale with the remainder unwritten.
-               It only matches when the source group is also a destination, and
-               is written unconditionally because that is a property of one
-               run's options, not of the query. */
-            $seed = $options->seed;
-            $members = static::by_user_chunks(
-                array_keys($users),
-                'gs',
-                function (string $insql, array $inparams) use ($DB, $groupid, $seed): array {
-                    return $DB->get_records_sql_menu(
-                        "SELECT gm.userid, 1 AS member
-                           FROM {groups_members} gm
-                          WHERE gm.groupid = :gsgroupid AND gm.userid {$insql}
-                                AND (gm.component <> 'local_groupdist' OR gm.itemid <> :gsownseed)",
-                        $inparams + ['gsgroupid' => $groupid, 'gsownseed' => $seed]
-                    );
-                }
-            );
-            foreach ($users as $user) {
-                $user->{'affinity' . $i} = isset($members[$user->id]) ? '1' : null;
-            }
-        }
-
-        foreach ($graderules as $i => $itemid) {
-            if (!$users) {
-                break;
-            }
-            /* The stored final grade, NUMERIC(10,5), as a fixed five-decimal
-               string: the drivers return it as "78.5" or "78.50000", and the
-               fingerprint hashes the string, so it must be one spelling on
-               every database. A null final grade (never graded, or awaiting
-               regrading) is no value. The item is read by id within this
-               course, so another course's item yields nothing.
-
-               No seed exclusion, unlike the group lookup above: a run writes
-               memberships, never grades, so nothing here can differ between
-               an interrupted apply and its retry. */
-            $courseid = $options->courseid;
-            $grades = static::by_user_chunks(
-                array_keys($users),
-                'gr',
-                function (string $insql, array $inparams) use ($DB, $itemid, $courseid): array {
-                    return $DB->get_records_sql_menu(
-                        "SELECT gg.userid, gg.finalgrade
-                           FROM {grade_grades} gg
-                           JOIN {grade_items} gi ON gi.id = gg.itemid AND gi.courseid = :grcourseid
-                          WHERE gg.itemid = :gritemid AND gg.finalgrade IS NOT NULL AND gg.userid {$insql}",
-                        $inparams + ['gritemid' => $itemid, 'grcourseid' => $courseid]
-                    );
-                }
-            );
-            foreach ($users as $user) {
-                $user->{'affinity' . $i} = isset($grades[$user->id]) ? sprintf('%.5F', (float) $grades[$user->id]) : null;
             }
         }
 
@@ -344,6 +225,131 @@ class candidates {
             }
         }
         return $users;
+    }
+
+    /**
+     * The value each of some users holds for one rule source.
+     *
+     * The one reader of every source kind: the candidates' values come from it
+     * (native columns apart, which the candidate query selects itself), and so
+     * do those of the members who already use a group's supply
+     * ({@see distribution::build()}), who need not be candidates.
+     *
+     * @param string $source The source key, validated by the ruleset.
+     * @param array $userids The user ids.
+     * @param options $options The distribution options (course and seed).
+     * @return array User id => stored value; a user without one is absent.
+     * @throws \coding_exception For a source kind this method does not know.
+     */
+    public static function source_values(string $source, array $userids, options $options): array {
+        global $DB;
+
+        /* One explicit arm per kind and an error for any other: a catch-all
+           would route a new source kind into another kind's lookup, where it
+           resolves to id 0 and silently yields an all-empty column. */
+        switch (ruleset::source_kind($source)) {
+            case ruleset::KIND_NATIVE:
+                // The column name is validated against the native whitelist in the ruleset.
+                return static::by_user_chunks(
+                    $userids,
+                    'nv',
+                    function (string $insql, array $inparams) use ($DB, $source): array {
+                        return $DB->get_records_sql_menu("SELECT u.id, u.{$source} FROM {user} u WHERE u.id {$insql}", $inparams);
+                    }
+                );
+
+            case ruleset::KIND_PROFILE:
+                $fieldid = ruleset::source_profile_fieldid($source);
+                return static::by_user_chunks(
+                    $userids,
+                    'pf',
+                    function (string $insql, array $inparams) use ($DB, $fieldid): array {
+                        // Cast for cross-DB comparability; 255 chars are plenty for grouping.
+                        return $DB->get_records_sql_menu(
+                            'SELECT uid.userid, ' . $DB->sql_compare_text('uid.data', 255) . ' AS data
+                               FROM {user_info_data} uid
+                              WHERE uid.fieldid = :pffieldid AND uid.userid ' . $insql,
+                            $inparams + ['pffieldid' => $fieldid]
+                        );
+                    }
+                );
+
+            case ruleset::KIND_COHORT:
+                // Binary source: '1' for members, absent otherwise. Keep-apart then
+                // separates cohort mates pairwise (clique semantics without ever
+                // materialising edges); keep-together clusters them.
+                $cohortid = ruleset::source_cohortid($source);
+                return static::by_user_chunks(
+                    $userids,
+                    'cs',
+                    function (string $insql, array $inparams) use ($DB, $cohortid): array {
+                        return $DB->get_records_sql_menu(
+                            "SELECT cm.userid, '1' AS member
+                               FROM {cohort_members} cm
+                              WHERE cm.cohortid = :cscohortid AND cm.userid {$insql}",
+                            $inparams + ['cscohortid' => $cohortid]
+                        );
+                    }
+                );
+
+            case ruleset::KIND_GROUP:
+                /* Binary source like the cohort one above.
+
+                   The seed exclusion is the rule the ignoregrouped predicate and
+                   distribution::build() apply: a membership this run wrote
+                   (component + itemid = seed) must be invisible to every recompute,
+                   or a resumed adhoc apply reads different values, the fingerprint
+                   shifts and the task aborts as stale with the remainder unwritten.
+                   It only matches when the source group is also a destination, and
+                   is written unconditionally because that is a property of one
+                   run's options, not of the query. */
+                $groupid = ruleset::source_groupid($source);
+                $seed = $options->seed;
+                return static::by_user_chunks(
+                    $userids,
+                    'gs',
+                    function (string $insql, array $inparams) use ($DB, $groupid, $seed): array {
+                        return $DB->get_records_sql_menu(
+                            "SELECT gm.userid, '1' AS member
+                               FROM {groups_members} gm
+                              WHERE gm.groupid = :gsgroupid AND gm.userid {$insql}
+                                    AND (gm.component <> 'local_groupdist' OR gm.itemid <> :gsownseed)",
+                            $inparams + ['gsgroupid' => $groupid, 'gsownseed' => $seed]
+                        );
+                    }
+                );
+
+            case ruleset::KIND_GRADE:
+                /* The stored final grade, NUMERIC(10,5), as a fixed five-decimal
+                   string: the drivers return it as "78.5" or "78.50000", and the
+                   fingerprint hashes the string, so it must be one spelling on
+                   every database. A null final grade (never graded, or awaiting
+                   regrading) is no value. The item is read by id within this
+                   course, so another course's item yields nothing.
+
+                   No seed exclusion, unlike the group lookup above: a run writes
+                   memberships, never grades, so nothing here can differ between
+                   an interrupted apply and its retry. */
+                $itemid = ruleset::source_gradeitemid($source);
+                $courseid = $options->courseid;
+                $grades = static::by_user_chunks(
+                    $userids,
+                    'gr',
+                    function (string $insql, array $inparams) use ($DB, $itemid, $courseid): array {
+                        return $DB->get_records_sql_menu(
+                            "SELECT gg.userid, gg.finalgrade
+                               FROM {grade_grades} gg
+                               JOIN {grade_items} gi ON gi.id = gg.itemid AND gi.courseid = :grcourseid
+                              WHERE gg.itemid = :gritemid AND gg.finalgrade IS NOT NULL AND gg.userid {$insql}",
+                            $inparams + ['gritemid' => $itemid, 'grcourseid' => $courseid]
+                        );
+                    }
+                );
+                return array_map(fn($grade): string => sprintf('%.5F', (float) $grade), $grades);
+
+            default:
+                throw new \coding_exception('Unknown rule source kind: ' . $source);
+        }
     }
 
     /**

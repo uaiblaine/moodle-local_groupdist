@@ -12,8 +12,9 @@ management page (*Participants → Groups*). Select existing groups, choose who
 takes part (role, cohort, only active enrolments), how they are ordered
 (randomly or alphabetically, like core's auto-create groups), optionally keep
 users together, keep them apart or balance them across the groups by a profile
-field, a cohort or an existing course group, or balance the groups' average
-grades by a grade item (several rules, in priority order), respect each
+field, a cohort or an existing course group, balance the groups' average
+grades by a grade item, or send whoever needs something (a parking space,
+step-free access) to the groups that have it (several rules, in priority order), respect each
 group's **Seats** capacity with optional overbooking — then inspect a preview
 (totals, warnings, sample members per group) before anything is written.
 
@@ -166,9 +167,9 @@ the group has members.
    groups and press **Distribute participants**.
 2. Choose the options: member source (role, cohort, only active enrolments,
    ignore users already in the selected groups), allocation order (random or
-   alphabetical), affinity rules (keep together, keep apart or balance across
-   groups by a profile field, a cohort or a course group, in priority order)
-   and whether to
+   alphabetical), affinity rules (keep together, keep apart, balance across
+   groups or suited group, by a profile field, a cohort or a course group, in
+   priority order) and whether to
    respect the **Seats** field, with optional overbooking. Text area and date
    custom fields are not offered, since their values do not group people; a
    checkbox field reads *Yes* and *No*. A profile field is
@@ -200,7 +201,8 @@ the group has members.
    selected group (*Ignore users already in the selected groups* off) are
    counted, and a note says how many. For a grade item rule it shows each
    group's graded count, average and range against the overall row, and each
-   group card shows its average against the overall one.
+   group card shows its average against the overall one. For a suited group
+   rule it shows what each group had, who should go there and who is not served.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
    memberships changed since the preview, or the plugin was updated with a
@@ -208,6 +210,38 @@ the group has members.
    a fresh preview. A background run in that situation stops: the participants
    it had already placed keep their groups, and whoever applied it gets a
    message.
+
+### Suited groups: parking, access and similar needs
+
+A **Suited group** rule joins what a participant answered to what a group has.
+It reads *whoever's answer **is** (or **is not**) X goes to groups **with** (or
+**without**) Y*:
+
+| Case | The participant | The group | Strength |
+|---|---|---|---|
+| Comes by car | *How will you get there?* is *My own car* | with *Parking spaces* (number) | Prefer |
+| Comes from another state, to one venue | *State* is not *SP* | with *For visitors* (check box) | Prefer |
+| Comes from another state, away from the parking | *State* is not *SP* | without *Parking spaces* | Prefer |
+| Comes by public transport | *How will you get there?* is *Public transport* | with *Station nearby* (check box) | Prefer |
+| Needs step-free access | *Step-free access* is *Yes* | with *Step-free access* (check box) | Must |
+| Special service in an exam | member of the cohort of that service | with *Special service places* (number) | Must |
+
+- The group side is any **check box** or **number** custom field of the groups,
+  filled in the group's settings or for many groups at once in *Bulk edit
+  groups*. The setting *Group features to create* makes the usual ones. A number
+  is how many people the group serves there; empty or zero is none.
+- The participants a group already has use its number too, whoever they are.
+- **Prefer** places everybody and says how many went elsewhere. **Must** never
+  uses another group: whoever finds no place stays without a group, with a
+  warning, so it is meant for accessibility rather than for comfort.
+- Ask *how will you get there* close to the event: an answer on the profile gets
+  old. An enrolment form that collects profile fields, or a Group choice
+  activity whose groups the rule reads, are good places.
+- Ask for what a person needs, never for their condition, and keep that field
+  visible only to who has to act on it: the rule is offered to nobody else, and
+  the distribution log masks it from them.
+
+The rule needs no other plugin and sends nothing to an outside service.
 
 ### Distribution log
 
@@ -240,6 +274,12 @@ Settings
   the daily *Clean up expired distribution audit runs* task; 0 keeps the log
   forever.
 - `maxaffinityrules`: the most affinity rules one distribution may carry.
+- `featurefields` (default none): the group custom fields to create for the
+  *Suited group* rule: parking spaces, motorcycle and bicycle places, special
+  service places and computers in the room (numbers), and a station nearby, a
+  drop-off area, a late start, for visitors and step-free access (check boxes).
+  Each one ticked is created when the page is saved. Unticking one deletes
+  nothing.
 
 Capabilities
 ------------
@@ -267,10 +307,15 @@ The plugin keeps personal data in two tables, the audit log:
 
 - `local_groupdist_run`, one row per applied distribution: the course, the
   user who applied it, the options and rules (with their labels as they were),
-  the groups with their visibility, the warnings, the outcome and the time. A
+  the groups with their visibility and, under a suited group rule, what each had
+  of the field asked for and how many participants it served, the warnings, the outcome and the time. A
   warning can name a rule value (a value keep apart could not spread, a keep
-  together cluster that was split); such a value is held by several
-  participants, so a deletion request leaves it.
+  together cluster that was split), and a suited group rule names the answer it
+  looks for; the log keeps such a value while a participant of the run still has
+  it, and erases it with the last one who did. An answer no participant of the
+  run had is nobody's value and stays with the run. A distribution applied in
+  the background also carries its options in core's task queue until it ends
+  (up to four weeks, core's default, when it keeps failing).
 - `local_groupdist_run_user`, one row per participant of a run: the user, their
   value for each rule at apply time (profile field values, cohort and group
   membership flags, the final grade of a grade item rule), the planned group and whether the membership was written.

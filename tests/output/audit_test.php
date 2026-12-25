@@ -364,6 +364,17 @@ final class audit_test extends \advanced_testcase {
         $row = $export['runs'][0];
         $this->assertSame(get_string('auditstatuspending', 'local_groupdist'), $row['status']['label']);
         $this->assertSame(2, $row['rulecount']);
+        // Each rule is named by its mode, in the page as in the data: a colour says nothing by itself.
+        $modes = array_column($row['rules'], 'mode');
+        $this->assertCount(2, $modes);
+        foreach ($modes as $i => $mode) {
+            $this->assertContains($mode, [
+                get_string('modetogether', 'local_groupdist'),
+                get_string('modeapart', 'local_groupdist'),
+            ]);
+            $html = $this->renderer()->render_from_template('local_groupdist/audit_list', $export);
+            $this->assertMatchesRegularExpression('/>\s*' . ($i + 1) . ' · ' . preg_quote($mode, '/') . '\s*</u', $html);
+        }
         $this->assertStringContainsString('run=' . $runid, $row['detailurl']);
     }
 
@@ -398,5 +409,91 @@ final class audit_test extends \advanced_testcase {
 
         $DB->set_field('user', 'deleted', 1, ['id' => $teacherid]);
         $this->assertSame([$removed, '', $removed, ''], $read());
+    }
+
+    /**
+     * The counter of a page that holds part of the groups, or part of a
+     * group's members, names the positions it holds; a page that holds them
+     * all, or none, gives the plain count. The web service answers with the
+     * same positions, from which the script words the same line.
+     *
+     * @return void
+     */
+    public function test_the_counter_names_the_positions_of_the_page(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $context = \core\context\course::instance($course->id);
+        $groupids = [];
+        for ($i = 1; $i <= 20; $i++) {
+            $groupids[] = (int) $generator->create_group(['courseid' => $course->id, 'name' => sprintf('Group %02d', $i)])->id;
+        }
+        for ($i = 0; $i < 25; $i++) {
+            $generator->create_and_enrol($course, 'student');
+        }
+        $this->setAdminUser();
+        $run = function (array $groupids) use ($DB, $course, $context): \stdClass {
+            $distribution = distribution::build(options::from_array([
+                'courseid' => $course->id,
+                'groupids' => $groupids,
+                'roleid' => (int) current(get_archetype_roles('student'))->id,
+                'seed' => 21,
+            ]), $context);
+            return $DB->get_record('local_groupdist_run', [
+                'id' => runlog::create($distribution, (int) get_admin()->id, $context),
+            ], '*', MUST_EXIST);
+        };
+        $counter = fn(\stdClass $run, array $params): string
+            => (new audit_detail($run, $context, $params))->export_for_template($this->renderer())['counter'];
+
+        $many = $run($groupids);
+        $this->assertSame('Showing 1 to 8 of 20 groups · 25 participants', $counter($many, []));
+        $this->assertSame('Showing 9 to 16 of 20 groups · 25 participants', $counter($many, ['page' => 1]));
+        $this->assertSame('Showing 17 to 20 of 20 groups · 25 participants', $counter($many, ['page' => 2]));
+        $this->assertSame('Showing 0 of 20 groups · 25 participants', $counter($many, ['page' => 3]));
+        $this->assertSame('Showing 0 of 0 groups · 0 participants', $counter($many, ['groupquery' => 'nothing']));
+        $this->assertSame('Showing 1 of 1 groups', explode(' · ', $counter($many, ['groupquery' => 'Group 07']))[0]);
+
+        foreach ([[0, 1, 8], [1, 9, 16], [2, 17, 20]] as [$page, $from, $to]) {
+            $data = \local_groupdist\external\get_audit_sections::execute((int) $many->id, (int) $course->id, '', '', $page);
+            $this->assertSame($to, $data['shown'], "page {$page}");
+            $this->assertSame($from, $data['shown'] - count($data['sections']) + 1, "page {$page}");
+        }
+
+        $one = $run([$groupids[0]]);
+        $pinned = ['group' => $groupids[0]];
+        $this->assertSame('Showing 1 to 20 of 25 participants', $counter($one, $pinned));
+        $this->assertSame('Showing 21 to 25 of 25 participants', $counter($one, $pinned + ['memberpage' => 1]));
+        // Control: groups and members that fit on one page keep the plain count.
+        $this->assertSame('Showing 1 of 1 groups · 25 participants', $counter($one, []));
+        $member = $DB->get_record('user', ['id' => $DB->get_field_sql(
+            'SELECT MIN(userid) FROM {local_groupdist_run_user} WHERE runid = ?',
+            [$one->id]
+        )], '*', MUST_EXIST);
+        $this->assertSame('Showing 1 of 1 participants', $counter($one, $pinned + ['userquery' => fullname($member)]));
+    }
+
+    /**
+     * Every section of the page export carries the "show more" label built from its plain count,
+     * since the template prints it with a double stash instead of handing the count to a string helper.
+     *
+     * @return void
+     */
+    public function test_every_section_carries_its_show_more_label(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $context, $runid] = $this->seed();
+
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $export = (new audit_detail($run, $context))->export_for_template($this->renderer());
+
+        $this->assertNotEmpty($export['sections']);
+        foreach ($export['sections'] as $section) {
+            $this->assertSame(
+                get_string('auditshowmoremembers', 'local_groupdist', (int) $section['remaining']),
+                $section['remaininglabel']
+            );
+        }
     }
 }

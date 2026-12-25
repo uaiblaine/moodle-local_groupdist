@@ -96,7 +96,7 @@ Before the button appears
 Requirements
 ------------
 
-- Moodle 5.1 (branch `MOODLE_501_STABLE`; releases `v5.1-rN`). Other Moodle versions have their own branches.
+- Moodle 5.1 (branch `MOODLE_501_STABLE`; releases `v5.1.0.N`). Other Moodle versions have their own branches.
 
 Installation
 ------------
@@ -196,13 +196,18 @@ the group has members.
    *Rules report* shows, for each balance rule, how many holders of each value
    every group gets against the ideal (the value's holders over the number of
    groups), flags any group two or more away from it, and each group card names
-   its value furthest from the ideal. For a grade item rule it shows each
+   its value furthest from the ideal. For every rule, participants kept in a
+   selected group (*Ignore users already in the selected groups* off) are
+   counted, and a note says how many. For a grade item rule it shows each
    group's graded count, average and range against the overall row, and each
    group card shows its average against the overall one.
 4. Press **Apply distribution**. Small runs are applied immediately; large
    runs are queued as a background task with a progress bar. If enrolments or
-   memberships changed since the preview, the apply refuses and asks for a
-   fresh preview.
+   memberships changed since the preview, or the plugin was updated with a
+   version that places participants differently, the apply refuses and asks for
+   a fresh preview. A background run in that situation stops: the participants
+   it had already placed keep their groups, and whoever applied it gets a
+   message.
 
 ### Distribution log
 
@@ -273,7 +278,8 @@ The plugin keeps personal data in two tables, the audit log:
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group
 memberships of each run into core's `groups_members` table, stamped with its
-component, and stores two user preferences, `local_groupdist_bulkedit_columns`
+component (a backup with users carries them, and a restore writes them back with
+the same stamp), and stores two user preferences, `local_groupdist_bulkedit_columns`
 (the columns the user shows on the bulk edit table and the custom fields the
 user has seen there) and `local_groupdist_bulkedit_widths` (the widths, in
 pixels, the user gave those columns), each kept until the user changes it or is
@@ -282,8 +288,9 @@ from an earlier release moves the old `local_groupdist_bulkedit_hiddencols`
 preference into it and removes the old one.
 
 All of it is covered by the Privacy API: a data request exports the user's
-runs, participations and the memberships the plugin added; a deletion request
-removes those memberships and pseudonymises the audit rows (the user id is
+runs, participations and the memberships the plugin added, with the messages of
+those groups' conversations; a deletion request removes those memberships and
+the user's data in those conversations, and pseudonymises the audit rows (the user id is
 zeroed and the values are blanked), so the counts of the remaining
 participants stay intact.
 

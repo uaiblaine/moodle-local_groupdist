@@ -41,6 +41,7 @@
                 "shown": 1,
                 "hasmore": true,
                 "remaining": 42,
+                "remaininglabel": "Show 42 more",
                 "canpin": true,
                 "moreurl": "https://example.com/local/groupdist/audit.php?id=2&run=7&group=12",
                 "members": [
@@ -64,7 +65,7 @@
      data-shown="{{shown}}" data-total="{{membertotal}}">
     <div class="card-body py-3">
         <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
-            <h3 class="h6 mb-0">{{name}}</h3>
+            <h3 class="h6 mb-0" data-region="sectionname" tabindex="-1">{{name}}</h3>
             {{#deleted}}
             <span class="badge bg-light text-dark border fw-normal">{{#str}} auditgroupdeleted, local_groupdist {{/str}}</span>
             {{/deleted}}
@@ -78,7 +79,7 @@
         {{#hasmore}}
         <div class="border-top pt-2 mt-1 text-center" data-region="sectionmore">
             <a class="btn btn-link btn-sm" href="{{moreurl}}" data-action="loadmembers" data-groupid="{{id}}">
-                {{#str}} auditshowmoremembers, local_groupdist, {{remaining}} {{/str}}
+                {{remaininglabel}}
             </a>
         </div>
         {{/hasmore}}

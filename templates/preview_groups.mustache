@@ -45,6 +45,8 @@
                 "fillpct": 100,
                 "spillpct": 0,
                 "hiddencount": 7,
+                "newmemberslabel": "9 new members",
+                "hiddenlabel": "+ 7 members not shown in the sample",
                 "members": [
                     {
                         "fullname": "Ana Souza",
@@ -68,7 +70,7 @@
 <div class="card mb-2 local-groupdist-group" data-groupid="{{id}}">
     <div class="card-body py-3">
         <div class="d-flex flex-wrap align-items-baseline gap-2 mb-1">
-            <h3 class="h6 mb-0">{{name}}</h3>
+            <h3 class="h6 mb-0" data-region="groupname" tabindex="-1">{{name}}</h3>
             {{#location}}<span class="small text-muted">{{locationlabel}}: {{.}}</span>{{/location}}
             <span class="ms-auto small text-muted">
                 {{#hasseats}}
@@ -76,7 +78,7 @@
                 {{#overflow}}<span class="text-warning-emphasis fw-bold">(+{{.}})</span>{{/overflow}}
                 {{/hasseats}}
                 {{^hasseats}}
-                {{#str}} groupnewmembers, local_groupdist, {{allocated}} {{/str}}
+                {{newmemberslabel}}
                 {{/hasseats}}
             </span>
         </div>
@@ -91,12 +93,12 @@
         {{/hasseats}}
         <ul class="list-unstyled local-groupdist-members mb-0">
             {{#members}}
-            <li class="d-flex align-items-center gap-2">
+            <li class="d-flex align-items-baseline gap-2">
                 <i class="fa fa-user-circle-o text-muted" aria-hidden="true"></i>
-                <span class="text-truncate">{{fullname}}</span>
-                {{#isnew}}<span class="badge bg-success text-white">{{#str}} statusnew, local_groupdist {{/str}}</span>{{/isnew}}
-                {{#enrolstart}}<span class="badge bg-light text-dark border fw-normal">{{.}}</span>{{/enrolstart}}
-                <span class="ms-auto d-flex flex-wrap gap-1 justify-content-end">
+                <span class="d-flex flex-wrap align-items-center column-gap-2 row-gap-1 local-groupdist-member">
+                    <span class="local-groupdist-membername">{{fullname}}</span>
+                    {{#isnew}}<span class="badge bg-success text-white">{{#str}} statusnew, local_groupdist {{/str}}</span>{{/isnew}}
+                    {{#enrolstart}}<span class="badge bg-light text-dark border fw-normal">{{.}}</span>{{/enrolstart}}
                     {{#affinities}}
                     <span class="badge border fw-normal {{#apart}}bg-warning text-dark{{/apart}}{{^apart}}bg-light text-dark{{/apart}}">{{value}}</span>
                     {{/affinities}}
@@ -104,7 +106,7 @@
             </li>
             {{/members}}
             {{#hiddencount}}
-            <li class="small text-muted">{{#str}} membersnotshown, local_groupdist, {{.}} {{/str}}</li>
+            <li class="small text-muted">{{hiddenlabel}}</li>
             {{/hiddencount}}
         </ul>
         {{#rules.0}}

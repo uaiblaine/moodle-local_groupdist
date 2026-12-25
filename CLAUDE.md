@@ -143,7 +143,8 @@ classes/
                              with restore mappings)
 amd/src/index_button.js      Injected formaction submit button on group/index
 amd/src/preview.js           Preview hydration + lazy load (pages of 5, cap 25)
-amd/src/audit.js             Audit report: debounced live search, paging bar
+amd/src/audit.js             Audit report: debounced live search (the last
+                             request is the one drawn), paging bar
                              intercepted in place, per-section member windows
 templates/                   preview shell, stats tiles, group cards, skeleton,
                              sticky footer actions, selected-groups chips
@@ -165,10 +166,12 @@ One branch per Moodle version, in the Boost Union style:
 - A fix lands on `main` first and is cherry-picked to the older branches.
   `version.php` and `.github/workflows/ci.yml` **diverge on purpose**: when a
   cherry-pick conflicts there, keep each branch's own values.
-- Release strings are `v<major>.<minor>-r<N>` (`v4.5-r1`, `v5.1-r1`,
-  `v5.2-r1`), `N` counted per branch, and `$plugin->release` carries the same
-  string as the tag. A tag triggers the moodle.org release workflow, so
-  none is pushed without the owner's instruction.
+- Release strings are `v<major>.<minor>.0.<N>` (`v4.5.0.3`, `v5.1.0.4`,
+  `v5.2.0.4`), `N` counted per branch and continued from the older
+  `v<major>.<minor>-r<N>` tags, which stay as they are (Composer rejects them);
+  `$plugin->release` carries the same string as the tag. A tag triggers the
+  moodle.org and CAMP release workflows, so none is pushed without the owner's
+  instruction.
 - **`$plugin->version` is a number per branch, in the namespace of its Moodle version**
   (the pattern Boost Union uses). moodle.org needs a different number for each
   Moodle-specific release and ignores `$plugin->release`. The first eight digits are the
@@ -223,9 +226,31 @@ One branch per Moodle version, in the Boost Union style:
   permutation), affinity values, and per-group (id, seats, current count,
   existing-member set). Adding an allocator input without adding it to
   `compute_fingerprint()` reopens the silently-different-plan hole the review
-  caught. Apply and the adhoc task refuse on mismatch — the task must NOT
+  caught. A change to the allocator itself moves no input, so the fingerprint
+  also covers `allocator::VERSION`: raise it whenever the same inputs give
+  another plan (`allocator_test` holds a digest of its plans per version and
+  fails otherwise). Apply and the adhoc task refuse on mismatch — the task must NOT
   throw on mismatch: core retries a failing adhoc task up to its attempt
   limit (12), and it would fail the same way each time.
+- **A script draws only the answer to its last request.** `preview.js` (`state.load`,
+  raised by a shuffle), `audit.js` (`state.request`) and `rules.js`
+  (`state.searchrequest`, `state.renders`) number their requests and check the
+  number after every await before drawing, storing or reporting; a busy flag
+  that ignores the newer request is the defect this replaced. `rules.js`
+  replaces its rows on every change, so each action that removes or disables its
+  own control passes `render()` where the keyboard goes. Held by
+  `tests/local/client_source_test.php`, which reads the sources.
+- **A control that works keeps the focus.** A browser drops the focus of a control
+  that is disabled, hidden or removed onto `<body>`. `preview.js` marks its buttons with
+  `aria-disabled` (`setBusy()`, `onPress()`) and never sets `disabled` on a pressed one;
+  where the answer removes the control (the last page of groups, a page link or the last
+  "show more" of the log), the script asks where the focus is **before** the swap and moves it
+  to the first group or member brought, only if the control had it. Those targets carry
+  `tabindex="-1"`. Same test file.
+- **The preview's footer never wraps**: core's sticky footer is one line high with the
+  overflow hidden. Each button of `footer_actions` has a short label below 768 px, its full
+  label as `aria-label`, and the row scrolls when even those do not fit. A new button there
+  needs both labels. The bulk edit footer shares the row's class (`tests/local/preview_layout_test.php`).
 - **Interrupted applies resume via seed-stamped invisibility**: every
   recompute (counts, existing sets, the ignore-grouped exclusion) skips
   memberships stamped `component='local_groupdist' AND itemid = <this seed>`,
@@ -364,7 +389,8 @@ One branch per Moodle version, in the Boost Union style:
   them. Their rule values still count: an apart value they hold is held by each
   of their groups, and a together cluster with their composite value prefers
   their group, at the priority of the highest together rule (an apart rule above
-  it outranks the pull, one below it yields). Members who are not candidates (the
+  it outranks the pull, one below it yields). Right after the pull, and before
+  any lower rule, comes whether the group takes the whole cluster. Members who are not candidates (the
   role or cohort filter left them out) are not considered. Until then the option
   meant "may be added to further groups", and the cluster and single paths
   disagreed about a member already in the chosen group.
@@ -407,7 +433,11 @@ One branch per Moodle version, in the Boost Union style:
   rule never ejects a member from a together cluster. The ideal the preview and
   the audit's "Why here?" show is the value's holders over the number of
   destination groups, computed in `get_preview::build_balance_stats()` and
-  `auditreader::plan_explanations()`; change both together. The balance line
+  `auditreader::plan_explanations()`; change both together, except in whom they
+  count: the preview counts the candidates a group keeps
+  (`kept_candidates()`, ignore-grouped off) for every rule, as the allocator does
+  (a keep-apart card counts only the repeats the run adds), and the log
+  counts the members the run allocated alone (owner's decision, 2025100632). The balance line
   needs the whole run's rows, so it forces the audit's full peer scan like a
   keep-apart rule does.
 - **A grade source (`grade_<itemid>`) is the third spread kind, numeric, and
@@ -434,7 +464,7 @@ One branch per Moodle version, in the Boost Union style:
   masking reads that alone, because a deleted item must still show the recorded
   grades to a reader who may see grades. The averages live in
   `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
-  both together.
+  both together, with the same difference in whom they count.
 - **One rule for "may this user preview or apply these options"**:
   `local/access.php`. `refused_option()` (rules through `may_rule_on()`, the
   role against `get_roles()`, the cohort through `cohort_get_cohort()`) is what
@@ -722,9 +752,19 @@ One branch per Moodle version, in the Boost Union style:
   row whose account is `deleted = 1` holds nothing, as in the reader, and the
   run is written only when a value was erased.
   A SPLIT value is the keep-together values joined with `' / '`, compared as
-  a tuple: each part held apart does not keep it.
+  a tuple: each part held apart does not keep it. The warning also stores
+  `parts`, one `rule` and `value` each, so that both readers word them as their
+  sources do; an erasure compares them and removes them with the value. A value
+  is a person's free text: never split a joined text back into values, and key
+  a combination through `allocator::join_values()`, which escapes its separator. A run logged before
+  2025100632 has none and reads as its joined text.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
+- **A membership the plugin stamped is restored by the plugin.** Core calls
+  `local_groupdist_restore_group_member()` (`lib.php`) for each row of this component and
+  takes a missing function, or null, as "restored", so the row is lost in silence: the
+  function returns `groups_add_member()`'s own boolean. The item id is the seed and is kept,
+  so the seed is spent in the copy even when the log did not travel.
 - **Restore remaps what it can and marks the rest.** A group rule source is
   rewritten to the restored group, or marked `unresolved`; a grade rule is
   always unresolved (grade item ids are not mapped), profile and cohort rules
@@ -774,7 +814,11 @@ One branch per Moodle version, in the Boost Union style:
   memberships the applier writes. Those are core rows stamped
   `component='local_groupdist'`, which core_group's provider skips (it handles
   the empty component only), so the provider links `core_group` and calls its
-  helpers with the plugin's component, the `enrol_meta` pattern. A new user
+  helpers with the plugin's component, the `enrol_meta` pattern. The messages of
+  those groups' conversations are core_group's to export only for the
+  memberships it exports, so `export_user_data()` calls
+  `core_message`'s `export_conversations()` for each stamped one, and the
+  metadata links `core_message`. A new user
   preference means extending BOTH lib.php and the privacy provider; a new core
   write stamped with the component means a new subsystem link.
 - **Native user columns are sources only where core shows them.** Department

@@ -21,7 +21,9 @@
     by the preview AMD module, button enabled once the first page loaded and
     plans at least one membership), the "Shuffle again" button under the
     random order (the preview AMD module draws a new seed and reloads the
-    plan), back form and cancel link.
+    plan), back form and cancel link. Core's footer is one line high and clips
+    what wraps, so below 768 px each button shows a short label; its full label
+    is its accessible name at every width.
 
     Context variables required for this template:
     * applyurl - the apply endpoint
@@ -43,20 +45,24 @@
         ]
     }
 }}
-<div class="d-flex flex-wrap align-items-center gap-2 w-100">
+<div class="d-flex flex-nowrap align-items-center w-100 local-groupdist-footeractions">
     <form method="post" action="{{applyurl}}" class="d-inline mb-0">
         {{#fields}}
         <input type="hidden" name="{{name}}" value="{{value}}">
         {{/fields}}
         <input type="hidden" name="sesskey" value="{{sesskey}}">
         <input type="hidden" name="fingerprint" value="" data-region="fingerprint">
-        <button type="submit" class="btn btn-primary" data-action="apply" disabled>
-            {{#str}} applydistribution, local_groupdist {{/str}}
+        <button type="submit" class="btn btn-primary" data-action="apply"
+                aria-label="{{#str}} applydistribution, local_groupdist {{/str}}" disabled>
+            <span class="d-none d-md-inline">{{#str}} applydistribution, local_groupdist {{/str}}</span>
+            <span class="d-md-none">{{#str}} applyshort, local_groupdist {{/str}}</span>
         </button>
     </form>
     {{#canreshuffle}}
-    <button type="button" class="btn btn-secondary" data-action="reshuffle" disabled>
-        {{#str}} reshuffle, local_groupdist {{/str}}
+    <button type="button" class="btn btn-secondary" data-action="reshuffle"
+            aria-label="{{#str}} reshuffle, local_groupdist {{/str}}" disabled>
+        <span class="d-none d-md-inline">{{#str}} reshuffle, local_groupdist {{/str}}</span>
+        <span class="d-md-none">{{#str}} reshuffleshort, local_groupdist {{/str}}</span>
     </button>
     {{/canreshuffle}}
     <form method="post" action="{{backurl}}" class="d-inline mb-0">
@@ -65,7 +71,10 @@
         {{/fields}}
         <input type="hidden" name="sesskey" value="{{sesskey}}">
         <input type="hidden" name="back" value="1">
-        <button type="submit" class="btn btn-secondary">{{#str}} backadjust, local_groupdist {{/str}}</button>
+        <button type="submit" class="btn btn-secondary" aria-label="{{#str}} backadjust, local_groupdist {{/str}}">
+            <span class="d-none d-md-inline">{{#str}} backadjust, local_groupdist {{/str}}</span>
+            <span class="d-md-none">{{#str}} backadjustshort, local_groupdist {{/str}}</span>
+        </button>
     </form>
     <a href="{{cancelurl}}" class="btn btn-secondary">{{#str}} cancel, core {{/str}}</a>
 </div>

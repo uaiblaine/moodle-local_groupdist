@@ -1,0 +1,1 @@
+s/"groupid \{\$insql\} AND \(component <> 'local_groupdist' OR itemid <> :exseed\)",\n(\s+)\$params \+ \['exseed' => \$options->seed\],\n(\s+)'',\n(\s+)'id, groupid, userid'\n(\s+)\);\n(\s+)foreach \(\$rows as/"groupid {\$insql}",\n$1\$params,\n$2'',\n$3'id, groupid, userid'\n$4);\n$5foreach (\$rows as/s;

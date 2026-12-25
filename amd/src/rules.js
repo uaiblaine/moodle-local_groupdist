@@ -20,8 +20,14 @@
  * Each row picks a type first (profile field, cohort, course group or grade
  * item). A grade item is offered only when the server listed some (the reader
  * may read every grade), and only the "Balance across groups" mode applies to
- * it: picking the type selects that mode and the other two stay listed but
+ * it: picking the type selects that mode and the others stay listed but
  * disabled. The server refuses a grade source with any other mode.
+ *
+ * The "Suited group" mode opens a second line on the row: which answer needs
+ * something, and which group custom field says that a group has it. It is
+ * listed disabled when the groups have no such field. A row of it left half
+ * filled is still sent, so that the server can say which one it is.
+ *
  * Cohorts are a bounded menu on small platforms and a debounced search
  * (local_groupdist_search_cohorts) beyond the menu limit, so thousands of
  * cohorts are never enumerated into the page. Course groups follow the same
@@ -64,7 +70,28 @@ const SELECTORS = {
     SOURCESTATUS: '[data-region="sourcestatus"]',
     SOURCEPICK: '[data-region="sourcepick"]',
     CLEARSOURCE: '[data-action="clearsource"]',
+    ANSWER: '[data-action="answer"]',
+    CHOICE: '[data-choice]',
 };
+
+/** @var {Object} Input name of each rule key; options::POST_NAMES reads the same names. */
+const INPUTNAMES = {
+    source: 'affinityrulesources',
+    mode: 'affinityrulemodes',
+};
+
+/** @var {Object} The names only a suited rule posts. */
+const SUITEDINPUTNAMES = {
+    answer: 'affinityruleanswers',
+    negate: 'affinityrulenegates',
+    unanswered: 'affinityruleunanswered',
+    feature: 'affinityrulefeatures',
+    without: 'affinityrulewithouts',
+    must: 'affinityrulemusts',
+};
+
+/** @var {Object} A suited rule nobody has filled yet; every rule of the state carries these keys. */
+const SUITEDDEFAULTS = {answer: '', negate: false, unanswered: false, feature: 0, without: false, must: false};
 
 /** @var {Object} Search web service per source kind. */
 const SEARCHMETHOD = {
@@ -89,6 +116,12 @@ const ROWLABELS = [
     {key: 'rulemovedown', name: 'movedownlabel'},
     {key: 'ruledelete', name: 'deletelabel'},
     {key: 'rulesearchresults', name: 'resultslabel'},
+    {key: 'rulenegatelabel', name: 'negatelabel'},
+    {key: 'ruleanswerlabel', name: 'answerlabel'},
+    {key: 'rulewithlabel', name: 'withlabel'},
+    {key: 'rulefeaturelabel', name: 'featurelabel'},
+    {key: 'rulemustlabel', name: 'mustlabel'},
+    {key: 'ruleunansweredlabel', name: 'unansweredlabel'},
 ];
 
 // Placeholder passed to getString() once at init and replaced by each group's
@@ -104,6 +137,7 @@ const state = {
     groups: [],
     groupsearch: false,
     grades: [],
+    features: [],
     destinations: [],
     destinationblocked: '',
     courseid: 0,
@@ -134,15 +168,14 @@ const syncInputs = () => {
         if (rule.source === '') {
             return;
         }
-        const source = document.createElement('input');
-        source.type = 'hidden';
-        source.name = 'affinityrulesources[' + index + ']';
-        source.value = rule.source;
-        const mode = document.createElement('input');
-        mode.type = 'hidden';
-        mode.name = 'affinityrulemodes[' + index + ']';
-        mode.value = rule.mode;
-        region.append(source, mode);
+        const names = rule.mode === 'suited' ? {...INPUTNAMES, ...SUITEDINPUTNAMES} : INPUTNAMES;
+        Object.entries(names).forEach(([key, name]) => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name + '[' + index + ']';
+            input.value = typeof rule[key] === 'boolean' ? Number(rule[key]) : rule[key];
+            region.append(input);
+        });
         index++;
     });
 };
@@ -225,6 +258,42 @@ const optionsFor = (rule) => {
         // filter is on or off, no candidate being placed holds its value.
         disabled: isDestination(option.value) && option.value !== rule.source,
     }));
+};
+
+/**
+ * The answers the row's field can hold, decorated for its answer menu.
+ *
+ * @param {Object} rule The rule the row represents.
+ * @returns {Array} Option objects; empty when the answer is typed.
+ */
+const answersFor = (rule) => {
+    const field = rule.kind === 'field' && state.fields.find((option) => option.value === rule.source);
+    return ((field && field.answers) || []).map((answer) => ({...answer, selected: answer.value === rule.answer}));
+};
+
+/**
+ * What the second line of a suited row needs.
+ *
+ * @param {Object} rule The rule the row represents.
+ * @returns {Object} The template context of the line.
+ */
+const suitedContext = (rule) => {
+    const answers = answersFor(rule);
+    return {
+        ismember: rule.kind === 'cohort' || rule.kind === 'group',
+        negate: rule.negate,
+        answers,
+        hasanswers: answers.length > 0,
+        answer: rule.answer,
+        without: rule.without,
+        features: state.features.map((feature) => ({
+            value: feature.id,
+            label: feature.label,
+            selected: feature.id === rule.feature,
+        })),
+        must: rule.must,
+        unanswered: rule.unanswered,
+    };
 };
 
 /**
@@ -335,6 +404,45 @@ const closeResults = () => {
 };
 
 /**
+ * Wire the second line of a suited row, when it has one.
+ *
+ * None of its controls changes what the row shows, so none of them redraws it:
+ * the menus keep their own choice and the typed answer its caret.
+ *
+ * @param {Element} row The row element.
+ * @param {Number} index The rule index the row represents.
+ */
+const wireSuited = (row, index) => {
+    row.querySelectorAll(SELECTORS.CHOICE).forEach((menu) => {
+        menu.addEventListener('change', () => {
+            state.rules[index][menu.dataset.choice] = menu.value === '1';
+            syncInputs();
+        });
+    });
+    const feature = row.querySelector('[data-action="feature"]');
+    if (feature) {
+        feature.addEventListener('change', () => {
+            state.rules[index].feature = parseInt(feature.value, 10) || 0;
+            syncInputs();
+        });
+    }
+    const answer = row.querySelector(SELECTORS.ANSWER);
+    if (answer) {
+        // A text box reports each keystroke with input, a menu its choice with change.
+        ['input', 'change'].forEach((name) => answer.addEventListener(name, () => {
+            state.rules[index].answer = answer.value;
+            syncInputs();
+        }));
+        answer.addEventListener('keydown', (event) => {
+            // Enter in a text input would press the form's first button, the preview.
+            if (event.key === 'Enter' && answer.tagName === 'INPUT') {
+                event.preventDefault();
+            }
+        });
+    }
+};
+
+/**
  * Wire one rendered row's controls to the state.
  *
  * @param {Element} row The row element.
@@ -345,8 +453,9 @@ const wireRow = (row, index) => {
         state.rules[index].kind = event.target.value;
         state.rules[index].source = '';
         state.rules[index].label = '';
+        state.rules[index].answer = '';
         if (event.target.value === 'grade') {
-            // The only mode a grade takes; the menu disables the other two.
+            // The only mode a grade takes; the menu disables the others.
             state.rules[index].mode = 'balance';
         }
         render();
@@ -355,6 +464,8 @@ const wireRow = (row, index) => {
     if (source) {
         source.addEventListener('change', (event) => {
             state.rules[index].source = event.target.value;
+            // An answer belongs to the field it was chosen for.
+            state.rules[index].answer = '';
             render();
         });
     }
@@ -385,6 +496,7 @@ const wireRow = (row, index) => {
         state.rules[index].mode = event.target.value;
         render();
     });
+    wireSuited(row, index);
     row.querySelector('[data-action="moveup"]').addEventListener('click', () => {
         move(index, index - 1, ['moveup', 'movedown']);
     });
@@ -488,6 +600,7 @@ const render = async(focus = null) => {
             index: index + 1,
             isapart: rule.mode === 'apart',
             isbalance: rule.mode === 'balance',
+            issuited: rule.mode === 'suited',
             notfirst: index > 0,
             isfirst: index === 0,
             islast: index === state.rules.length - 1,
@@ -502,6 +615,8 @@ const render = async(focus = null) => {
             together: rule.mode === 'together',
             apart: rule.mode === 'apart',
             balance: rule.mode === 'balance',
+            suited: rule.mode === 'suited' ? suitedContext(rule) : false,
+            hasfeatures: state.features.length > 0,
             options: optionsFor(rule),
         }
     )));
@@ -565,10 +680,13 @@ export const init = async() => {
     state.groups = JSON.parse(state.root.dataset.groups);
     state.groupsearch = state.root.dataset.groupsearch === '1';
     state.grades = JSON.parse(state.root.dataset.grades || '[]');
+    state.features = JSON.parse(state.root.dataset.features || '[]');
     state.destinations = JSON.parse(state.root.dataset.destinations).map((id) => 'group_' + id);
     state.courseid = parseInt(state.root.dataset.courseid, 10);
     state.maxrules = parseInt(state.root.dataset.maxrules, 10) || 10;
     state.rules = JSON.parse(state.root.dataset.rules).map((rule) => ({
+        ...SUITEDDEFAULTS,
+        ...rule,
         kind: kindOf(rule.source),
         source: rule.source,
         mode: rule.mode,
@@ -578,7 +696,7 @@ export const init = async() => {
     state.destinationblocked = await getString('rulegroupdestinationblocked', 'local_groupdist', NAMETOKEN);
 
     state.root.querySelector(SELECTORS.ADD).addEventListener('click', () => {
-        const rule = {kind: 'field', source: '', mode: 'together', label: ''};
+        const rule = {...SUITEDDEFAULTS, kind: 'field', source: '', mode: 'together', label: ''};
         state.rules.push(rule);
         render({rule, actions: ['kind']});
     });

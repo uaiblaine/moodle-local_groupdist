@@ -158,7 +158,7 @@ class fields {
      * it manually) is treated as unavailable rather than adopted.
      *
      * @param string $shortname The field shortname.
-     * @param string $type The expected field type (number, text).
+     * @param string $type The expected field type (number, text, checkbox).
      * @return field_controller|null The field controller.
      */
     private static function find_field(string $shortname, string $type): ?field_controller {
@@ -228,13 +228,12 @@ class fields {
             // Re-read fresh: the lock winner may have created the fields already.
             self::reset_field_cache();
             if (!self::get_seats_field()) {
-                self::create_field(self::SHORTNAME_SEATS, 'number', get_string('fieldseats', 'local_groupdist'), [
-                    'decimalplaces' => 0,
-                    'minimumvalue' => 0,
-                    'maximumvalue' => '',
-                    'displaywhenzero' => '0',
-                    'fieldtype' => '',
-                ]);
+                self::create_field(
+                    self::SHORTNAME_SEATS,
+                    'number',
+                    get_string('fieldseats', 'local_groupdist'),
+                    self::whole_number_config()
+                );
             }
             if (!self::get_location_field()) {
                 self::create_field(self::SHORTNAME_LOCATION, 'text', get_string('fieldlocation', 'local_groupdist'), [
@@ -252,10 +251,66 @@ class fields {
     }
 
     /**
+     * Create the group feature fields the administrator chose, those that are missing.
+     *
+     * Runs when the setting is saved, and only then: unlike the two fields
+     * above, one the administrator deletes later stays deleted. A field already
+     * using the shortname is left as it is. Same lock and same language rule
+     * as {@see self::ensure_fields_exist()}.
+     *
+     * @return void
+     */
+    public static function create_chosen_features(): void {
+        global $CFG;
+
+        $chosen = array_filter(explode(',', (string) get_config('local_groupdist', 'featurefields')));
+        $chosen = array_intersect_key(features::PRESETS, array_flip($chosen));
+        if (!$chosen || during_initial_install()) {
+            return;
+        }
+
+        $lock = \core\lock\lock_config::get_lock_factory('local_groupdist')->get_lock('provisionfields', 10);
+        if (!$lock) {
+            return;
+        }
+        $previouslang = force_current_language($CFG->lang);
+        try {
+            self::reset_field_cache();
+            $names = features::preset_names();
+            foreach ($chosen as $key => $preset) {
+                if (self::find_field($preset['shortname'], $preset['type'])) {
+                    continue;
+                }
+                $config = ($preset['type'] === 'number') ? self::whole_number_config() : ['checkbydefault' => 0];
+                self::create_field($preset['shortname'], $preset['type'], $names[$key], $config);
+            }
+        } finally {
+            force_current_language($previouslang);
+            self::reset_field_cache();
+            $lock->release();
+        }
+    }
+
+    /**
+     * Type settings of a number field that counts people: whole and never negative.
+     *
+     * @return array The configdata entries.
+     */
+    private static function whole_number_config(): array {
+        return [
+            'decimalplaces' => 0,
+            'minimumvalue' => 0,
+            'maximumvalue' => '',
+            'displaywhenzero' => '0',
+            'fieldtype' => '',
+        ];
+    }
+
+    /**
      * Create one field inside the plugin's category, creating the category first if needed.
      *
      * @param string $shortname The field shortname.
-     * @param string $type The customfield type (number, text).
+     * @param string $type The customfield type (number, text, checkbox).
      * @param string $name The display name (resolved in the provisioning admin's language;
      *   stored once — custom field names are not translatable after creation).
      * @param array $typeconfig Type-specific configdata entries.
@@ -373,7 +428,9 @@ class fields {
     public static function delete_provisioned_fields(): void {
         self::reset_field_cache();
 
-        foreach ([self::SHORTNAME_SEATS => 'number', self::SHORTNAME_LOCATION => 'text'] as $shortname => $type) {
+        $provisioned = [self::SHORTNAME_SEATS => 'number', self::SHORTNAME_LOCATION => 'text']
+            + array_column(features::PRESETS, 'type', 'shortname');
+        foreach ($provisioned as $shortname => $type) {
             $field = self::find_field($shortname, $type);
             if ($field) {
                 api::delete_field_configuration($field);

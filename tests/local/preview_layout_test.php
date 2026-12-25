@@ -129,4 +129,16 @@ final class preview_layout_test extends \advanced_testcase {
         $this->assertSame('0.5rem', $narrow['padding-left']);
         $this->assertSame('0.5rem', $narrow['padding-right']);
     }
+
+    /**
+     * A rule's chip wraps: the sentence of a suited rule is longer than a phone is wide.
+     */
+    public function test_a_rule_chip_wraps(): void {
+        $selectors = '.local-groupdist-recap .badge, .local-groupdist-rulechips > .badge';
+        $this->assertSame('normal', $this->declarations($selectors)['white-space']);
+        foreach (['preview' => 'local-groupdist-recap', 'audit_detail' => 'local-groupdist-rulechips'] as $template => $class) {
+            $markup = file_get_contents(__DIR__ . "/../../templates/{$template}.mustache");
+            $this->assertStringContainsString($class, $markup);
+        }
+    }
 }

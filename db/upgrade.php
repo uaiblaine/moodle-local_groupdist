@@ -38,7 +38,7 @@ function xmldb_local_groupdist_upgrade(int $oldversion): bool {
 
     if ($oldversion < 2026100513) {
         // Warning values only participants deleted before this version held.
-        \local_groupdist\local\runlog::erase_orphan_warning_values_everywhere();
+        \local_groupdist\local\runlog::erase_orphan_values_everywhere();
         upgrade_plugin_savepoint(true, 2026100513, 'local', 'groupdist');
     }
 

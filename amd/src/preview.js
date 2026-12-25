@@ -122,19 +122,21 @@ const addAlert = (region, message, level = 'warning') => {
  * template prints them with double stashes.
  *
  * @param {Array} rules The rulereport rows of the web service payload.
- * @returns {Promise<Array>} The same rows with moretext (and grade and table moretext) set.
+ * @returns {Promise<Array>} The same rows with moretext (and grade, table and offer moretext) set.
  */
 const addReportLabels = (rules) => Promise.all(rules.map(async(rule) => {
-    const [moretext, grademore, tablemore] = await Promise.all([
+    const [moretext, grademore, tablemore, offermore] = await Promise.all([
         rule.more > 0 ? getString('rulereportmore', 'local_groupdist', rule.more) : '',
         rule.grade && rule.grade.more > 0 ? getString('balancemoregroups', 'local_groupdist', rule.grade.more) : '',
         rule.table && rule.table.more > 0 ? getString('balancemoregroups', 'local_groupdist', rule.table.more) : '',
+        rule.offer && rule.offer.more > 0 ? getString('balancemoregroups', 'local_groupdist', rule.offer.more) : '',
     ]);
     return {
         ...rule,
         moretext,
         grade: rule.grade ? {...rule.grade, moretext: grademore} : rule.grade,
         table: rule.table ? {...rule.table, moretext: tablemore} : rule.table,
+        offer: rule.offer ? {...rule.offer, moretext: offermore} : rule.offer,
     };
 }));
 

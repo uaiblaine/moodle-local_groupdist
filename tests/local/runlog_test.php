@@ -481,7 +481,7 @@ final class runlog_test extends \advanced_testcase {
 
         // Control: the other two holders active, the value stays and the run is not written.
         $writes = $DB->perf_get_writes();
-        runlog::erase_orphan_warning_values([$runid]);
+        runlog::erase_orphan_values([$runid]);
         $this->assertSame($writes, $DB->perf_get_writes());
         $this->assertSame(['Olinda'], $values());
 
@@ -534,7 +534,7 @@ final class runlog_test extends \advanced_testcase {
         $DB->set_field('local_groupdist_run_user', 'valuesjson', '', ['runid' => $runids[0]]);
         $this->assertSame(['Olinda'], $value($runids[0]));
 
-        runlog::erase_orphan_warning_values_everywhere();
+        runlog::erase_orphan_values_everywhere();
         $this->assertSame([''], $value($runids[0]));
         $this->assertSame(['Olinda'], $value($runids[1]));
     }
@@ -661,7 +661,7 @@ final class runlog_test extends \advanced_testcase {
             'valuesjson' => json_encode(['A', 'B / C']),
         ]);
 
-        runlog::erase_orphan_warning_values([$runid]);
+        runlog::erase_orphan_values([$runid]);
 
         $warnings = json_decode($DB->get_field('local_groupdist_run', 'warningsjson', ['id' => $runid]), true);
         $erased = $split + ['value' => '', 'erased' => true];

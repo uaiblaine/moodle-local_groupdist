@@ -37,6 +37,13 @@ class allocation {
     public array $warnings = [];
 
     /**
+     * @var array Suited rule index => group id => array with 'needed' (new members
+     *   who need what the rule asks for) and 'unsuited' (those of them the group
+     *   does not serve). Groups that received nobody who needs it are absent.
+     */
+    public array $suited = [];
+
+    /**
      * Total number of memberships this allocation would create.
      *
      * @return int The count.

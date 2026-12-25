@@ -93,4 +93,41 @@ final class options_test extends \advanced_testcase {
         unset($_POST['affinityrulesources'], $_POST['affinityrulemodes']);
         $this->assertSame([], options::rules_from_post());
     }
+
+    /**
+     * What the preview's footer posts is what the next request reads, suited rules included.
+     */
+    public function test_the_rules_survive_the_post(): void {
+        $this->resetAfterTest();
+        $rules = [
+            ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER],
+            [
+                'source' => 'profile_7',
+                'mode' => options::AFFINITY_SUITED,
+                'answer' => 'Car & <van>',
+                'negate' => true,
+                'unanswered' => false,
+                'feature' => 31,
+                'without' => true,
+                'must' => false,
+            ],
+            ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+        ];
+        $options = options::from_array(['seed' => 1, 'affinityrules' => $rules]);
+        foreach ($options->rules_to_post() as $field) {
+            $this->assertSame(1, preg_match('/^(\w+)\[(\d+)\]$/', $field['name'], $matches));
+            $_POST[$matches[1]][$matches[2]] = (string) $field['value'];
+            $posted[] = $matches[1];
+        }
+        try {
+            $this->assertSame($rules, options::from_array([
+                'seed' => 1,
+                'affinityrules' => options::rules_from_post(),
+            ])->affinityrules->to_array());
+        } finally {
+            foreach (array_unique($posted) as $name) {
+                unset($_POST[$name]);
+            }
+        }
+    }
 }

@@ -693,7 +693,7 @@ class get_preview extends external_api {
                 ];
                 continue;
             }
-            // The figures count the kept participants, so the count without a value does too.
+            // The figures are of the groups' members, placed and kept: the warning counts the placed ones without a value.
             $missing = ($novalue[$i] ?? 0) + count(array_filter($kept, function (int $userid) use ($distribution, $i): bool {
                 return trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? '')) === '';
             }));

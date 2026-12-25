@@ -236,7 +236,8 @@ class allocator {
      * each of their groups, and a cluster sharing their composite together
      * value prefers their groups. What they use of a feature is already taken
      * out of the 'left' the caller gives, together with every other member's.
-     * The no-value warnings count the users being placed only.
+     * The no-value warnings count neither the kept users nor the ones left
+     * without a group: their text says "were allocated".
      *
      * @param array $state Group state, modified in place.
      * @param array $userids Ordered ids of the candidates to place.
@@ -297,28 +298,6 @@ class allocator {
         $num = function (int $ruleindex, int $userid) use ($numbers): ?int {
             return $numbers[$ruleindex][$userid] ?? null;
         };
-
-        // Per-rule no-value warnings (informative; empty values never constrain).
-        // Whoever is outside the cohort or group of a suited rule has answered: they do not belong to it.
-        foreach ($rules as $i => $rule) {
-            if (isset($suited[$i]) && ruleset::is_membership_source($rule['source'])) {
-                continue;
-            }
-            $missing = 0;
-            foreach ($userids as $userid) {
-                if ($val($i, $userid) === '') {
-                    $missing++;
-                }
-            }
-            if ($missing > 0) {
-                $assumed = isset($suited[$i]) && $rule['unanswered'];
-                $result->warnings[] = [
-                    'type' => $assumed ? self::WARNING_ASSUMED : self::WARNING_NOVALUE,
-                    'rule' => $i,
-                    'count' => $missing,
-                ];
-            }
-        }
 
         // The kept users' spread values count in their groups from the start,
         // and their composite together values say which groups a cluster prefers.
@@ -409,8 +388,10 @@ class allocator {
         // Contradiction scan: a pair inside one cluster sharing an apart value.
         // The composite binds every pair through the highest-priority together
         // rule; comparing that against the apart rule's position decides. A
-        // balance rule never contradicts a cluster: the cluster is placed
-        // whole and its members count toward the balance where it lands.
+        // balance rule takes no member out of a cluster, so it is not scanned.
+        // Listed above the together rules it can still split one that another
+        // group would take whole: its cost ranks the groups before the fit
+        // does ({@see self::place_cluster()}).
         $ejected = [];
         if ($clusters && $apartidx) {
             $mintogether = $togetheridx[0];
@@ -494,6 +475,29 @@ class allocator {
                 self::improve_grade($state, $i, $where, $num, $signature);
             }
         }
+
+        /* Per-rule no-value warnings, ahead of the others (informative; empty
+           values never constrain). A rule that takes a missing answer for a yes
+           was applied to everybody without one, placed or not. Whoever is
+           outside the cohort or group of a suited rule has answered: they do
+           not belong to it. */
+        $placed = array_diff($userids, $result->unassigned);
+        $novalue = [];
+        foreach ($rules as $i => $rule) {
+            if (isset($suited[$i]) && ruleset::is_membership_source($rule['source'])) {
+                continue;
+            }
+            $assumed = isset($suited[$i]) && $rule['unanswered'];
+            $missing = array_filter($assumed ? $userids : $placed, fn(int $userid): bool => $val($i, $userid) === '');
+            if ($missing) {
+                $novalue[] = [
+                    'type' => $assumed ? self::WARNING_ASSUMED : self::WARNING_NOVALUE,
+                    'rule' => $i,
+                    'count' => count($missing),
+                ];
+            }
+        }
+        $result->warnings = array_merge($novalue, $result->warnings);
 
         ksort($violations);
         foreach ($violations as $i => $byvalue) {

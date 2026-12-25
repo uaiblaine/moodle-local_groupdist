@@ -308,7 +308,7 @@ final class group_settings_form_test extends \advanced_testcase {
         [$course] = $this->setup_course();
         set_config('formatstringstriptags', 0);
 
-        foreach (['Ana & Bruno' => 'Ana &amp; Bruno', 'Turma <3 anos' => 'Turma '] as $name => $attribute) {
+        foreach (['Ana & Bruno' => 'Ana &amp; Bruno', 'Turma <3 anos' => 'Turma &lt; 3 anos'] as $name => $attribute) {
             $group = $this->getDataGenerator()->create_group(['courseid' => $course->id, 'name' => $name]);
             $this->make_group_picture($course, $group);
 

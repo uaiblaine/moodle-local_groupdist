@@ -80,7 +80,8 @@ class apply_distribution extends \core\task\adhoc_task {
      * - the teacher may no longer apply these options there
      *   ({@see access::may_apply()}, the decision apply.php took when it queued
      *   the task: the capability, every rule's source, the role and the cohort);
-     * - the fingerprint no longer matches (the course changed since the preview).
+     * - the fingerprint no longer matches (the course changed, or the
+     *   plugin was updated with another allocator, since the preview).
      *
      * Another apply of the course holding the lock is not a refusal: the task
      * asks core to run it again later ({@see self::LOCK_RETRY_DELAY}), or on 4.5,
@@ -135,8 +136,8 @@ class apply_distribution extends \core\task\adhoc_task {
             if ($distribution->fingerprint !== $data['fingerprint']) {
                 // Non-zero only when an earlier attempt of this task wrote some members before dying.
                 $kept = runlog::abort($runid);
-                mtrace('local_groupdist: fingerprint mismatch — enrolments or groups changed since the preview. '
-                    . "Nothing more was written ({$kept} memberships from an earlier attempt were kept); "
+                mtrace('local_groupdist: fingerprint mismatch — enrolments or groups changed, or the plugin was updated, '
+                    . "since the preview. Nothing more was written ({$kept} memberships from an earlier attempt were kept); "
                     . 'the distribution must be previewed again.');
                 $body = $kept
                     ? get_string('applymessagestalepartialbody', 'local_groupdist', $kept)

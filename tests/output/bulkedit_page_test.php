@@ -148,7 +148,7 @@ final class bulkedit_page_test extends \advanced_testcase {
         fields::reset_field_cache();
 
         $this->assertSame('Ana & Bruno', bulkedit_page::build_row($ampersand, [], [], 0)['name']);
-        $this->assertSame('Turma ', bulkedit_page::build_row($angled, [], [], 0)['name']);
+        $this->assertSame('Turma < 3 anos', bulkedit_page::build_row($angled, [], [], 0)['name']);
         $labels = array_column(bulkedit_page::get_field_columns(), 'label', 'shortname');
         $this->assertSame('Vagas & Lugares', $labels[fields::SHORTNAME_SEATS]);
     }

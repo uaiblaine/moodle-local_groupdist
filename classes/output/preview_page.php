@@ -136,7 +136,7 @@ class preview_page implements \renderable, \templatable {
 
         return [
             'recap' => $recap,
-            'groupcount' => count($options->groupids),
+            'nothingsavedlabel' => get_string('previewnothingsaved', 'local_groupdist', count($options->groupids)),
             'optionsjson' => json_encode($options->to_array()),
         ];
     }

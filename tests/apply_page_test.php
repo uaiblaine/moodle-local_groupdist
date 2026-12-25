@@ -397,4 +397,56 @@ final class apply_page_test extends \advanced_testcase {
             $_POST = [];
         }
     }
+
+    /**
+     * A plan previewed before an upgrade that changed the allocator is refused:
+     * nothing in the course changed, yet the plan the teacher confirmed is no
+     * longer the one the inputs give. The same POST under the fingerprint the
+     * plugin computes now is applied (control).
+     *
+     * Changes that must make it fail: leaving allocator::VERSION out of the
+     * fingerprint.
+     *
+     * @return void
+     */
+    public function test_a_preview_from_before_an_allocator_change_is_refused(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $group, , $post] = $this->make_post();
+        $options = options::from_array($this->unflatten($post));
+        $distribution = distribution::build($options, \core\context\course::instance($course->id));
+        $before = $this->fingerprint_without_version($distribution);
+
+        $this->post_apply(['fingerprint' => $before] + $post);
+        $this->assertSame(0, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(0, $DB->count_records('groups_members', ['groupid' => $group->id]));
+
+        $this->post_apply($post);
+        $this->assertSame(1, $DB->count_records('local_groupdist_run', ['courseid' => $course->id]));
+        $this->assertSame(2, $DB->count_records('groups_members', ['groupid' => $group->id]));
+    }
+
+    /**
+     * The fingerprint a plan had before the allocator's version was part of it.
+     *
+     * @param distribution $distribution The distribution.
+     * @return string The sha256 of the inputs alone.
+     */
+    private function fingerprint_without_version(distribution $distribution): string {
+        $users = [];
+        foreach ($distribution->users as $user) {
+            $part = [(int) $user->id, (string) $user->lastname, (string) $user->firstname, (string) $user->idnumber];
+            for ($i = 0; $i < $distribution->options->affinityrules->count(); $i++) {
+                $part[] = trim((string) ($user->{'affinity' . $i} ?? ''));
+            }
+            $users[] = $part;
+        }
+        $groups = [];
+        foreach ($distribution->groups as $group) {
+            $existing = array_map('intval', array_keys($group['existing']));
+            sort($existing);
+            $groups[] = [$group['id'], $group['seats'], $group['current'], $existing];
+        }
+        return hash('sha256', json_encode([$users, $groups]));
+    }
 }

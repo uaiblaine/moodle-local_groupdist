@@ -42,7 +42,8 @@
     * selectedcount, hasselected - how many groups are selected, and whether any
     * allcount - how many groups "All groups" lists
     * pagesize, pagesizes - the page size, and the offered ones (size, selected)
-    * seatslabel - stored display name of the seats field
+    * legendnoseatslabel, legendoverlabel - the two legend texts, built from the stored display name
+      of the seats field
     * seatsshortname - shortname of the seats field
     * shown - comma-separated keys of the columns shown
     * defaultkeys - comma-separated keys of the default columns
@@ -82,7 +83,8 @@
         "allcount": 12,
         "pagesize": 50,
         "pagesizes": [{"size": 30, "selected": false}, {"size": 50, "selected": true}, {"size": 100, "selected": false}],
-        "seatslabel": "Seats",
+        "legendnoseatslabel": "\"Seats\" not set",
+        "legendoverlabel": "members above \"Seats\"",
         "seatsshortname": "groupdist_seats",
         "shown": "group,idnumber,members,cf4",
         "defaultkeys": "group,idnumber,members,cf4",
@@ -346,8 +348,8 @@
             </button>
         </span>
         <span class="local-groupdist-legend">
-            <span><span class="local-groupdist-swatch local-groupdist-swatch-warning"></span> {{#str}} legendnoseats, local_groupdist, {{seatslabel}} {{/str}}</span>
-            <span><span class="local-groupdist-swatch local-groupdist-swatch-danger"></span> {{#str}} legendover, local_groupdist, {{seatslabel}} {{/str}}</span>
+            <span><span class="local-groupdist-swatch local-groupdist-swatch-warning"></span> {{legendnoseatslabel}}</span>
+            <span><span class="local-groupdist-swatch local-groupdist-swatch-danger"></span> {{legendoverlabel}}</span>
             <span>
                 <span class="local-groupdist-legendmark local-groupdist-rowmark" aria-hidden="true">{{#pix}} t/edit, core {{/pix}}</span>
                 {{#str}} legenddirty, local_groupdist {{/str}}
@@ -419,16 +421,22 @@
             </tbody>
         </table>
         <p class="local-groupdist-tablenote" data-region="tablenote">{{#str}} loadingrows, local_groupdist {{/str}}</p>
+        <button type="button" class="btn btn-outline-secondary local-groupdist-retryload" data-action="retryload" hidden>
+            {{#str}} loadingretry, local_groupdist {{/str}}
+        </button>
     </div>
 
     {{!
         The Design System's bulk dock (data-report.md, "Bulk dock", D133 to D135):
         present only while rows of the page on screen are selected, sticky above
         core's sticky footer, whose height bulkedit.js measures into --lgd-footer-h.
+        The status before it announces the count: a live region inside the dock
+        is hidden when the first row is selected, and would say nothing then.
     }}
+    <span class="visually-hidden" role="status" data-region="selectionstatus"></span>
     <div class="local-groupdist-dock" role="region" aria-label="{{#str}} docklabel, local_groupdist {{/str}}"
          data-region="dock" hidden>
-        <span class="local-groupdist-dockcount" data-region="dockcount" aria-live="polite"></span>
+        <span class="local-groupdist-dockcount" data-region="dockcount"></span>
         <div class="local-groupdist-dockactions">
             <button type="button" class="btn btn-outline-secondary" data-action="clearselection">
                 {{#str}} clearselection, local_groupdist {{/str}}

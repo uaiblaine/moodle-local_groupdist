@@ -169,10 +169,12 @@ One branch per Moodle version, in the Boost Union style:
 - A fix lands on `main` first and is cherry-picked to the older branches.
   `version.php` and `.github/workflows/ci.yml` **diverge on purpose**: when a
   cherry-pick conflicts there, keep each branch's own values.
-- Release strings are `v<major>.<minor>-r<N>` (`v4.5-r1`, `v5.1-r1`,
-  `v5.2-r1`), `N` counted per branch, and `$plugin->release` carries the same
-  string as the tag. A tag triggers the moodle.org release workflow, so
-  none is pushed without the owner's instruction.
+- Release strings are `v<major>.<minor>.0.<N>` (`v4.5.0.3`, `v5.1.0.4`,
+  `v5.2.0.4`), `N` counted per branch and continued from the older
+  `v<major>.<minor>-r<N>` tags, which stay as they are (Composer rejects them);
+  `$plugin->release` carries the same string as the tag. A tag triggers the
+  moodle.org and CAMP release workflows, so none is pushed without the owner's
+  instruction.
 - **`$plugin->version` is a number per branch, in the namespace of its Moodle version**
   (the pattern Boost Union uses). moodle.org needs a different number for each
   Moodle-specific release and ignores `$plugin->release`. The first eight digits are the

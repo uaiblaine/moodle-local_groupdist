@@ -63,7 +63,7 @@
         "clearurl": "https://example.com/local/groupdist/audit.php?id=2&run=7",
         "courseid": 2,
         "runid": 7,
-        "counter": "8 of 42 groups - 431 participants",
+        "counter": "Showing 1 to 8 of 42 groups - 431 participants",
         "hassections": true,
         "pagingbar": "<nav></nav>",
         "configjson": "{\"runid\":7}",
@@ -180,7 +180,7 @@
         {{> local_groupdist/audit_sections }}
     </div>
 
-    <div data-region="empty" class="alert alert-info" role="status" {{#hassections}}hidden{{/hassections}}>
+    <div data-region="empty" class="alert alert-info" role="status" tabindex="-1" {{#hassections}}hidden{{/hassections}}>
         {{#str}} auditnomatches, local_groupdist {{/str}}
     </div>
 

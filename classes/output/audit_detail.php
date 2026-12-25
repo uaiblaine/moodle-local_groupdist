@@ -177,16 +177,20 @@ class audit_detail implements \renderable, \templatable {
             $sections[] = $this->decorate_section($section);
         }
 
-        $shown = min($data['total'], ($this->page + 1) * $perpage);
+        $count = count($sections);
+        $counts = ['total' => $data['total'], 'members' => $data['matchingmembers']];
         return [
             'sections' => $sections,
             'hassections' => (bool) $sections,
             'sectiontotal' => $data['total'],
-            'counter' => get_string('auditcountergroups', 'local_groupdist', (object) [
-                'shown' => $shown,
-                'total' => $data['total'],
-                'members' => $data['matchingmembers'],
-            ]),
+            // The web service path builds the same line in amd/src/audit.js.
+            'counter' => self::holds_part($count, $data['total'])
+                ? get_string(
+                    'auditcountergroupsrange',
+                    'local_groupdist',
+                    (object) ($counts + self::page_range($this->page, $perpage, $count))
+                )
+                : get_string('auditcountergroups', 'local_groupdist', (object) ($counts + ['shown' => $count])),
             'pagingbar' => $output->render(new \core\output\paging_bar(
                 $data['total'],
                 $this->page,
@@ -211,17 +215,21 @@ class audit_detail implements \renderable, \templatable {
         $section = $this->reader->get_section_header($this->groupid);
         $section['members'] = $data['members'];
         $section['membertotal'] = $data['total'];
-        $section['shown'] = count($data['members']);
+        $count = count($data['members']);
+        $section['shown'] = $count;
 
-        $shown = min($data['total'], ($this->memberpage + 1) * $perpage);
+        $counts = ['total' => $data['total']];
         return [
             'sections' => [$this->decorate_section($section, false)],
             'hassections' => true,
             'sectiontotal' => 1,
-            'counter' => get_string('auditcountermembers', 'local_groupdist', (object) [
-                'shown' => $shown,
-                'total' => $data['total'],
-            ]),
+            'counter' => self::holds_part($count, $data['total'])
+                ? get_string(
+                    'auditcountermembersrange',
+                    'local_groupdist',
+                    (object) ($counts + self::page_range($this->memberpage, $perpage, $count))
+                )
+                : get_string('auditcountermembers', 'local_groupdist', (object) ($counts + ['shown' => $count])),
             'pagingbar' => $output->render(new \core\output\paging_bar(
                 $data['total'],
                 $this->memberpage,
@@ -233,6 +241,29 @@ class audit_detail implements \renderable, \templatable {
     }
 
     /**
+     * Whether a page holds some of the entries but not all, so its counter names the ones it holds.
+     *
+     * @param int $count How many entries the page holds.
+     * @param int $total How many there are.
+     * @return bool Whether the counter names a range.
+     */
+    private static function holds_part(int $count, int $total): bool {
+        return $count > 0 && $count < $total;
+    }
+
+    /**
+     * The positions of the first and last entries of a page, counted from one.
+     *
+     * @param int $page Zero-based page.
+     * @param int $perpage Entries per page.
+     * @param int $count How many entries the page holds.
+     * @return array Keys from and to.
+     */
+    private static function page_range(int $page, int $perpage, int $count): array {
+        return ['from' => $page * $perpage + 1, 'to' => $page * $perpage + $count];
+    }
+
+    /**
      * Add the presentation-only keys one section needs.
      *
      * @param array $section A section as returned by the reader.
@@ -240,7 +271,11 @@ class audit_detail implements \renderable, \templatable {
      * @return array The decorated section.
      */
     protected function decorate_section(array $section, bool $canpin = true): array {
-        return self::decorate_run_section($this->run, $section, $this->userquery, $canpin);
+        $section = self::decorate_run_section($this->run, $section, $this->userquery, $canpin);
+        // Built from the plain count here and printed with a double stash: the web service path
+        // builds the same label in amd/src/audit.js, since its returns carry no label.
+        $section['remaininglabel'] = get_string('auditshowmoremembers', 'local_groupdist', (int) $section['remaining']);
+        return $section;
     }
 
     /**

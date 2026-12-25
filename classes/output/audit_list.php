@@ -95,6 +95,7 @@ class audit_list implements \renderable, \templatable {
             foreach (array_values($rules) as $i => $rule) {
                 $chips[] = [
                     'index' => $i + 1,
+                    'mode' => options::mode_label((string) ($rule['mode'] ?? '')),
                     'apart' => ($rule['mode'] ?? '') === options::AFFINITY_APART,
                     'balance' => ($rule['mode'] ?? '') === options::AFFINITY_BALANCE,
                 ];

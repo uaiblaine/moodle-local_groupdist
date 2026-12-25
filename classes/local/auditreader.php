@@ -245,7 +245,7 @@ class auditreader {
                 : get_string('auditmaskedgrouplabel', 'local_groupdist');
         }
         $label = is_scalar($rule['label'] ?? null) ? (string) $rule['label'] : $source;
-        return plaintext::format($label, $this->context);
+        return plaintext::reformat($label, $this->context);
     }
 
     /**
@@ -611,8 +611,8 @@ class auditreader {
                        masked as a whole as soon as any of them is masked —
                        otherwise a value the reader may not see leaks here
                        while the same value stays hidden in the members list.
-                       Unmasked, it is formatted like every stored value. An
-                       erased value gets a sentence of its own, so the word
+                       Unmasked, each value reads as its rule's source shows it.
+                       An erased value gets a sentence of its own, so the word
                        standing for it never reads as a value. */
                     $message = match (true) {
                         $this->has_masked_together_rule() => get_string('warningsplit', 'local_groupdist', (object) [
@@ -621,7 +621,7 @@ class auditreader {
                         ]),
                         $erased => get_string('warningspliterased', 'local_groupdist', $count),
                         default => get_string('warningsplit', 'local_groupdist', (object) [
-                            'value' => plaintext::format($rawvalue, $this->context),
+                            'value' => $this->split_value($warning['parts'] ?? null, $rawvalue),
                             'count' => $count,
                         ]),
                     };
@@ -1239,6 +1239,33 @@ class auditreader {
         return array_map(function ($value): string {
             return is_scalar($value) ? trim((string) $value) : '';
         }, $values);
+    }
+
+    /**
+     * The display form of a split cluster's values.
+     *
+     * A run logged before the values were stored one by one, and a restored
+     * one whose list names anything but keep-together rules of this run, read
+     * as the joined text the warning stores beside them.
+     *
+     * @param mixed $parts The stored list of 'rule' and 'value' entries, if any.
+     * @param string $joined The stored values, joined.
+     * @return string The display value.
+     */
+    protected function split_value($parts, string $joined): string {
+        $shown = [];
+        foreach (is_array($parts) ? $parts : [] as $part) {
+            $ruleindex = is_array($part) ? ($part['rule'] ?? null) : null;
+            if (
+                !is_int($ruleindex)
+                || ($this->rules[$ruleindex]['mode'] ?? '') !== options::AFFINITY_TOGETHER
+                || !is_scalar($part['value'] ?? null)
+            ) {
+                return plaintext::format($joined, $this->context);
+            }
+            $shown[] = $this->display_value($ruleindex, trim((string) $part['value']));
+        }
+        return $shown ? implode(' / ', $shown) : plaintext::format($joined, $this->context);
     }
 
     /**

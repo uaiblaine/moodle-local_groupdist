@@ -28,13 +28,13 @@
     sample from.
 
     Context variables required for this template:
-    * groupcount - number of selected groups
+    * nothingsavedlabel - the "nothing has been saved yet" notice, built from the number of selected groups
     * optionsjson - JSON-encoded canonical options, consumed by the AMD module
     * recap - array of rows: label plus items (text, optional on flag)
 
     Example context (json):
     {
-        "groupcount": 42,
+        "nothingsavedlabel": "Preview of the distribution into 42 selected groups. Nothing has been saved yet.",
         "optionsjson": "{\"courseid\":2,\"seed\":123}",
         "recap": [
             {
@@ -50,7 +50,7 @@
 <div class="local-groupdist-preview" data-region="local-groupdist-preview" data-options="{{optionsjson}}">
     <div class="alert alert-info d-flex gap-2" role="status">
         <i class="fa fa-info-circle mt-1" aria-hidden="true"></i>
-        <span>{{#str}} previewnothingsaved, local_groupdist, {{groupcount}} {{/str}}
+        <span>{{nothingsavedlabel}}
             {{#str}} applyfootnote, local_groupdist {{/str}}</span>
     </div>
 

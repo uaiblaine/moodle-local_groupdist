@@ -439,7 +439,7 @@ final class get_audit_test extends \externallib_advanced_testcase {
                 'count' => $count,
             ]);
         };
-        $expected = [$line('Manha & Tarde', 1), $line('Manha & Tarde', 1), $line('Turno ', 0)];
+        $expected = [$line('Manha & Tarde', 1), $line('Manha & Tarde', 1), $line('Turno < 3 anos', 0)];
         sort($expected);
 
         $this->setUser($teacher);
@@ -467,6 +467,41 @@ final class get_audit_test extends \externallib_advanced_testcase {
             }
             sort($texts);
             $this->assertSame($expected, $texts);
+        }
+    }
+
+    /**
+     * With formatstringstriptags off a rule label, recorded in its plain
+     * spelling, is not decoded a second time when the log reads it.
+     *
+     * @return void
+     */
+    public function test_a_recorded_label_is_not_decoded_again(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $teacher, $run] = $this->seed(2, 'Recife', [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]);
+        $rules = json_decode($run->rulesjson, true);
+        $rules['rules'][0]['label'] = 'Sala &amp; R&D';
+        $DB->set_field('local_groupdist_run', 'rulesjson', json_encode($rules), ['id' => (int) $run->id]);
+        set_config('formatstringstriptags', 0);
+        \core\di::reset_container();
+
+        $this->setUser($teacher);
+        $sections = $this->sections([
+            'runid' => (int) $run->id,
+            'courseid' => (int) $course->id,
+            'userquery' => '',
+            'groupquery' => '',
+            'page' => 0,
+        ]);
+
+        $texts = [];
+        foreach ($sections['sections'][0]['members'] as $member) {
+            $texts = array_merge($texts, array_column($member['why'], 'text'));
+        }
+        $this->assertNotEmpty($texts);
+        foreach ($texts as $text) {
+            $this->assertStringContainsString('Sala &amp; R&D', $text);
         }
     }
 

@@ -34,14 +34,15 @@ namespace local_groupdist\local;
  * clean_returnvalue() throw on a PARAM_TEXT field and fail the whole
  * response, and a bare "&" or "<" comes back as "&amp;" or "&lt;", which
  * every sink above would show literally. So with the setting off the tags
- * are stripped and the entities decoded here, giving what the setting-on path
- * gives ("A & B" stays "A & B"). A final PARAM_TEXT pass then makes the result
- * a fixed point of that cleaner: a decoded "<3" goes, exactly as strip_tags()
- * removes it with the setting on.
+ * are stripped and the entities decoded here ("A & B" stays "A & B"), and a
+ * space goes after any "<" that would open a tag ("<3" reads "< 3"). With the
+ * setting on, strip_tags() has already removed a "<3" and what follows it. A
+ * final PARAM_TEXT pass makes the result a fixed point of that cleaner.
  *
- * Apply it once, to the stored string: a second pass would run the filters
- * again and, with the setting off, decode a second time any entity the
- * stored text spelled out literally.
+ * Apply format() once, to the stored string: a second pass would run the
+ * filters again and, with the setting off, decode a second time any entity
+ * the stored text spelled out literally. A string that was recorded in its
+ * plain spelling takes reformat().
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -51,15 +52,50 @@ class plaintext {
     /**
      * Format a stored string in its plain spelling.
      *
-     * @param string $text The stored text.
+     * @param string|null $text The stored text.
      * @param \core\context $context The context to format and filter it in.
      * @return string Plain text, not HTML-escaped, that PARAM_TEXT leaves unchanged.
      */
-    public static function format(string $text, \core\context $context): string {
+    public static function format(?string $text, \core\context $context): string {
         $formatted = format_string($text, true, ['context' => $context, 'escape' => false]);
+        return clean_param(self::from_formatted($formatted), PARAM_TEXT);
+    }
+
+    /**
+     * Format again a string that was recorded in its plain spelling.
+     *
+     * Such a string is formatted on read because a restored record holds
+     * whatever its file held. With formatstringstriptags off its ampersands
+     * are escaped first, so the decode returns them as recorded instead of
+     * decoding the text a second time.
+     *
+     * @param string $text The recorded text.
+     * @param \core\context $context The context to format and filter it in.
+     * @return string Plain text, not HTML-escaped, that PARAM_TEXT leaves unchanged.
+     */
+    public static function reformat(string $text, \core\context $context): string {
         if (!\core\di::get(\core\formatting::class)->get_striptags()) {
-            $formatted = html_entity_decode(strip_tags($formatted), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $text = str_replace('&', '&amp;', $text);
         }
-        return clean_param($formatted, PARAM_TEXT);
+        return self::format($text, $context);
+    }
+
+    /**
+     * The plain spelling of a string that core has already formatted with escaping off.
+     *
+     * For the core methods that call format_string() themselves, such as cm_info::get_formatted_name().
+     * It does not include format()'s final PARAM_TEXT pass.
+     *
+     * @param string $formatted What format_string() returned with escaping off.
+     * @return string Plain text, not HTML-escaped.
+     */
+    public static function from_formatted(string $formatted): string {
+        if (\core\di::get(\core\formatting::class)->get_striptags()) {
+            return $formatted;
+        }
+        $text = html_entity_decode(strip_tags($formatted), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // A decoded "<" must not open a tag: PARAM_TEXT would refuse the value, or cut it short. Only ASCII
+        // whitespace after it stops strip_tags() from reading one, so the class is spelled out.
+        return (string) preg_replace('/<(?![ \t\n\r\x0B\x0C])/', '< ', $text);
     }
 }

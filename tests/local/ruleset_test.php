@@ -17,6 +17,7 @@
 namespace local_groupdist\local;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Ruleset value object tests.
@@ -256,5 +257,158 @@ final class ruleset_test extends \basic_testcase {
 
         $this->expectException(\moodle_exception::class);
         ruleset::from_array([['source' => 'grade_15x', 'mode' => options::AFFINITY_BALANCE]]);
+    }
+
+    /**
+     * A valid suited rule over profile field 7.
+     *
+     * @param array $overrides Keys to change.
+     * @return array The entry.
+     */
+    private function suited(array $overrides = []): array {
+        return $overrides + [
+            'source' => 'profile_7',
+            'mode' => options::AFFINITY_SUITED,
+            'answer' => 'My own car',
+            'negate' => false,
+            'unanswered' => true,
+            'feature' => 31,
+            'without' => false,
+            'must' => true,
+        ];
+    }
+
+    /**
+     * A suited rule keeps its keys through the ruleset and its JSON, booleans as booleans.
+     */
+    public function test_a_suited_rule_round_trips(): void {
+        $posted = $this->suited(['answer' => '  My own car ', 'must' => '1', 'without' => '0', 'feature' => '31']);
+        $ruleset = ruleset::from_json(ruleset::from_array([$posted])->to_json());
+
+        $this->assertSame([$this->suited()], $ruleset->to_array());
+    }
+
+    /**
+     * An envelope written before suited rules existed is still read.
+     */
+    public function test_the_first_envelope_version_is_read(): void {
+        $rules = [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]];
+        $this->assertSame($rules, ruleset::from_json(json_encode(['v' => 1, 'rules' => $rules]))->to_array());
+    }
+
+    /**
+     * What a suited rule cannot do without, or may not carry, is refused.
+     *
+     * @param array $entry The entry.
+     */
+    #[DataProvider('bad_suited_rules')]
+    public function test_a_malformed_suited_rule_is_refused(array $entry): void {
+        // The control: the same entry, whole, is accepted.
+        $this->assertSame(1, ruleset::from_array([$this->suited()])->count());
+
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([$entry + $this->suited()]);
+    }
+
+    /**
+     * Malformed suited rules, each differing from a valid one in the keys given.
+     *
+     * @return array The cases.
+     */
+    public static function bad_suited_rules(): array {
+        return [
+            'no feature' => [['feature' => 0]],
+            'a feature that is a list' => [['feature' => [31]]],
+            'no answer' => [['answer' => '  ']],
+            'an answer of nothing but a mark' => [['answer' => "\u{0301}"]],
+            'an answer that is a list' => [['answer' => ['My own car']]],
+            'an answer longer than what is compared' => [['answer' => str_repeat('a', ruleset::MAX_ANSWER_LENGTH + 1)]],
+            'an answer that is not text' => [['answer' => "\xC3\x28"]],
+            'a grade item' => [['source' => 'grade_4']],
+            'an unknown key' => [['weight' => 3]],
+        ];
+    }
+
+    /**
+     * The keys of a suited rule belong to no other mode.
+     */
+    public function test_another_mode_carries_no_suited_keys(): void {
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([['source' => 'city', 'mode' => options::AFFINITY_TOGETHER, 'must' => true]]);
+    }
+
+    /**
+     * One field feeds several suited rules, but the same question is asked once.
+     */
+    public function test_a_source_repeats_only_for_different_questions(): void {
+        $together = ['source' => 'profile_7', 'mode' => options::AFFINITY_TOGETHER];
+        $bus = $this->suited(['answer' => 'Bus', 'feature' => 32]);
+        $this->assertSame(3, ruleset::from_array([$together, $this->suited(), $bus])->count());
+
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([$this->suited(), $this->suited(['answer' => 'MY OWN CAR', 'must' => false])]);
+    }
+
+    /**
+     * Who needs what a rule asks for.
+     *
+     * @param array $rule Keys of the rule.
+     * @param string $value The participant's value.
+     * @param bool $expected Whether they need it.
+     */
+    #[DataProvider('needs_cases')]
+    public function test_needs(array $rule, string $value, bool $expected): void {
+        $rule = ruleset::from_array([$rule + $this->suited()])->get_rules()[0];
+        $this->assertSame($expected, ruleset::needs($rule, $value));
+    }
+
+    /**
+     * Rules, values and answers to "does this participant need it?".
+     *
+     * @return array The cases.
+     */
+    public static function needs_cases(): array {
+        $home = '{"uf":"SP","codmunicipio":"3550308","nome":"São Paulo"}';
+        return [
+            'the answer' => [[], 'My own car', true],
+            'another answer' => [[], 'Bus', false],
+            'part of the answer is not it' => [[], 'My own', false],
+            'case, accents and spaces do not count' => [['answer' => 'são paulo'], ' SAO PAULO ', true],
+            'a mark of another script does' => [['answer' => 'कि'], 'क', false],
+            'is not: another answer' => [['answer' => 'SP', 'negate' => true], 'RJ', true],
+            'is not: the answer' => [['answer' => 'SP', 'negate' => true], 'SP', false],
+            'no answer, counted' => [['unanswered' => true], '', true],
+            'no answer, not counted' => [['unanswered' => false], ' ', false],
+            'is not: no answer follows its own setting' => [['negate' => true, 'unanswered' => false], '', false],
+            'the state of a composite value' => [['answer' => 'sp'], $home, true],
+            'the city of a composite value' => [['answer' => 'Sao Paulo'], $home, true],
+            'is not: another state' => [['answer' => 'RJ', 'negate' => true], $home, true],
+            'a brace that is no composite value' => [['answer' => '{SP'], '{sp', true],
+            'a member of the cohort' => [['source' => 'cohort_4', 'answer' => ''], '1', true],
+            'outside the cohort' => [['source' => 'cohort_4', 'answer' => ''], '', false],
+            'is not a member' => [['source' => 'group_4', 'answer' => '', 'negate' => true], '', true],
+        ];
+    }
+
+    /**
+     * Whose value a rule's answer is: read as the rule reads it, whatever it asks of them.
+     *
+     * An answer erased from the log is nobody's, not even that of somebody who left a part of a
+     * composite value blank, and the rule still sends whoever "is not" it.
+     */
+    public function test_whose_value_the_answer_is(): void {
+        $rule = ruleset::from_array([['answer' => 'sao paulo', 'negate' => true, 'unanswered' => true] + $this->suited()]);
+        $rule = $rule->get_rules()[0];
+        $this->assertTrue(ruleset::holds_answer($rule, '{"uf":"SP","nome":"São Paulo"}'));
+        $this->assertFalse(ruleset::holds_answer($rule, 'Recife'));
+        $this->assertFalse(ruleset::holds_answer($rule, ''));
+        $this->assertFalse(ruleset::holds_answer(['source' => 'cohort_4', 'answer' => '1'] + $rule, '1'));
+        $this->assertFalse(ruleset::holds_answer(['answer' => ['Recife']] + $rule, 'Recife'));
+
+        $erased = ['answer' => ''] + $rule;
+        $blank = '{"uf":"SP","nome":""}';
+        $this->assertFalse(ruleset::holds_answer($erased, $blank));
+        $this->assertTrue(ruleset::needs($erased, $blank));
+        $this->assertFalse(ruleset::needs(['negate' => false] + $erased, $blank));
     }
 }

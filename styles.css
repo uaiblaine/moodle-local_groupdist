@@ -71,6 +71,15 @@
     display: block;
 }
 
+/* A suited rule says all it asks in one chip, longer than a phone is wide. */
+.local-groupdist-recap .badge,
+.local-groupdist-rulechips > .badge {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
+    white-space: normal;
+}
+
 /* Affinity rule builder (options form). */
 
 .local-groupdist-rules .local-groupdist-rule {
@@ -84,6 +93,15 @@
 
 .local-groupdist-rules .local-groupdist-rule-balance {
     border-left-color: var(--bs-info, var(--info, #008196));
+}
+
+.local-groupdist-rules .local-groupdist-rule-suited {
+    border-left-color: var(--bs-primary, var(--primary, #0f6cbf));
+}
+
+/* The controls of a suited rule start under the first line's, past the grip and the number. */
+.local-groupdist-rules .local-groupdist-suited {
+    padding-left: 2.2rem;
 }
 
 .local-groupdist-rulegrip {

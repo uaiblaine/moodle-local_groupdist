@@ -73,7 +73,7 @@ class access {
     /**
      * The first option the acting user may not use, or null when every one passes.
      *
-     * The rules are checked for a new run ({@see profilefields::may_rule_on()}),
+     * The rules are checked for a new run ({@see self::may_use_rule()}),
      * the role against {@see self::get_roles()}, and the cohort filter through
      * cohort_get_cohort(), so a hidden cohort never becomes a membership oracle.
      * The destination groups are not checked here: every door intersects them
@@ -89,7 +89,7 @@ class access {
         global $CFG;
 
         foreach ($options->affinityrules->get_rules() as $rule) {
-            if (!profilefields::may_rule_on($rule['source'], $context)) {
+            if (!self::may_use_rule($rule, $context)) {
                 return 'affinityrules';
             }
         }
@@ -103,6 +103,21 @@ class access {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether the acting user may put one rule into a new run.
+     *
+     * Its source by {@see profilefields::may_rule_on()} and, on a suited rule,
+     * its feature by the list the builder offers ({@see features::get_offered()}).
+     *
+     * @param array $rule The rule, as the ruleset holds it.
+     * @param \core\context\course $context The course context.
+     * @return bool True when they may.
+     */
+    public static function may_use_rule(array $rule, \core\context\course $context): bool {
+        return profilefields::may_rule_on($rule['source'], $context)
+            && ($rule['mode'] !== options::AFFINITY_SUITED || isset(features::get_offered($context)[$rule['feature']]));
     }
 
     /**
@@ -175,6 +190,20 @@ class access {
      */
     public static function may_manage_groups(\core\context\course $context): bool {
         return has_capability('moodle/course:managegroups', $context) && self::enters($context);
+    }
+
+    /**
+     * Whether the acting user may read the values of the groups' custom fields.
+     *
+     * The rule of core_group\customfield\group_handler::can_view(), asked once
+     * for the course: that method reads the group's record on every call. What
+     * a group has is shown by the preview of a suited rule and by the log.
+     *
+     * @param \core\context\course $context The course context.
+     * @return bool True when they may.
+     */
+    public static function may_read_group_fields(\core\context\course $context): bool {
+        return has_any_capability(['moodle/course:managegroups', 'moodle/course:view'], $context);
     }
 
     /**

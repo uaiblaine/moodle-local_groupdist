@@ -340,9 +340,10 @@ class audit_detail implements \renderable, \templatable {
         foreach ($this->reader->get_rule_info() as $info) {
             $chips[] = [
                 'index' => $info['index'],
-                'label' => $info['label'],
+                'label' => ($info['details'] !== '') ? $info['details'] : $info['label'],
                 'apart' => $info['apart'],
                 'balance' => $info['balance'],
+                'suited' => $info['suited'],
                 'mode' => options::mode_label($info['mode']),
                 'masked' => $info['masked'],
             ];

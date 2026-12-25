@@ -404,6 +404,82 @@ class profilefields {
     }
 
     /**
+     * The answers a source can hold, when they are a closed list.
+     *
+     * The rule builder offers them for a suited rule; any other source is free
+     * text, which the teacher types and {@see ruleset::needs()} compares
+     * without regard to case or accents.
+     *
+     * @param string $key The source encoding.
+     * @return array List of arrays with 'value' (as stored) and 'label' (plain); [] for free text.
+     */
+    public static function get_answers(string $key): array {
+        global $CFG;
+
+        $labels = [];
+        if ($key === 'country') {
+            $labels = get_string_manager()->get_list_of_countries(true);
+        } else if (self::is_checkbox_source($key)) {
+            $labels = self::checkbox_labels();
+        } else if ($fieldid = ruleset::source_profile_fieldid($key)) {
+            require_once($CFG->dirroot . '/user/profile/lib.php');
+            $field = profile_get_custom_fields()[$fieldid] ?? null;
+            if ($field && $field->datatype === 'menu') {
+                // A menu stores the option as the administrator typed it.
+                foreach (explode("\n", (string) $field->param1) as $option) {
+                    if (trim($option) !== '') {
+                        $labels[trim($option)] = self::plain($option, \core\context\system::instance());
+                    }
+                }
+            }
+        }
+        $answers = [];
+        foreach ($labels as $value => $label) {
+            $answers[] = ['value' => (string) $value, 'label' => $label];
+        }
+        return $answers;
+    }
+
+    /**
+     * A stored profile value as its own field type shows it, in the plain spelling.
+     *
+     * @param string $key The source encoding.
+     * @param string $value The stored value.
+     * @return string The plain text; the value itself for a source that is no profile field.
+     */
+    public static function display_stored(string $key, string $value): string {
+        global $CFG;
+
+        $context = \core\context\system::instance();
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+        $field = profile_get_custom_fields()[ruleset::source_profile_fieldid($key)] ?? null;
+        if (!$field) {
+            return self::plain($value, $context);
+        }
+        $instance = profile_get_user_field($field->datatype, (int) $field->id, 0, $field);
+        $instance->data = $value;
+        // The type returns markup, so its text is taken out of it before the usual formatting.
+        return self::plain(html_to_text((string) $instance->display_data(), 0, false), $context);
+    }
+
+    /**
+     * One answer of a suited rule as a reader should see it.
+     *
+     * @param string $key The source encoding.
+     * @param string $answer The answer, as the rule holds it.
+     * @param \core\context\course $context The course context.
+     * @return string The plain text.
+     */
+    public static function get_answer_label(string $key, string $answer, \core\context\course $context): string {
+        foreach (self::get_answers($key) as $known) {
+            if ($known['value'] === $answer) {
+                return $known['label'];
+            }
+        }
+        return self::plain($answer, $context);
+    }
+
+    /**
      * Whether the acting user may read every grade of the course.
      *
      * A grade source shows each participant's grade, group averages and ranges

@@ -109,6 +109,9 @@ classes/
   local/access.php           The door rules (may_distribute, may_manage_groups,
                              enters), the options rule, the role menu and the
                              course apply lock
+  local/features.php         Group custom fields a suited rule can ask for, what each
+                             group has of them, and the presets the plugin can create
+  local/suitedtext.php       The words of a suited rule, for the preview and the log
   local/profilefields.php    Affinity source enumeration and authorization —
                              fields, cohorts and course groups (visibility-filtered)
   local/plaintext.php        The one helper behind every plain-text sink for
@@ -499,8 +502,33 @@ reviews).
   grades to a reader who may see grades. The averages live in
   `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
   both together, with the same difference in whom they count.
+- **A suited rule compares a participant with a group, not with the others** (owner's decisions P16 to
+  P20, 2026-12-25; the study is `moodle-dev/docs/designs/groupdist-proximity.md`, section 8). It is the
+  one rule with parameters (`ruleset::SUITED_KEYS`, envelope version 2; version 1 is still read), the one
+  mode a source may repeat in, and with `must` the only constraint besides capacity that refuses a group.
+  - `ruleset::needs()` is the only reading of its condition: the allocator, the supply count, the preview's
+    verdict and the log all ask it. Free text matches without case or accents, and a value stored as a
+    JSON object matches by any of its parts, so a state-and-city field works with no knowledge of its type.
+  - The group side is a check box or number group custom field (`features`). **Empty or zero is none**,
+    unlike Seats, where empty is no limit. A number is a supply: `distribution::group_features()` takes out
+    what **every** current member uses (candidate or not, by the union of the rules that draw on it), except
+    this run's own stamped rows, and puts `left` in the fingerprint; the allocator takes one place per
+    person and field, however many rules send them there (`count_unserved()`, `assign_many()`).
+  - `must` makes the order of placement matter: `order_by_choice()` puts the clusters and participants who
+    must have something before all others, fewest suited groups first. A cluster no group can take because
+    of a `must` lets those members go one by one.
+  - The feature is authorised like the source: `access::may_use_rule()` asks `features::get_offered()`,
+    which is empty without core's right to view the groups' custom fields. The log masks the whole rule for
+    a reader without it.
+  - The log reads recorded facts only: `answerlabel` and `featurelabel` in the rule, `features` and
+    `suited` (needed, unsuited) per group in `groupsjson`. Who of several got the last place is not
+    recorded, so a group that served some says "had 2 left for 3".
+  - `fields::create_chosen_features()` runs when its setting is saved and never self-heals, unlike Seats
+    and Location: a feature field the administrator deletes stays deleted.
+  - `rules.js` redraws no row for a change on the second line: the menus keep their own choice, and the
+    typed answer its caret. A half-filled suited row **is** posted, so that validation can name it.
 - **One rule for "may this user preview or apply these options"**:
-  `local/access.php`. `refused_option()` (rules through `may_rule_on()`, the
+  `local/access.php`. `refused_option()` (rules through `may_use_rule()`, the
   role against `get_roles()`, the cohort through `cohort_get_cohort()`) is what
   `get_preview`, `apply.php` and the task ask; `options_form::validation()`
   asks its parts per element. `get_roles()` is core's autogroup menu (profile
@@ -774,8 +802,8 @@ reviews).
   cohort rule shows a generic label, and its warnings carry no counts or
   values. Stored warnings are read through `WARNING_TYPES` with numeric fields
   cast: restore brings `warningsjson` from any site.
-- **A warning value goes with its last holder.** `runlog::pseudonymise_user()`
-  and `pseudonymise_user_in_course()` call `erase_orphan_warning_values()`: an
+- **A value in a run's warnings or rules goes with its last holder.** `runlog::pseudonymise_user()`
+  and `pseudonymise_user_in_course()` call `erase_orphan_values()`: an
   APART or SPLIT value no active row of the run holds becomes `''` with
   `'erased' => true`, read through a sentence that names no value
   (`warningaparterased`, `warningspliterased`; owner's decision, 2026100513);
@@ -792,6 +820,16 @@ reviews).
   is a person's free text: never split a joined text back into values, and key
   a combination through `allocator::join_values()`, which escapes its separator. A run logged before
   2026100535 has none and reads as its joined text.
+  A suited rule's answer follows the same rule (owner's decision, 2026-12-25). It is stored
+  **twice**, in `rulesjson` (`answer`, `answerlabel`) and in `optionsjson`, and goes from both in one
+  write; the rule keeps the rest and reads as "answer removed from the log". `held`, recorded with the
+  run, says whether a participant had it: "not SP" in a run with nobody of SP names no participant, so
+  no deletion touches it. An erased answer is `''` and matches nobody (`ruleset::is_answer()`), an empty
+  part of a composite value included. A new key of a rule or option that can hold a person's value
+  joins `erase_orphan_values()`, whatever column it lands in. Two known limits: a queued apply carries
+  the options in `{task_adhoc}` until it ends (a failed one until core's cleanup, four weeks by default),
+  and two deletions of the same run that overlap can each write back what the other erased, warnings
+  included, until another deletion reaches that run.
 - **Restore brings the log only with users and logs**, as the backup side asks,
   and stores a recorded visibility outside core's four as NONE.
 - **A membership the plugin stamped is restored by the plugin.** Core calls

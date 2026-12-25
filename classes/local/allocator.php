@@ -46,8 +46,17 @@ namespace local_groupdist\local;
  * other rules and group size alone. Equal sums are equal averages only while
  * the graded counts are equal, so a swap pass then exchanges pairs of placed
  * participants who differ in nothing but that grade until no exchange brings
- * the averages closer ({@see improve_grade()}). Capacity stays the only hard
- * constraint.
+ * the averages closer ({@see improve_grade()}). Capacity is a hard constraint.
+ *
+ * A suited rule compares a participant with a group instead of with the other
+ * participants: whoever needs a feature costs 1 in a group that does not serve
+ * them and 0 in one that does. A feature that counts people is a supply, used
+ * up as they are placed. With 'must' the rule is the other hard constraint: an
+ * unsuited group is never chosen, and a participant no suited group has a seat
+ * for stays without a group. That makes the order of placement matter, so
+ * whoever must have a feature is placed first, fewest suited groups first, then,
+ * among the participants placed one by one, whoever a rule at the top of the
+ * list prefers to serve.
  *
  * A candidate who already belongs to a selected group (possible only with the
  * ignore-grouped filter off) is kept there: it is never written anywhere, never
@@ -84,6 +93,15 @@ class allocator {
     /** @var string Warning: together and apart rules bound the same pair; priority decided. */
     public const WARNING_CONTRADICTION = 'affinitycontradiction';
 
+    /** @var string Warning: participants who need a feature placed, for lack of a suited seat, in a group without it. */
+    public const WARNING_UNSUITED = 'unsuited';
+
+    /** @var string Warning: participants left without a group because they must have a feature no free seat offers. */
+    public const WARNING_MUST = 'suitedmust';
+
+    /** @var string Warning: participants without an answer, taken as needing the feature. */
+    public const WARNING_ASSUMED = 'suitedassumed';
+
     /** @var string Separator joining composite key components; a value may hold it too ({@see self::join_values()}). */
     private const KEY_SEPARATOR = "\x1F";
 
@@ -95,6 +113,9 @@ class allocator {
 
     /** @var string Spread kind: balance a grade, a group's graded members and their sum. */
     private const SPREAD_NUMERIC = 'numeric';
+
+    /** @var string Spread kind: a suited rule, whether the group serves who needs its feature. */
+    private const SPREAD_SUITED = 'suited';
 
     /** @var int Fixed-point scale of a grade: five decimals, the precision core stores. */
     private const NUMERIC_SCALE = 100000;
@@ -112,7 +133,8 @@ class allocator {
      *   value. Ignored when the options carry no affinity rule.
      * @param array $groups Ordered list of arrays with keys: 'id' (int),
      *   'capacity' (int|null, null = unlimited), 'current' (int),
-     *   'existing' (map of userid => true for current members).
+     *   'existing' (map of userid => true for current members) and, for the
+     *   suited rules, 'features' (field id => 'has' (bool) and 'left' (int|null)).
      * @param options $options The distribution options (allocateby, ruleset, seed).
      * @return allocation The computed assignment plus typed warnings.
      */
@@ -129,6 +151,8 @@ class allocator {
                 'values' => [],
                 'graded' => [],
                 'sums' => [],
+                'features' => $group['features'] ?? [],
+                'suited' => [],
                 'assigned' => [],
             ];
             $result->assignments[(int) $group['id']] = [];
@@ -152,6 +176,15 @@ class allocator {
 
         foreach ($state as $groupstate) {
             $result->assignments[$groupstate['id']] = $groupstate['assigned'];
+            foreach ($groupstate['suited'] as $i => $facts) {
+                $result->suited[$i][$groupstate['id']] = $facts;
+            }
+        }
+        foreach ($result->suited as $i => $bygroup) {
+            $unsuited = array_sum(array_column($bygroup, 'unsuited'));
+            if ($unsuited > 0) {
+                $result->warnings[] = ['type' => self::WARNING_UNSUITED, 'rule' => $i, 'count' => $unsuited];
+            }
         }
         if ($result->unassigned) {
             $result->warnings[] = ['type' => self::WARNING_UNASSIGNED, 'count' => count($result->unassigned)];
@@ -201,8 +234,9 @@ class allocator {
      * users kept in their groups ({@see keep_existing()}) are not placed, but
      * their values are: each spread value they hold, and each grade, counts in
      * each of their groups, and a cluster sharing their composite together
-     * value prefers their groups. The no-value warnings count the users being
-     * placed only.
+     * value prefers their groups. What they use of a feature is already taken
+     * out of the 'left' the caller gives, together with every other member's.
+     * The no-value warnings count the users being placed only.
      *
      * @param array $state Group state, modified in place.
      * @param array $userids Ordered ids of the candidates to place.
@@ -227,9 +261,18 @@ class allocator {
         // The spread rules map rule index => SPREAD_* kind, in priority order.
         $togetheridx = [];
         $spread = [];
+        $suited = [];
         foreach ($rules as $i => $rule) {
             if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                 $togetheridx[] = $i;
+            } else if ($rule['mode'] === options::AFFINITY_SUITED) {
+                $spread[$i] = self::SPREAD_SUITED;
+                $suited[$i] = $rule + ['needs' => []];
+                foreach ($userids as $userid) {
+                    if (ruleset::needs($rule, $val($i, $userid))) {
+                        $suited[$i]['needs'][$userid] = true;
+                    }
+                }
             } else if (ruleset::is_grade_source($rule['source'])) {
                 $spread[$i] = self::SPREAD_NUMERIC;
             } else {
@@ -256,7 +299,11 @@ class allocator {
         };
 
         // Per-rule no-value warnings (informative; empty values never constrain).
-        foreach (array_keys($rules) as $i) {
+        // Whoever is outside the cohort or group of a suited rule has answered: they do not belong to it.
+        foreach ($rules as $i => $rule) {
+            if (isset($suited[$i]) && ruleset::is_membership_source($rule['source'])) {
+                continue;
+            }
             $missing = 0;
             foreach ($userids as $userid) {
                 if ($val($i, $userid) === '') {
@@ -264,7 +311,12 @@ class allocator {
                 }
             }
             if ($missing > 0) {
-                $result->warnings[] = ['type' => self::WARNING_NOVALUE, 'rule' => $i, 'count' => $missing];
+                $assumed = isset($suited[$i]) && $rule['unanswered'];
+                $result->warnings[] = [
+                    'type' => $assumed ? self::WARNING_ASSUMED : self::WARNING_NOVALUE,
+                    'rule' => $i,
+                    'count' => $missing,
+                ];
             }
         }
 
@@ -275,6 +327,9 @@ class allocator {
             $key = $togetheridx ? self::together_key($togetheridx, $userid, $val) : null;
             foreach ($indexes as $index) {
                 foreach ($spread as $i => $kind) {
+                    if ($kind === self::SPREAD_SUITED) {
+                        continue;
+                    }
                     if ($kind === self::SPREAD_NUMERIC) {
                         $grade = $num($i, $userid);
                         if ($grade !== null) {
@@ -331,14 +386,25 @@ class allocator {
             });
             /* The participants placed one by one after the clusters take the
                grade greedy's order too: highest grade first. */
+            $singles = self::order_by_needs($singles, $suited);
             if ($numericidx) {
                 $singles = self::order_by_grade($singles, $numericidx[0], $num);
             }
         } else {
             /* No together rule: everyone is placed one by one, ordered by the
-               highest-priority spread rule (see order_by_first_spread()). */
-            $singles = self::order_by_first_spread($userids, $spread, $val, $num);
+               highest-priority spread rule that has an order of its own (see
+               order_by_first_spread()). Inside each of its value groups,
+               whoever needs a feature comes first. */
+            $singles = self::order_by_needs($userids, $suited);
+            $ordering = array_diff_key($spread, $suited);
+            if ($ordering) {
+                $singles = self::order_by_first_spread($singles, $ordering, $val, $num);
+            }
         }
+        // The suited rules above every other rule order the whole list, whatever the rules below them do.
+        $others = array_diff(array_keys($rules), array_keys($suited));
+        $leading = $others ? array_filter($suited, fn(int $i): bool => $i < min($others), ARRAY_FILTER_USE_KEY) : $suited;
+        $singles = self::order_by_needs($singles, $leading);
 
         // Contradiction scan: a pair inside one cluster sharing an apart value.
         // The composite binds every pair through the highest-priority together
@@ -388,13 +454,15 @@ class allocator {
         // Placement. Violations aggregate per (rule, value) for the warnings.
         $violations = [];
         $mintogether = $togetheridx ? $togetheridx[0] : null;
-        $lookup = ['val' => $val, 'num' => $num];
-        foreach ($clusters as $cluster) {
-            $prefer = $anchors[$cluster['key']] ?? [];
-            self::place_cluster($state, $cluster, $spread, $mintogether, $prefer, $lookup, $violations, $result);
-        }
-        foreach (array_merge($ejected, $singles) as $userid) {
-            self::place_single($state, $userid, $spread, $lookup, $violations, $result);
+        $lookup = ['val' => $val, 'num' => $num, 'suited' => $suited];
+        $units = self::order_by_choice($state, $clusters, array_merge($ejected, $singles), $suited);
+        foreach ($units as $unit) {
+            if (is_array($unit)) {
+                $prefer = $anchors[$unit['key']] ?? [];
+                self::place_cluster($state, $unit, $spread, $mintogether, $prefer, $lookup, $violations, $result);
+            } else {
+                self::place_single($state, $unit, $spread, $lookup, $violations, $result);
+            }
         }
 
         /* The swap pass of each grade rule, in priority order. A swap exchanges
@@ -439,6 +507,150 @@ class allocator {
                 ];
             }
         }
+    }
+
+    /**
+     * Order users so that whoever needs a feature comes first.
+     *
+     * By the rules in priority order: who needs the first rule's feature, then
+     * the second's among them, and so on. Users alike keep their given order.
+     *
+     * @param array $userids Ordered user ids.
+     * @param array $suited Suited rules to order by (rule index => rule with its 'needs' map).
+     * @return array The reordered user ids.
+     */
+    private static function order_by_needs(array $userids, array $suited): array {
+        if (!$suited || !$userids) {
+            return $userids;
+        }
+        $buckets = [];
+        foreach ($userids as $userid) {
+            $bits = '';
+            foreach ($suited as $rule) {
+                $bits .= isset($rule['needs'][$userid]) ? '1' : '0';
+            }
+            $buckets[$bits][] = $userid;
+        }
+        // The keys have one length, so string order is the order of the bits.
+        krsort($buckets, SORT_STRING);
+        return array_merge(...array_values($buckets));
+    }
+
+    /**
+     * The order of placement: clusters, then users one by one, whoever must have a feature first.
+     *
+     * A seat of a suited group taken by somebody who could sit anywhere may be
+     * the only one another participant can take, and a 'must' rule would leave
+     * that one without a group. So the clusters and the users with such a need
+     * go before all the others, those with the fewest suited groups first.
+     *
+     * @param array $state Group state.
+     * @param array $clusters Clusters in their order.
+     * @param array $singles User ids placed one by one, in their order.
+     * @param array $suited Suited rules (rule index => rule with its 'needs' map).
+     * @return array List of clusters (arrays) and user ids (ints).
+     */
+    private static function order_by_choice(array $state, array $clusters, array $singles, array $suited): array {
+        $units = array_merge($clusters, $singles);
+        $musts = array_filter($suited, fn(array $rule): bool => $rule['must'] && $rule['needs']);
+        if (!$musts) {
+            return $units;
+        }
+        $first = [];
+        $rest = [];
+        foreach ($units as $position => $unit) {
+            $members = is_array($unit) ? $unit['members'] : [$unit];
+            $asked = array_filter($musts, function (array $rule) use ($members): bool {
+                return (bool) array_intersect_key(array_flip($members), $rule['needs']);
+            });
+            if (!$asked) {
+                $rest[] = $unit;
+                continue;
+            }
+            $choices = 0;
+            foreach ($state as $groupstate) {
+                foreach ($asked as $rule) {
+                    if (!self::serves($groupstate, $rule)) {
+                        continue 2;
+                    }
+                }
+                $choices++;
+            }
+            $first[] = [$choices, $position, $unit];
+        }
+        usort($first, fn(array $a, array $b): int => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+        return array_merge(array_column($first, 2), $rest);
+    }
+
+    /**
+     * Whether a group serves one more person who needs what a suited rule asks for.
+     *
+     * @param array $groupstate The group's state entry.
+     * @param array $rule The suited rule.
+     * @return bool True when it does.
+     */
+    private static function serves(array $groupstate, array $rule): bool {
+        $feature = $groupstate['features'][$rule['feature']] ?? ['has' => false, 'left' => null];
+        if ($rule['without']) {
+            return !$feature['has'];
+        }
+        return $feature['has'] && ($feature['left'] === null || $feature['left'] > 0);
+    }
+
+    /**
+     * How many of a chunk's members each suited rule would leave unserved in a group.
+     *
+     * Two rules may draw on one supply, so what is missing of it is counted over
+     * everybody the chunk brings to it, and held against each of those rules.
+     *
+     * @param array $groupstate The group's state entry.
+     * @param array $chunk Candidate member ids.
+     * @param array $suited Suited rules (rule index => rule with its 'needs' map).
+     * @return array Rule index => members unserved.
+     */
+    private static function count_unserved(array $groupstate, array $chunk, array $suited): array {
+        if (!$suited) {
+            return [];
+        }
+        $chunk = array_flip($chunk);
+        $needing = [];
+        $drawing = [];
+        foreach ($suited as $i => $rule) {
+            $needing[$i] = array_intersect_key($chunk, $rule['needs']);
+            if (!$rule['without']) {
+                $drawing[$rule['feature']] = ($drawing[$rule['feature']] ?? []) + $needing[$i];
+            }
+        }
+        $unserved = [];
+        foreach ($suited as $i => $rule) {
+            $count = count($needing[$i]);
+            $feature = $groupstate['features'][$rule['feature']] ?? ['has' => false, 'left' => null];
+            if ($rule['without']) {
+                $unserved[$i] = $feature['has'] ? $count : 0;
+            } else if (!$feature['has']) {
+                $unserved[$i] = $count;
+            } else {
+                $missing = ($feature['left'] === null) ? 0 : max(0, count($drawing[$rule['feature']]) - $feature['left']);
+                $unserved[$i] = min($count, $missing);
+            }
+        }
+        return $unserved;
+    }
+
+    /**
+     * Whether a 'must' rule keeps a chunk out of a group.
+     *
+     * @param array $unserved Members unserved per rule, from {@see self::count_unserved()}.
+     * @param array $suited Suited rules.
+     * @return bool True when one does.
+     */
+    private static function is_refused(array $unserved, array $suited): bool {
+        foreach ($unserved as $i => $count) {
+            if ($count > 0 && $suited[$i]['must']) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -491,13 +703,19 @@ class allocator {
      * comes before the lower rules because their cost is that of the members
      * the group takes: the fewer it takes, the cheaper it looks.
      *
+     * A group that would leave unserved a member who must have a feature is not
+     * a choice for the cluster. When that leaves none although seats are free,
+     * those members leave the cluster and are placed one by one, and the
+     * cluster goes on without them.
+     *
      * @param array $state Group state, modified in place.
      * @param array $cluster Cluster entry ('key', 'value', 'parts' and 'members').
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
      * @param array $lookup The value lookups: 'val' fn (ruleindex, userid) => trimmed
-     *   string, and 'num' fn (ruleindex, userid) => fixed-point grade or null.
+     *   string, 'num' fn (ruleindex, userid) => fixed-point grade or null, and
+     *   'suited' the suited rules (rule index => rule with its 'needs' map).
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @param allocation $result Receives unassigned users and warnings.
      * @return void
@@ -513,16 +731,23 @@ class allocator {
         allocation $result
     ): void {
         $remainder = $cluster['members'];
-        $parts = 0;
+        $parts = [];
         while ($remainder) {
             $best = null;
             $bestkey = null;
+            $refused = false;
             foreach ($state as $index => $groupstate) {
                 if ($groupstate['remaining'] <= 0) {
                     continue;
                 }
                 $take = min(count($remainder), $groupstate['remaining']);
-                $chunkvector = self::chunk_costs($groupstate, array_slice($remainder, 0, $take), $spread, $lookup);
+                $chunk = array_slice($remainder, 0, $take);
+                $unserved = self::count_unserved($groupstate, $chunk, $lookup['suited']);
+                if (self::is_refused($unserved, $lookup['suited'])) {
+                    $refused = true;
+                    continue;
+                }
+                $chunkvector = self::chunk_costs($groupstate, $chunk, $spread, $lookup);
                 /* Remaining capacity ranks only the groups the cluster does not
                    fit: a group without a seat limit has more of it than any
                    other, always, and would take every cluster. */
@@ -547,6 +772,19 @@ class allocator {
                     $bestkey = $key;
                 }
             }
+            if ($best === null && $refused) {
+                foreach ($lookup['suited'] as $rule) {
+                    $leaving = $rule['must'] ? array_intersect_key(array_flip($remainder), $rule['needs']) : [];
+                    foreach (array_keys($leaving) as $userid) {
+                        $index = self::place_single($state, $userid, $spread, $lookup, $violations, $result);
+                        if ($index !== null) {
+                            $parts[$index] = true;
+                        }
+                    }
+                    $remainder = array_values(array_diff($remainder, array_keys($leaving)));
+                }
+                continue;
+            }
             if ($best === null) {
                 $result->unassigned = array_merge($result->unassigned, $remainder);
                 break;
@@ -555,14 +793,14 @@ class allocator {
             $take = min(count($remainder), $state[$best]['remaining']);
             self::assign_many($state[$best], array_slice($remainder, 0, $take), $spread, $lookup, $violations);
             $remainder = array_slice($remainder, $take);
-            $parts++;
+            $parts[$best] = true;
         }
-        if ($parts > 1) {
+        if (count($parts) > 1) {
             $result->warnings[] = [
                 'type' => self::WARNING_SPLIT,
                 'value' => $cluster['value'],
                 'parts' => $cluster['parts'],
-                'count' => $parts,
+                'count' => count($parts),
             ];
         }
     }
@@ -576,16 +814,18 @@ class allocator {
      * holders of it the group has, and a grade rule's is the pair (graded
      * members, sum of their grades), so a graded user goes to the group with
      * the fewest graded members, ties to the lowest sum. A user without the
-     * value or the grade contributes a constant, which ranks no group. For a
+     * value or the grade contributes a constant, which ranks no group. A suited
+     * rule's entry is 1 when the user needs its feature and the group does not
+     * serve them, which a 'must' rule turns into a refusal. For a
      * user with no spread value this is a balanced fill.
      *
      * @param array $state Group state, modified in place.
      * @param int $userid The user to place.
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
-     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
+     * @param array $lookup The value lookups and the suited rules, as for place_cluster().
      * @param array $violations Aggregated (rule => value => count), modified in place.
-     * @param allocation $result Receives unassigned users.
-     * @return void
+     * @param allocation $result Receives unassigned users and the 'must' warnings.
+     * @return int|null The state index of the group chosen; null when there was none.
      */
     private static function place_single(
         array &$state,
@@ -594,15 +834,29 @@ class allocator {
         array $lookup,
         array &$violations,
         allocation $result
-    ): void {
+    ): ?int {
         $best = null;
         $bestkey = null;
+        $refusedby = null;
         foreach ($state as $index => $groupstate) {
             if ($groupstate['remaining'] <= 0) {
                 continue;
             }
+            $unserved = self::count_unserved($groupstate, [$userid], $lookup['suited']);
+            if (self::is_refused($unserved, $lookup['suited'])) {
+                foreach ($unserved as $i => $count) {
+                    if ($count > 0 && $lookup['suited'][$i]['must']) {
+                        $refusedby = min($refusedby ?? $i, $i);
+                    }
+                }
+                continue;
+            }
             $vector = [];
             foreach ($spread as $i => $kind) {
+                if ($kind === self::SPREAD_SUITED) {
+                    $vector[] = $unserved[$i];
+                    continue;
+                }
                 if ($kind === self::SPREAD_NUMERIC) {
                     $graded = $lookup['num']($i, $userid) !== null;
                     $vector[] = $graded ? ($groupstate['graded'][$i] ?? 0) : 0;
@@ -621,9 +875,32 @@ class allocator {
         }
         if ($best === null) {
             $result->unassigned[] = $userid;
-            return;
+            if ($refusedby !== null) {
+                self::count_must($result, $refusedby);
+            }
+            return null;
         }
         self::assign_many($state[$best], [$userid], $spread, $lookup, $violations);
+        return $best;
+    }
+
+    /**
+     * Count one more participant a 'must' rule left without a group.
+     *
+     * Counted against the rule nearest the top of those that refused a free seat.
+     *
+     * @param allocation $result Receives the warning, or its raised count.
+     * @param int $ruleindex The rule.
+     * @return void
+     */
+    private static function count_must(allocation $result, int $ruleindex): void {
+        foreach ($result->warnings as $key => $warning) {
+            if ($warning['type'] === self::WARNING_MUST && $warning['rule'] === $ruleindex) {
+                $result->warnings[$key]['count']++;
+                return;
+            }
+        }
+        $result->warnings[] = ['type' => self::WARNING_MUST, 'rule' => $ruleindex, 'count' => 1];
     }
 
     /**
@@ -636,17 +913,23 @@ class allocator {
      * count {@see place_single()} compares. A grade rule: the group's graded
      * members and their sum before the placement, the pair place_single()
      * compares, when the chunk carries a grade at all, and a constant
-     * otherwise; the chunk is placed whole either way.
+     * otherwise; the chunk is placed whole either way. A suited rule: how many
+     * of the chunk the group would not serve ({@see self::count_unserved()}).
      *
      * @param array $groupstate The group's state entry.
      * @param array $chunk Candidate member ids.
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
-     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
+     * @param array $lookup The value lookups and the suited rules, as for place_cluster().
      * @return array Rule index => list of costs (one, or two for a grade rule), in priority order.
      */
     private static function chunk_costs(array $groupstate, array $chunk, array $spread, array $lookup): array {
         $vector = [];
+        $unserved = self::count_unserved($groupstate, $chunk, $lookup['suited']);
         foreach ($spread as $i => $kind) {
+            if ($kind === self::SPREAD_SUITED) {
+                $vector[$i] = [$unserved[$i]];
+                continue;
+            }
             if ($kind === self::SPREAD_NUMERIC) {
                 $graded = false;
                 foreach ($chunk as $userid) {
@@ -1098,12 +1381,14 @@ class allocator {
      * Only a keep-apart rule records a violation: a balance rule has no
      * failure state, only a more or less even spread, which the preview
      * reports. A grade rule adds to the group's graded count and sum, never to
-     * the per-value counts.
+     * the per-value counts. A suited rule counts who needs its feature and who
+     * of them goes unserved, and each user takes one place of every supply they
+     * need, however many rules send them to it.
      *
      * @param array $groupstate One group's state entry, modified in place.
      * @param array $userids Users to add.
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
-     * @param array $lookup The value lookups ('val' and 'num'), as for place_cluster().
+     * @param array $lookup The value lookups and the suited rules, as for place_cluster().
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @return void
      */
@@ -1118,7 +1403,27 @@ class allocator {
             $groupstate['assigned'][] = $userid;
             $groupstate['final']++;
             $groupstate['remaining']--;
+            $taken = [];
+            foreach ($lookup['suited'] as $i => $rule) {
+                if (!isset($rule['needs'][$userid])) {
+                    continue;
+                }
+                $served = self::serves($groupstate, $rule);
+                $facts = $groupstate['suited'][$i] ?? ['needed' => 0, 'unsuited' => 0];
+                $facts['needed']++;
+                $facts['unsuited'] += $served ? 0 : 1;
+                $groupstate['suited'][$i] = $facts;
+                if ($served && !$rule['without'] && $groupstate['features'][$rule['feature']]['left'] !== null) {
+                    $taken[$rule['feature']] = true;
+                }
+            }
+            foreach (array_keys($taken) as $fieldid) {
+                $groupstate['features'][$fieldid]['left']--;
+            }
             foreach ($spread as $i => $kind) {
+                if ($kind === self::SPREAD_SUITED) {
+                    continue;
+                }
                 if ($kind === self::SPREAD_NUMERIC) {
                     $grade = $lookup['num']($i, $userid);
                     if ($grade !== null) {

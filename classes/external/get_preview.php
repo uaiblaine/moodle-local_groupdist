@@ -28,6 +28,7 @@ use local_groupdist\local\options;
 use local_groupdist\local\plaintext;
 use local_groupdist\local\profilefields;
 use local_groupdist\local\ruleset;
+use local_groupdist\local\suitedtext;
 
 /**
  * Preview web service: compute the distribution and return one page of groups.
@@ -80,7 +81,14 @@ class get_preview extends external_api {
             'affinityrules' => new external_multiple_structure(
                 new external_single_structure([
                     'source' => new external_value(PARAM_ALPHANUMEXT, 'Rule source key'),
-                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart/balance)'),
+                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart/balance/suited)'),
+                    // Compared with what participants stored, never printed as it came: the ruleset bounds it.
+                    'answer' => new external_value(PARAM_RAW, 'Suited rule: the value that needs the feature', VALUE_OPTIONAL),
+                    'negate' => new external_value(PARAM_BOOL, 'Suited rule: any other value needs it', VALUE_OPTIONAL),
+                    'unanswered' => new external_value(PARAM_BOOL, 'Suited rule: no value needs it too', VALUE_OPTIONAL),
+                    'feature' => new external_value(PARAM_INT, 'Suited rule: group custom field id', VALUE_OPTIONAL),
+                    'without' => new external_value(PARAM_BOOL, 'Suited rule: groups without the feature', VALUE_OPTIONAL),
+                    'must' => new external_value(PARAM_BOOL, 'Suited rule: never an unsuited group', VALUE_OPTIONAL),
                 ]),
                 'Affinity rules in priority order',
                 VALUE_DEFAULT,
@@ -192,6 +200,12 @@ class get_preview extends external_api {
         $balancestats = self::build_balance_stats($distribution, $rules);
         $gradestats = self::build_grade_stats($distribution, $gradedisplays);
         $kept = self::kept_candidates($distribution);
+        $suitednames = [];
+        foreach ($rules as $i => $rule) {
+            if ($rule['mode'] === options::AFFINITY_SUITED) {
+                $suitednames[$i] = suitedtext::names($rule, $context);
+            }
+        }
 
         $groupspayload = [];
         foreach ($window as $group) {
@@ -254,6 +268,14 @@ class get_preview extends external_api {
                         'count' => $furthest['count'],
                         'ideal' => format_float($furthest['ideal'], 1),
                     ]);
+                } else if (isset($suitednames[$i])) {
+                    $facts = $distribution->allocation->suited[$i][$group['id']] ?? ['needed' => 0, 'unsuited' => 0];
+                    $ok = ($facts['unsuited'] === 0);
+                    $text = match (true) {
+                        !$ok => get_string('rulestatusunsuited', 'local_groupdist', $facts['unsuited']),
+                        $facts['needed'] > 0 => get_string('rulestatussuited', 'local_groupdist', $facts['needed']),
+                        default => '',
+                    };
                 } else if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                     $counts = $newcounts + $keptcounts;
                     $ok = count($counts) <= 1;
@@ -310,13 +332,20 @@ class get_preview extends external_api {
                 'overbooked' => $totals['overbooked'],
                 'average' => $totals['groups'] ? format_float($totals['memberships'] / $totals['groups'], 1) : '0',
             ],
-            'warnings' => self::format_warnings($distribution, $context, $valuemaps),
+            'warnings' => self::format_warnings($distribution, $context, $valuemaps, $suitednames),
             /* Why the run would write nothing, '' when it would write. Two
                flat scalars rather than a nested structure, matching this
                payload's other sentinels (seats -1, location ''). */
             'noopreason' => $distribution->noop_reason(),
             'noopmessage' => $distribution->noop_message(),
-            'rulereport' => self::build_rule_report($distribution, $valuemaps, $balancestats, $gradestats, $context),
+            'rulereport' => self::build_rule_report(
+                $distribution,
+                $valuemaps,
+                $balancestats,
+                $gradestats,
+                $suitednames,
+                $context
+            ),
             'groups' => $groupspayload,
             'locationlabel' => \local_groupdist\local\fields::get_location_label(),
             'total' => $groupstotal,
@@ -350,11 +379,12 @@ class get_preview extends external_api {
             'noopmessage' => new external_value(PARAM_TEXT, 'Localised explanation of that ("" when the run would write)'),
             'rulereport' => new external_multiple_structure(new external_single_structure([
                 'index' => new external_value(PARAM_INT, '1-based rule priority'),
-                'label' => new external_value(PARAM_TEXT, 'Rule source label'),
+                'label' => new external_value(PARAM_TEXT, 'Rule source label; the whole rule in words when it is a suited one'),
                 'mode' => new external_value(PARAM_TEXT, 'Localised short mode name'),
                 'apart' => new external_value(PARAM_BOOL, 'Whether the rule is keep-apart'),
                 'balance' => new external_value(PARAM_BOOL, 'Whether the rule balances across groups'),
                 'numeric' => new external_value(PARAM_BOOL, 'Whether the rule balances a grade (its table is "grade")'),
+                'suited' => new external_value(PARAM_BOOL, 'Whether the rule is a suited one (its table is "offer")'),
                 'entries' => new external_multiple_structure(new external_single_structure([
                     'value' => new external_value(PARAM_TEXT, 'Display value'),
                     'count' => new external_value(PARAM_INT, 'Holders of the value, placed or kept'),
@@ -400,6 +430,18 @@ class get_preview extends external_api {
                     'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
                     'verdict' => new external_value(PARAM_TEXT, 'Largest gap of a group average from the overall ("" when none)'),
                 ], 'Grade table (empty unless the rule balances a grade)'),
+                'offer' => new external_single_structure([
+                    'feature' => new external_value(PARAM_TEXT, 'Name of the group field the rule asks for'),
+                    'rows' => new external_multiple_structure(new external_single_structure([
+                        'name' => new external_value(PARAM_TEXT, 'Group name'),
+                        'offer' => new external_value(PARAM_TEXT, 'What the group had of it before the run, localised'),
+                        'needed' => new external_value(PARAM_INT, 'New members who should go to such a group'),
+                        'unsuited' => new external_value(PARAM_INT, 'Those of them this group does not serve'),
+                    ])),
+                    'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
+                    'verdict' => new external_value(PARAM_TEXT, 'One-line verdict ("" for any other rule)'),
+                    'verdictok' => new external_value(PARAM_BOOL, 'Whether everybody the rule speaks of is served'),
+                ], 'Offer table (empty unless the rule is a suited one)'),
             ])),
             'groups' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Group id'),
@@ -494,7 +536,7 @@ class get_preview extends external_api {
      *
      * @param array $rules The ruleset entries.
      * @param \core\context\course $context The course context.
-     * @param array $users The candidates (userid => record), whose grades are mapped.
+     * @param array $users The candidates (userid => record), whose grades and composite values are mapped.
      * @param array $gradedisplays Rule index => grade display facts, for the grade rules.
      * @return array List (rule index => map of raw value => display text).
      */
@@ -524,6 +566,13 @@ class get_preview extends external_api {
                 $valuemaps[$i] = profilefields::checkbox_labels();
             } else {
                 $valuemaps[$i] = [];
+                foreach ($users as $user) {
+                    $value = trim((string) ($user->{'affinity' . $i} ?? ''));
+                    // A field type that stores its parts as JSON (a state and a city) knows how to show them.
+                    if (str_starts_with($value, '{') && !isset($valuemaps[$i][$value])) {
+                        $valuemaps[$i][$value] = profilefields::display_stored($rule['source'], $value);
+                    }
+                }
             }
         }
         return $valuemaps;
@@ -560,12 +609,13 @@ class get_preview extends external_api {
      * clustered where, which were split, which keep-apart values had to repeat.
      * Values held by fewer than two participants are skipped; entries
      * beyond REPORT_VALUE_CAP are reported as a remainder count ('more'). A
-     * balance rule carries its table instead of value entries.
+     * balance rule and a suited one carry a table instead of value entries.
      *
      * @param distribution $distribution The distribution.
      * @param array $valuemaps Per-rule display maps from build_value_maps().
      * @param array $balancestats Per balance rule facts from build_balance_stats().
      * @param array $gradestats Per grade rule facts from build_grade_stats().
+     * @param array $suitednames Per suited rule names from suitedtext::names().
      * @param \core\context\course $context The course context.
      * @return array Report entries, one per rule.
      */
@@ -574,6 +624,7 @@ class get_preview extends external_api {
         array $valuemaps,
         array $balancestats,
         array $gradestats,
+        array $suitednames,
         \core\context\course $context
     ): array {
         $rules = $distribution->options->affinityrules->get_rules();
@@ -591,7 +642,7 @@ class get_preview extends external_api {
         foreach ($distribution->warnings as $warning) {
             if ($warning['type'] === allocator::WARNING_APART) {
                 $violations[$warning['rule']][$warning['value']] = $warning['count'];
-            } else if ($warning['type'] === allocator::WARNING_NOVALUE) {
+            } else if (in_array($warning['type'], [allocator::WARNING_NOVALUE, allocator::WARNING_ASSUMED], true)) {
                 $novalue[$warning['rule']] = $warning['count'];
             }
         }
@@ -610,6 +661,7 @@ class get_preview extends external_api {
             'more' => 0,
             'verdict' => '',
         ];
+        $emptyoffer = ['feature' => '', 'rows' => [], 'more' => 0, 'verdict' => '', 'verdictok' => true];
         $keptbygroup = self::kept_candidates($distribution);
         $kept = array_unique(array_merge(...array_values($keptbygroup)));
         $kepttext = match (count($kept)) {
@@ -619,6 +671,28 @@ class get_preview extends external_api {
         };
         $report = [];
         foreach ($rules as $i => $rule) {
+            if (isset($suitednames[$i])) {
+                // Its figures are of the participants being placed: a kept member's need is in what the group has left.
+                $unanswered = $novalue[$i] ?? 0;
+                $report[] = [
+                    'index' => $i + 1,
+                    'label' => suitedtext::describe($rule, $suitednames[$i]),
+                    'mode' => options::mode_label($rule['mode']),
+                    'apart' => false,
+                    'balance' => false,
+                    'numeric' => false,
+                    'suited' => true,
+                    'entries' => [],
+                    'more' => 0,
+                    'novalue' => $unanswered,
+                    'novaluetext' => self::no_value_text($unanswered, false),
+                    'kepttext' => '',
+                    'table' => $emptytable,
+                    'grade' => $emptygrade,
+                    'offer' => self::build_offer_table($distribution, $i, $rule, $suitednames[$i]['feature'], $groupnames),
+                ];
+                continue;
+            }
             // The figures count the kept participants, so the count without a value does too.
             $missing = ($novalue[$i] ?? 0) + count(array_filter($kept, function (int $userid) use ($distribution, $i): bool {
                 return trim((string) ($distribution->users[$userid]->{'affinity' . $i} ?? '')) === '';
@@ -632,6 +706,7 @@ class get_preview extends external_api {
                     'apart' => false,
                     'balance' => true,
                     'numeric' => $numeric,
+                    'suited' => false,
                     'entries' => [],
                     'more' => 0,
                     'novalue' => $missing,
@@ -641,6 +716,7 @@ class get_preview extends external_api {
                         ? $emptytable
                         : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
                     'grade' => $numeric ? self::build_grade_table($gradestats[$i], $groupnames) : $emptygrade,
+                    'offer' => $emptyoffer,
                 ];
                 continue;
             }
@@ -691,6 +767,7 @@ class get_preview extends external_api {
                 'apart' => $apart,
                 'balance' => false,
                 'numeric' => false,
+                'suited' => false,
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $missing,
@@ -698,9 +775,60 @@ class get_preview extends external_api {
                 'kepttext' => $kepttext,
                 'table' => $emptytable,
                 'grade' => $emptygrade,
+                'offer' => $emptyoffer,
             ];
         }
         return $report;
+    }
+
+    /**
+     * The offer table of one suited rule: what each group had, who should go to it and who it does not serve.
+     *
+     * The verdict counts the whole run, the participants a 'must' rule left
+     * without a group included; the rows stop at GROUP_CAP groups.
+     *
+     * @param distribution $distribution The distribution.
+     * @param int $ruleindex Position of the rule in the ruleset.
+     * @param array $rule The rule.
+     * @param string $feature The feature's name.
+     * @param array $groupnames Display names by group id, in distribution order.
+     * @return array The table context (feature, rows, more, verdict, verdictok).
+     */
+    private static function build_offer_table(
+        distribution $distribution,
+        int $ruleindex,
+        array $rule,
+        string $feature,
+        array $groupnames
+    ): array {
+        $facts = $distribution->allocation->suited[$ruleindex] ?? [];
+        $rows = [];
+        foreach (array_slice($distribution->groups, 0, self::GROUP_CAP) as $group) {
+            $rows[] = [
+                'name' => $groupnames[$group['id']],
+                'offer' => suitedtext::offer($group['features'][$rule['feature']] ?? []),
+                'needed' => $facts[$group['id']]['needed'] ?? 0,
+                'unsuited' => $facts[$group['id']]['unsuited'] ?? 0,
+            ];
+        }
+        $total = array_sum(array_column($facts, 'needed'));
+        $missed = array_sum(array_column($facts, 'unsuited'));
+        foreach ($distribution->allocation->unassigned as $userid) {
+            if (ruleset::needs($rule, (string) ($distribution->users[$userid]->{'affinity' . $ruleindex} ?? ''))) {
+                $total++;
+                $missed++;
+            }
+        }
+        $a = (object) ['served' => $total - $missed, 'total' => $total, 'groups' => suitedtext::groups($rule, $feature)];
+        return [
+            'feature' => $feature,
+            'rows' => $rows,
+            'more' => max(0, count($groupnames) - self::GROUP_CAP),
+            'verdict' => ($total === 0)
+                ? get_string('suitedverdictnobody', 'local_groupdist', $a)
+                : get_string('suitedverdict', 'local_groupdist', $a),
+            'verdictok' => ($missed === 0),
+        ];
     }
 
     /**
@@ -1059,12 +1187,14 @@ class get_preview extends external_api {
      * @param distribution $distribution The distribution.
      * @param \core\context\course $context The course context.
      * @param array $valuemaps Per-rule display maps from build_value_maps().
+     * @param array $suitednames Per suited rule names from suitedtext::names().
      * @return array List of ['type' => ..., 'message' => ...].
      */
     private static function format_warnings(
         distribution $distribution,
         \core\context\course $context,
-        array $valuemaps
+        array $valuemaps,
+        array $suitednames
     ): array {
         $rules = $distribution->options->affinityrules->get_rules();
         $rulelabel = function (array $warning) use ($rules, $context): string {
@@ -1114,6 +1244,13 @@ class get_preview extends external_api {
                         $count === 1 => get_string('warningnovalueone', 'local_groupdist', $a),
                         default => get_string('warningnovalue', 'local_groupdist', $a),
                     };
+                    break;
+                case allocator::WARNING_UNSUITED:
+                case allocator::WARNING_MUST:
+                case allocator::WARNING_ASSUMED:
+                    $names = $suitednames[$warning['rule']];
+                    $groups = suitedtext::groups($rules[$warning['rule']], $names['feature']);
+                    $message = suitedtext::warning($warning['type'], $count, $names['field'], $groups);
                     break;
                 case allocator::WARNING_CONTRADICTION:
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [

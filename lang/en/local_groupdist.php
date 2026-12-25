@@ -27,11 +27,12 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Add rule';
 $string['affinitynone'] = 'Do not group (default)';
 $string['affinitysection'] = 'Affinity';
-$string['affinitysection_help'] = 'Rules that decide who shares a group, each reading a profile field, a cohort, a course group or a grade item of the course. Each rule follows one of three strategies:
+$string['affinitysection_help'] = 'Rules that decide who goes to which group, each reading a profile field, a cohort, a course group or a grade item of the course. Each rule follows one of four strategies:
 
 * **Keep together**: participants with the same value go to the same group, split only when the seats run out.
 * **Keep apart**: participants with the same value go to different groups while there are groups enough; past that the value repeats and the preview warns.
 * **Balance across groups**: each value is spread over the groups in proportion, so every group gets about the same number of its holders. With a grade item it keeps the groups\' average grades close to the course\'s overall average instead.
+* **Suited group**: participants with a certain answer go to groups that have, or do not have, a certain field: a check box or a number of the groups. **Prefer** places everybody and warns; **Must** leaves without a group whoever finds no place.
 
 When to use each one:
 
@@ -39,10 +40,12 @@ When to use each one:
 * One mentor or one manager per group: **Keep apart**.
 * A mix of cities or departments in every group, or a few participants who need accessibility support in each: **Balance across groups**.
 * Groups of mixed level, by the grade of a test or the course total: **Balance across groups** with that grade item.
+* Participants who drive, in the places with parking, and people from another state in the place meant for them: **Suited group**, *Prefer*.
+* Participants who need step-free access: **Suited group**, *Must*.
 
 **Example**: 30 participants from Fortaleza and 8 groups, four of them already holding 4 members. **Keep apart** gives one to each group and then sends the rest to the emptiest groups, which end with 6 each against 1 or 2 in the others; **Balance across groups** gives 4 to six groups and 3 to the other two.
 
-The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats. A grade item offers only **Balance across groups**, is listed only to those who may see every grade of the course, hidden ones included, and places participants without a grade last.';
+The order of the rules is their priority: when two disagree, the one higher up prevails. No rule ever exceeds a group\'s seats. In **Suited group** a number field is how many people the group serves, counting the members it already has. A grade item offers only **Balance across groups**, is listed only to those who may see every grade of the course, hidden ones included, and places participants without a grade last.';
 $string['allocationsection'] = 'Allocation';
 $string['appliedsummary'] = 'Distribution applied: {$a->added} memberships across {$a->groups} groups.';
 $string['applyaborted'] = 'The background distribution stopped before finishing: enrolments or groups changed, or the plugin was updated, after the preview. Memberships written: {$a}. Preview and apply the distribution again.';
@@ -104,7 +107,11 @@ $string['auditwhybalance'] = 'Rule {$a->index} · Balance across groups · {$a->
 $string['auditwhybalancegrade'] = 'Rule {$a->index} · Balance across groups · {$a->label}: grade {$a->value} — group average {$a->average}, overall average {$a->overall}.';
 $string['auditwhymasked'] = 'Rule {$a->index} · {$a->label}: value hidden from you.';
 $string['auditwhynone'] = 'No rule constrained this participant.';
+$string['auditwhysuited'] = 'Rule {$a->index} ({$a->label}): goes to {$a->groups}, and this is one of them.';
+$string['auditwhysuitedmust'] = 'Rule {$a->index} ({$a->label}): must go to {$a->groups}, and no group the rules allow had a place left.';
+$string['auditwhysuitedpartly'] = 'Rule {$a->index} ({$a->label}): goes to {$a->groups}. This group had {$a->left} left for {$a->needed} participants of this run.';
 $string['auditwhytogether'] = 'Rule {$a->index} · Keep together · {$a->label}: value "{$a->value}" — placed with {$a->count} more of the same value.';
+$string['auditwhyunsuited'] = 'Rule {$a->index} ({$a->label}): should go to {$a->groups}, and is here for lack of a place there or because of a rule higher up.';
 $string['auditwritten'] = 'Written';
 $string['backadjust'] = 'Back and adjust';
 $string['backadjustshort'] = 'Back';
@@ -130,7 +137,7 @@ $string['chipsclearall'] = 'Clear all';
 $string['chipsearch'] = 'Name: {$a}';
 $string['chosenoptions'] = 'Chosen options';
 $string['cleanupfieldsonuninstall'] = 'Remove group fields on uninstall';
-$string['cleanupfieldsonuninstall_desc'] = 'If enabled, uninstalling the plugin deletes the group custom fields it provisioned (seats capacity and location) together with the values stored in them for every group. If disabled, the fields and their data are kept and can be managed under group custom fields.';
+$string['cleanupfieldsonuninstall_desc'] = 'If enabled, uninstalling the plugin deletes the group custom fields it provisioned (seats capacity, location and the group features) together with the values stored in them for every group. If disabled, the fields and their data are kept and can be managed under group custom fields.';
 $string['clearselection'] = 'Clear selection';
 $string['cleartext'] = 'Clear text';
 $string['cohortsourcelabel'] = 'Cohort: {$a}';
@@ -183,6 +190,7 @@ $string['errorpartlyapplied'] = 'Part of this distribution has already been appl
 $string['errorruleselfreference'] = 'Rule {$a->index} uses "{$a->group}", which is one of the groups this run distributes into. Its members already sit in it and nobody else holds its value, so the rule would have no effect. Choose another group.';
 $string['errorseatswhole'] = 'You must enter a whole number here.';
 $string['errorstale'] = 'Enrolments or groups changed, or the plugin was updated, since the preview, so nothing was applied. Please run the distribution again.';
+$string['errorsuitedincomplete'] = 'Rule {$a} is incomplete: choose the answer and what the groups must have.';
 $string['errortaskpending'] = 'A distribution is already being applied for this course. Wait for it to finish before starting another one.';
 $string['event_distribution_applied'] = 'Distribution applied';
 $string['facetany'] = 'Any';
@@ -204,6 +212,17 @@ $string['facetunsaved'] = 'Unsaved';
 $string['facetwithmembers'] = 'With members';
 $string['facetwithoutpicture'] = 'Without picture';
 $string['facetwithpicture'] = 'With picture';
+$string['featurecomputers'] = 'Computers in the room';
+$string['featuredropoff'] = 'Drop-off area';
+$string['featurefields'] = 'Group features to create';
+$string['featurefields_desc'] = 'Fields of the groups that the **Suited group** rule can ask for. Each one ticked is created when you save this page, under *Group custom fields*; one that already exists is left as it is. Unticking a field does not delete it: that is done on the page of the group custom fields. Any other check box or number field of the groups can be used in the rule too.';
+$string['featurelatestart'] = 'Starts late';
+$string['featureparking'] = 'Parking spaces';
+$string['featurespecialservice'] = 'Special service places';
+$string['featurestation'] = 'Station nearby';
+$string['featurestepfree'] = 'Step-free access';
+$string['featuretwowheelers'] = 'Motorcycle and bicycle places';
+$string['featurevisitors'] = 'For visitors';
 $string['fieldcategory'] = 'Distribution';
 $string['fieldlocation'] = 'Location';
 $string['fieldseats'] = 'Seats';
@@ -279,6 +298,8 @@ $string['membersnotshown'] = '+ {$a} members not shown in the sample';
 $string['messageprovider:applyresult'] = 'Outcome of a background participant distribution';
 $string['modeapart'] = 'Keep apart';
 $string['modebalance'] = 'Balance across groups';
+$string['modesuited'] = 'Suited group';
+$string['modesuitednofeature'] = 'Suited group (the groups have no check box or number field)';
 $string['modetogether'] = 'Keep together';
 $string['nomatch'] = 'No groups match the search and filters.';
 $string['noopallplaced'] = 'Every participant who matches the filters already belongs to one of the selected groups, so there is nothing to add.';
@@ -319,8 +340,8 @@ $string['privacy:metadata:core_group'] = 'A distribution adds the participants t
 $string['privacy:metadata:core_message'] = 'A course group can have a conversation; for each membership it added, the plugin exports the messages of the group\'s conversation and deletes the user\'s data in it along with the membership.';
 $string['privacy:metadata:local_groupdist_run'] = 'One snapshot per applied distribution run: who ran it and the inputs the plan was computed from.';
 $string['privacy:metadata:local_groupdist_run:courseid'] = 'The course the distribution ran in.';
-$string['privacy:metadata:local_groupdist_run:optionsjson'] = 'The distribution options as chosen at apply time.';
-$string['privacy:metadata:local_groupdist_run:rulesjson'] = 'The affinity rules, with source labels resolved at apply time.';
+$string['privacy:metadata:local_groupdist_run:optionsjson'] = 'The distribution options as chosen at apply time, the affinity rules among them with the answer a suited group rule looks for.';
+$string['privacy:metadata:local_groupdist_run:rulesjson'] = 'The affinity rules, with source labels resolved at apply time and, for a suited group rule, the answer it looks for and the group field it asks for. When participants of the run had that answer, it is erased, here and in the options, with the last of them.';
 $string['privacy:metadata:local_groupdist_run:status'] = 'The run outcome (completed, partial or aborted).';
 $string['privacy:metadata:local_groupdist_run:timecreated'] = 'When the run was applied.';
 $string['privacy:metadata:local_groupdist_run:userid'] = 'The user who applied the distribution (0 after pseudonymisation).';
@@ -347,7 +368,11 @@ $string['revealkeyshow'] = 'Show enrolment key';
 $string['revealname'] = 'Show {$a->column} of {$a->group}';
 $string['revealshow'] = 'Show {$a}';
 $string['rowtitle'] = '{$a->name} (#{$a->id})';
+$string['ruleanswer'] = 'Answer';
+$string['ruleanswerlabel'] = 'Rule {$a} answer';
+$string['rulechooseanswer'] = 'Choose the answer…';
 $string['rulechoosecohort'] = 'Choose the cohort…';
+$string['rulechoosefeature'] = 'Choose the group field…';
 $string['rulechoosefield'] = 'Choose the field…';
 $string['rulechoosegrade'] = 'Choose the grade item…';
 $string['rulechoosegroup'] = 'Choose the group…';
@@ -356,15 +381,24 @@ $string['rulecohortlabel'] = 'Rule {$a} cohort';
 $string['rulecohortsearchlabel'] = 'Rule {$a} cohort search';
 $string['ruleconnector'] = 'and also';
 $string['ruledelete'] = 'Remove rule {$a}';
+$string['rulefeaturelabel'] = 'Rule {$a} group field';
 $string['rulefieldlabel'] = 'Rule {$a} field';
 $string['rulegradelabel'] = 'Rule {$a} grade item';
 $string['rulegradeonlybalance'] = 'A grade item can only be balanced across groups.';
 $string['rulegroupdestinationblocked'] = '{$a} — a destination of this run (unavailable)';
 $string['rulegrouplabel'] = 'Rule {$a} group';
 $string['rulegroupsearchlabel'] = 'Rule {$a} group search';
+$string['ruleis'] = 'is';
+$string['ruleisnot'] = 'is not';
+$string['rulemember'] = 'belongs to it';
 $string['rulemodelabel'] = 'Rule {$a} strategy';
 $string['rulemovedown'] = 'Move rule {$a} down';
 $string['rulemoveup'] = 'Move rule {$a} up';
+$string['rulemust'] = 'Must';
+$string['rulemustlabel'] = 'Rule {$a} strength';
+$string['rulenegatelabel'] = 'Rule {$a} condition';
+$string['rulenonmember'] = 'does not belong to it';
+$string['ruleprefer'] = 'Prefer';
 $string['rulereportheading'] = 'Rules report';
 $string['rulereportkept'] = 'Includes {$a} participants already in these groups.';
 $string['rulereportkeptone'] = 'Includes 1 participant already in these groups.';
@@ -384,12 +418,24 @@ $string['rulesprioritynote'] = 'Every rule applies at the same time (AND). The o
 $string['rulestatusaverage'] = 'average {$a->average} · overall {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repeated';
+$string['rulestatussuited'] = '{$a} served';
+$string['rulestatusunsuited'] = '{$a} not served';
 $string['rulestatusvalues'] = '{$a} values';
+$string['rulesuitedanswer'] = 'Whoever\'s answer';
+$string['rulesuitedgroups'] = 'goes to groups';
+$string['rulesuitedmember'] = 'Whoever';
+$string['rulesuitedunanswered'] = 'No answer:';
 $string['ruletypecohort'] = 'Cohort';
 $string['ruletypefield'] = 'Profile field';
 $string['ruletypegrade'] = 'Grade item';
 $string['ruletypegroup'] = 'Group';
 $string['ruletypelabel'] = 'Rule {$a} type';
+$string['ruleunansweredlabel'] = 'Rule {$a}: who has no answer';
+$string['ruleunansweredno'] = 'the rule does not apply';
+$string['ruleunansweredyes'] = 'the rule applies too';
+$string['rulewith'] = 'with';
+$string['rulewithlabel'] = 'Rule {$a}: groups with or without the field';
+$string['rulewithout'] = 'without';
 $string['samplesheading'] = 'Distribution sample — up to 5 participants per group';
 $string['savedchanges'] = 'Saved {$a} changes.';
 $string['savedconversations'] = 'Group messaging is on, in a new conversation with every member, for: {$a}';
@@ -434,6 +480,21 @@ $string['statusshow'] = 'Show';
 $string['statusshowunsaved'] = 'Show unsaved';
 $string['statusunsaved'] = '{$a->changes} unsaved change(s) in {$a->groups} group(s)';
 $string['statwarnings'] = 'warnings';
+$string['suitedgroup'] = 'Should come here';
+$string['suitedis'] = '{$a->field}: "{$a->answer}"';
+$string['suitediserased'] = '{$a}: (answer removed from the log)';
+$string['suitedisnot'] = '{$a->field}: not "{$a->answer}"';
+$string['suitedisnoterased'] = '{$a}: not (answer removed from the log)';
+$string['suitedmembers'] = 'Members of "{$a}"';
+$string['suitednonmembers'] = 'Outside "{$a}"';
+$string['suitednotserved'] = 'Not served';
+$string['suitedoffer'] = '{$a->left} of {$a->total} left';
+$string['suitedrule'] = '{$a->who} → {$a->groups}';
+$string['suitedrulemust'] = '{$a->who} → {$a->groups} (must)';
+$string['suitedverdict'] = '{$a->served} of {$a->total} participants who should go to {$a->groups} are there.';
+$string['suitedverdictnobody'] = 'No participant of this run should go to {$a->groups}.';
+$string['suitedwith'] = 'groups with {$a}';
+$string['suitedwithout'] = 'groups without {$a}';
 $string['task_apply_distribution'] = 'Apply participant distribution';
 $string['task_cleanup_audit'] = 'Clean up expired distribution audit runs';
 $string['unsavedchange'] = 'Unsaved change.';
@@ -471,5 +532,14 @@ $string['warningnovaluemasked'] = 'Some participants have no value in "{$a}" and
 $string['warningnovalueone'] = '1 participant has no value in "{$a->field}" and was allocated without the affinity rule.';
 $string['warningsplit'] = 'Participants with "{$a->value}" did not fit one group and were split across {$a->count} groups.';
 $string['warningspliterased'] = 'Participants with a value that has since been removed from the log did not fit one group and were split across {$a} groups.';
+$string['warningsuitedassumed'] = '{$a->count} participants have no answer in "{$a->field}" and were taken as if they should go to {$a->groups}.';
+$string['warningsuitedassumedmasked'] = 'Some participants have no answer in "{$a}", and its rule was applied to them too.';
+$string['warningsuitedassumedone'] = '1 participant has no answer in "{$a->field}" and was taken as if they should go to {$a->groups}.';
+$string['warningsuitedmust'] = '{$a->count} participants stay without a group: they must go to {$a->groups}, and no group the rules allow had a place left.';
+$string['warningsuitedmustmasked'] = 'Some participants stay without a group because of the rule on "{$a}".';
+$string['warningsuitedmustone'] = '1 participant stays without a group: they must go to {$a->groups}, and no group the rules allow had a place left.';
 $string['warningunassigned'] = '{$a} participants could not be placed in any group. Check the seats and the overbooking, and whether they already belong to the selected groups.';
+$string['warningunsuited'] = '{$a->count} participants who should go to {$a->groups} were placed in other groups, for lack of a place there or because of a rule higher up.';
+$string['warningunsuitedmasked'] = 'Some participants were placed outside the groups the rule on "{$a}" asks for.';
+$string['warningunsuitedone'] = '1 participant who should go to {$a->groups} was placed in another group, for lack of a place there or because of a rule higher up.';
 $string['wasname'] = 'Was: {$a}';

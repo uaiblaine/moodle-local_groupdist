@@ -145,19 +145,14 @@ if ($data && !empty($data->previewbutton)) {
         'canreshuffle' => $options->allocateby === \local_groupdist\local\options::ALLOCATE_RANDOM,
         'fields' => call_user_func(function () use ($options): array {
             // Flatten the canonical shape into scalar hidden inputs; the
-            // ruleset becomes the two parallel arrays rules_from_post() reads.
+            // ruleset becomes the parallel arrays rules_from_post() reads.
             $fields = [];
             foreach ($options->to_array() as $name => $value) {
-                if ($name === 'affinityrules') {
-                    foreach ($value as $i => $rule) {
-                        $fields[] = ['name' => "affinityrulesources[{$i}]", 'value' => $rule['source']];
-                        $fields[] = ['name' => "affinityrulemodes[{$i}]", 'value' => $rule['mode']];
-                    }
-                    continue;
+                if ($name !== 'affinityrules') {
+                    $fields[] = ['name' => $name, 'value' => $value];
                 }
-                $fields[] = ['name' => $name, 'value' => $value];
             }
-            return $fields;
+            return array_merge($fields, $options->rules_to_post());
         }),
     ];
     $stickycontent = $OUTPUT->render_from_template('local_groupdist/footer_actions', $footercontext);

@@ -44,7 +44,12 @@ use local_groupdist\local\runlog;
  * and a deletion request leaves it while another participant of the run
  * still holds it, because blanking it for one requester would erase the
  * others' record. Once its last holder is pseudonymised the value is erased
- * ({@see \local_groupdist\local\runlog::erase_orphan_warning_values()}).
+ * ({@see \local_groupdist\local\runlog::erase_orphan_values()}).
+ *
+ * A suited group rule names the answer it looks for, in the run's rules and in
+ * its options. It is what the applier chose or typed, so their export carries
+ * it; when participants of the run had that answer it is a value of theirs
+ * too, and it is erased from both with the last of them.
  *
  * The group memberships a run writes are core rows stamped with component
  * 'local_groupdist', and core_group's own provider handles only the rows with
@@ -299,12 +304,12 @@ class provider implements
         if (!$context instanceof \core\context\course) {
             return;
         }
-        // The warning values are erased once for the whole list, not once per user.
+        // The values are erased once for the whole list, not once per user.
         $runids = [];
         foreach ($userlist->get_userids() as $userid) {
             $runids = array_merge($runids, runlog::pseudonymise_user_in_course((int) $userid, (int) $context->instanceid, false));
         }
-        runlog::erase_orphan_warning_values($runids);
+        runlog::erase_orphan_values($runids);
         \core_group\privacy\provider::delete_groups_for_users($userlist, 'local_groupdist');
     }
 

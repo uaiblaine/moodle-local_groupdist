@@ -27,11 +27,12 @@ defined('MOODLE_INTERNAL') || die();
 $string['addrule'] = 'Adicionar regra';
 $string['affinitynone'] = 'Não agrupar (padrão)';
 $string['affinitysection'] = 'Afinidade';
-$string['affinitysection_help'] = 'Regras que decidem quem divide um grupo, cada uma lendo um campo de perfil, uma coorte, um grupo do curso ou um item de nota do curso. Cada regra segue uma de três estratégias:
+$string['affinitysection_help'] = 'Regras que decidem quem vai para qual grupo, cada uma lendo um campo de perfil, uma coorte, um grupo do curso ou um item de nota do curso. Cada regra segue uma de quatro estratégias:
 
 * **Manter juntos**: participantes com o mesmo valor vão para o mesmo grupo, divididos só quando as vagas acabam.
 * **Manter separados**: participantes com o mesmo valor vão para grupos diferentes enquanto houver grupos suficientes; além disso o valor se repete e a pré-visualização avisa.
 * **Equilibrar entre os grupos**: cada valor é distribuído pelos grupos na mesma proporção, de modo que todo grupo recebe mais ou menos o mesmo número de participantes com ele. Com um item de nota, mantém a média de cada grupo próxima da média geral do curso.
+* **Grupo adequado**: participantes com certa resposta vão para grupos que têm, ou não têm, certo campo: uma caixa de seleção ou um número dos grupos. **Preferência** coloca todos e avisa; **Obrigatório** deixa sem grupo quem não encontra lugar.
 
 Quando usar cada uma:
 
@@ -39,10 +40,12 @@ Quando usar cada uma:
 * Um mentor ou um gestor por grupo: **Manter separados**.
 * Uma mistura de cidades ou departamentos em todo grupo, ou alguns participantes que precisam de apoio de acessibilidade em cada um: **Equilibrar entre os grupos**.
 * Grupos de níveis misturados, pela nota de uma prova ou pelo total do curso: **Equilibrar entre os grupos** com esse item de nota.
+* Quem vai de carro, nos locais com estacionamento, e quem vem de outro estado, no local reservado a eles: **Grupo adequado**, *Preferência*.
+* Quem precisa de acesso sem degraus: **Grupo adequado**, *Obrigatório*.
 
 **Exemplo**: 30 participantes de Fortaleza e 8 grupos, quatro deles já com 4 membros. **Manter separados** coloca um em cada grupo e depois manda o restante para os grupos mais vazios, que terminam com 6 cada contra 1 ou 2 nos outros; **Equilibrar entre os grupos** coloca 4 em seis grupos e 3 nos outros dois.
 
-A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo. Um item de nota oferece só **Equilibrar entre os grupos**, aparece só para quem pode ver todas as notas do curso, inclusive as ocultas, e coloca por último os participantes sem nota.';
+A ordem das regras é a prioridade delas: quando duas discordam, prevalece a de cima. Nenhuma regra ultrapassa as vagas de um grupo. Em **Grupo adequado**, um campo de número diz quantas pessoas o grupo atende, contando os membros que ele já tem. Um item de nota oferece só **Equilibrar entre os grupos**, aparece só para quem pode ver todas as notas do curso, inclusive as ocultas, e coloca por último os participantes sem nota.';
 $string['allocationsection'] = 'Alocação';
 $string['appliedsummary'] = 'Distribuição aplicada: {$a->added} participações em {$a->groups} grupos.';
 $string['applyaborted'] = 'A distribuição em segundo plano parou antes de terminar: inscrições ou grupos mudaram, ou o plugin foi atualizado, depois da pré-visualização. Participações gravadas: {$a}. Pré-visualize e aplique a distribuição novamente.';
@@ -104,7 +107,11 @@ $string['auditwhybalance'] = 'Regra {$a->index} · Equilibrar entre os grupos ·
 $string['auditwhybalancegrade'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: nota {$a->value} — média do grupo {$a->average}, média geral {$a->overall}.';
 $string['auditwhymasked'] = 'Regra {$a->index} · {$a->label}: valor oculto para você.';
 $string['auditwhynone'] = 'Nenhuma regra restringiu este participante.';
+$string['auditwhysuited'] = 'Regra {$a->index} ({$a->label}): vai para {$a->groups}, e este é um deles.';
+$string['auditwhysuitedmust'] = 'Regra {$a->index} ({$a->label}): precisa ir para {$a->groups}, e nenhum grupo permitido pelas regras tinha lugar.';
+$string['auditwhysuitedpartly'] = 'Regra {$a->index} ({$a->label}): vai para {$a->groups}. Este grupo tinha {$a->left} para {$a->needed} participantes desta execução.';
 $string['auditwhytogether'] = 'Regra {$a->index} · Manter juntos · {$a->label}: valor "{$a->value}" — alocado(a) com mais {$a->count} do mesmo valor.';
+$string['auditwhyunsuited'] = 'Regra {$a->index} ({$a->label}): deveria ir para {$a->groups}, e está aqui por falta de lugar ou por causa de uma regra acima.';
 $string['auditwritten'] = 'Gravadas';
 $string['backadjust'] = 'Voltar e ajustar';
 $string['backadjustshort'] = 'Voltar';
@@ -130,7 +137,7 @@ $string['chipsclearall'] = 'Limpar tudo';
 $string['chipsearch'] = 'Nome: {$a}';
 $string['chosenoptions'] = 'Opções escolhidas';
 $string['cleanupfieldsonuninstall'] = 'Remover campos de grupo ao desinstalar';
-$string['cleanupfieldsonuninstall_desc'] = 'Se habilitado, desinstalar o plugin exclui os campos personalizados de grupo provisionados por ele (vagas e local) junto com os valores armazenados em cada grupo. Se desabilitado, os campos e seus dados são mantidos e podem ser gerenciados nos campos personalizados de grupo.';
+$string['cleanupfieldsonuninstall_desc'] = 'Se habilitado, desinstalar o plugin exclui os campos personalizados de grupo provisionados por ele (vagas, local e as características de grupo) junto com os valores armazenados em cada grupo. Se desabilitado, os campos e seus dados são mantidos e podem ser gerenciados nos campos personalizados de grupo.';
 $string['clearselection'] = 'Limpar seleção';
 $string['cleartext'] = 'Limpar texto';
 $string['cohortsourcelabel'] = 'Coorte: {$a}';
@@ -183,6 +190,7 @@ $string['errorpartlyapplied'] = 'Parte desta distribuição já foi aplicada, po
 $string['errorruleselfreference'] = 'A regra {$a->index} usa "{$a->group}", que é um dos grupos em que esta distribuição escreve. Seus membros já estão nele e mais ninguém tem esse valor, portanto a regra não teria efeito. Escolha outro grupo.';
 $string['errorseatswhole'] = 'Você deve informar um número inteiro aqui.';
 $string['errorstale'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualizado, desde a pré-visualização; nada foi aplicado. Execute a distribuição novamente.';
+$string['errorsuitedincomplete'] = 'A regra {$a} está incompleta: escolha a resposta e o que os grupos precisam ter.';
 $string['errortaskpending'] = 'Já existe uma distribuição sendo aplicada neste curso. Aguarde a conclusão antes de iniciar outra.';
 $string['event_distribution_applied'] = 'Distribuição aplicada';
 $string['facetany'] = 'Qualquer';
@@ -204,6 +212,17 @@ $string['facetunsaved'] = 'Não salvas';
 $string['facetwithmembers'] = 'Com membros';
 $string['facetwithoutpicture'] = 'Sem imagem';
 $string['facetwithpicture'] = 'Com imagem';
+$string['featurecomputers'] = 'Computadores na sala';
+$string['featuredropoff'] = 'Área de desembarque';
+$string['featurefields'] = 'Características de grupo a criar';
+$string['featurefields_desc'] = 'Campos dos grupos que a regra **Grupo adequado** pode pedir. Cada campo marcado é criado ao salvar esta página, em *Campos personalizados de grupo*; um que já existe fica como está. Desmarcar um campo não o exclui: isso é feito na página dos campos personalizados de grupo. Qualquer outro campo dos grupos do tipo caixa de seleção ou número também pode ser usado na regra.';
+$string['featurelatestart'] = 'Começa mais tarde';
+$string['featureparking'] = 'Vagas de estacionamento';
+$string['featurespecialservice'] = 'Lugares com atendimento especial';
+$string['featurestation'] = 'Estação por perto';
+$string['featurestepfree'] = 'Acesso sem degraus';
+$string['featuretwowheelers'] = 'Lugares para motos e bicicletas';
+$string['featurevisitors'] = 'Para visitantes';
 $string['fieldcategory'] = 'Distribuição';
 $string['fieldlocation'] = 'Local';
 $string['fieldseats'] = 'Vagas';
@@ -279,6 +298,8 @@ $string['membersnotshown'] = '+ {$a} participantes não exibidos na amostra';
 $string['messageprovider:applyresult'] = 'Resultado de uma distribuição de participantes em segundo plano';
 $string['modeapart'] = 'Manter separados';
 $string['modebalance'] = 'Equilibrar entre os grupos';
+$string['modesuited'] = 'Grupo adequado';
+$string['modesuitednofeature'] = 'Grupo adequado (os grupos não têm campo de caixa de seleção ou número)';
 $string['modetogether'] = 'Manter juntos';
 $string['nomatch'] = 'Nenhum grupo corresponde à busca e aos filtros.';
 $string['noopallplaced'] = 'Todos os participantes que correspondem aos filtros já pertencem a um dos grupos selecionados, portanto não há nada a adicionar.';
@@ -319,8 +340,8 @@ $string['privacy:metadata:core_group'] = 'Uma distribuição adiciona os partici
 $string['privacy:metadata:core_message'] = 'Um grupo do curso pode ter uma conversa; para cada participação que adicionou, o plugin exporta as mensagens da conversa do grupo e apaga os dados do usuário nela junto com a participação.';
 $string['privacy:metadata:local_groupdist_run'] = 'Uma fotografia por execução de distribuição aplicada: quem executou e os insumos de que o plano foi função.';
 $string['privacy:metadata:local_groupdist_run:courseid'] = 'O curso em que a distribuição rodou.';
-$string['privacy:metadata:local_groupdist_run:optionsjson'] = 'As opções da distribuição como escolhidas no momento da aplicação.';
-$string['privacy:metadata:local_groupdist_run:rulesjson'] = 'As regras de afinidade, com os rótulos das fontes resolvidos no momento da aplicação.';
+$string['privacy:metadata:local_groupdist_run:optionsjson'] = 'As opções da distribuição como escolhidas no momento da aplicação, entre elas as regras de afinidade com a resposta que uma regra de grupo adequado procura.';
+$string['privacy:metadata:local_groupdist_run:rulesjson'] = 'As regras de afinidade, com os rótulos das fontes resolvidos no momento da aplicação e, numa regra de grupo adequado, a resposta que ela procura e o campo de grupo que ela pede. Se participantes da execução tinham essa resposta, ela é apagada, aqui e nas opções, junto com o último deles.';
 $string['privacy:metadata:local_groupdist_run:status'] = 'O desfecho da execução (concluída, parcial ou abortada).';
 $string['privacy:metadata:local_groupdist_run:timecreated'] = 'Quando a execução foi aplicada.';
 $string['privacy:metadata:local_groupdist_run:userid'] = 'O usuário que aplicou a distribuição (0 após pseudonimização).';
@@ -347,7 +368,11 @@ $string['revealkeyshow'] = 'Mostrar código de inscrição';
 $string['revealname'] = 'Mostrar {$a->column} de {$a->group}';
 $string['revealshow'] = 'Mostrar {$a}';
 $string['rowtitle'] = '{$a->name} (#{$a->id})';
+$string['ruleanswer'] = 'Resposta';
+$string['ruleanswerlabel'] = 'Resposta da regra {$a}';
+$string['rulechooseanswer'] = 'Escolha a resposta…';
 $string['rulechoosecohort'] = 'Escolha a coorte…';
+$string['rulechoosefeature'] = 'Escolha o campo do grupo…';
 $string['rulechoosefield'] = 'Escolha o campo…';
 $string['rulechoosegrade'] = 'Escolha o item de nota…';
 $string['rulechoosegroup'] = 'Escolha o grupo…';
@@ -356,15 +381,24 @@ $string['rulecohortlabel'] = 'Coorte da regra {$a}';
 $string['rulecohortsearchlabel'] = 'Pesquisa de coorte da regra {$a}';
 $string['ruleconnector'] = 'e também';
 $string['ruledelete'] = 'Remover regra {$a}';
+$string['rulefeaturelabel'] = 'Campo de grupo da regra {$a}';
 $string['rulefieldlabel'] = 'Campo da regra {$a}';
 $string['rulegradelabel'] = 'Item de nota da regra {$a}';
 $string['rulegradeonlybalance'] = 'Um item de nota só pode ser equilibrado entre os grupos.';
 $string['rulegroupdestinationblocked'] = '{$a} — é destino desta distribuição (indisponível)';
 $string['rulegrouplabel'] = 'Grupo da regra {$a}';
 $string['rulegroupsearchlabel'] = 'Busca de grupo da regra {$a}';
+$string['ruleis'] = 'é';
+$string['ruleisnot'] = 'não é';
+$string['rulemember'] = 'faz parte';
 $string['rulemodelabel'] = 'Estratégia da regra {$a}';
 $string['rulemovedown'] = 'Descer prioridade da regra {$a}';
 $string['rulemoveup'] = 'Subir prioridade da regra {$a}';
+$string['rulemust'] = 'Obrigatório';
+$string['rulemustlabel'] = 'Força da regra {$a}';
+$string['rulenegatelabel'] = 'Condição da regra {$a}';
+$string['rulenonmember'] = 'não faz parte';
+$string['ruleprefer'] = 'Preferência';
 $string['rulereportheading'] = 'Relatório por regra';
 $string['rulereportkept'] = 'Inclui {$a} participantes que já estão nestes grupos.';
 $string['rulereportkeptone'] = 'Inclui 1 participante que já está nestes grupos.';
@@ -384,12 +418,24 @@ $string['rulesprioritynote'] = 'Todas as regras se aplicam ao mesmo tempo (E). A
 $string['rulestatusaverage'] = 'média {$a->average} · geral {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
 $string['rulestatusrepeats'] = '{$a} repetições';
+$string['rulestatussuited'] = '{$a} atendidos';
+$string['rulestatusunsuited'] = '{$a} não atendidos';
 $string['rulestatusvalues'] = '{$a} valores';
+$string['rulesuitedanswer'] = 'Quem tem como resposta';
+$string['rulesuitedgroups'] = 'vai para grupos';
+$string['rulesuitedmember'] = 'Quem';
+$string['rulesuitedunanswered'] = 'Sem resposta:';
 $string['ruletypecohort'] = 'Coorte';
 $string['ruletypefield'] = 'Campo de perfil';
 $string['ruletypegrade'] = 'Item de nota';
 $string['ruletypegroup'] = 'Grupo';
 $string['ruletypelabel'] = 'Tipo da regra {$a}';
+$string['ruleunansweredlabel'] = 'Regra {$a}: quem não tem resposta';
+$string['ruleunansweredno'] = 'a regra não se aplica';
+$string['ruleunansweredyes'] = 'a regra também se aplica';
+$string['rulewith'] = 'com';
+$string['rulewithlabel'] = 'Regra {$a}: grupos com ou sem o campo';
+$string['rulewithout'] = 'sem';
 $string['samplesheading'] = 'Amostra da distribuição — até 5 participantes por grupo';
 $string['savedchanges'] = '{$a} alterações salvas.';
 $string['savedconversations'] = 'Mensagens do grupo ativadas, numa nova conversa com todos os membros, em: {$a}';
@@ -434,6 +480,21 @@ $string['statusshow'] = 'Mostrar';
 $string['statusshowunsaved'] = 'Mostrar não salvas';
 $string['statusunsaved'] = '{$a->changes} alteração(ões) não salva(s) em {$a->groups} grupo(s)';
 $string['statwarnings'] = 'avisos';
+$string['suitedgroup'] = 'Deveriam vir para cá';
+$string['suitedis'] = '{$a->field}: "{$a->answer}"';
+$string['suitediserased'] = '{$a}: (resposta removida do registro)';
+$string['suitedisnot'] = '{$a->field}: diferente de "{$a->answer}"';
+$string['suitedisnoterased'] = '{$a}: diferente de (resposta removida do registro)';
+$string['suitedmembers'] = 'Membros de "{$a}"';
+$string['suitednonmembers'] = 'Fora de "{$a}"';
+$string['suitednotserved'] = 'Não atendidos';
+$string['suitedoffer'] = '{$a->left} de {$a->total} livres';
+$string['suitedrule'] = '{$a->who} → {$a->groups}';
+$string['suitedrulemust'] = '{$a->who} → {$a->groups} (obrigatório)';
+$string['suitedverdict'] = '{$a->served} de {$a->total} participantes que deveriam ir para {$a->groups} estão lá.';
+$string['suitedverdictnobody'] = 'Nenhum participante desta execução deveria ir para {$a->groups}.';
+$string['suitedwith'] = 'grupos com {$a}';
+$string['suitedwithout'] = 'grupos sem {$a}';
 $string['task_apply_distribution'] = 'Aplicar distribuição de participantes';
 $string['task_cleanup_audit'] = 'Limpar execuções expiradas do log de auditoria';
 $string['unsavedchange'] = 'Alteração não salva.';
@@ -471,5 +532,14 @@ $string['warningnovaluemasked'] = 'Alguns participantes não têm valor em "{$a}
 $string['warningnovalueone'] = '1 participante não tem valor em "{$a->field}" e foi alocado sem a regra de afinidade.';
 $string['warningsplit'] = 'Participantes com "{$a->value}" não couberam em um único grupo e foram divididos entre {$a->count} grupos.';
 $string['warningspliterased'] = 'Participantes com um valor que já foi removido do registro não couberam em um único grupo e foram divididos entre {$a} grupos.';
+$string['warningsuitedassumed'] = '{$a->count} participantes não têm resposta em "{$a->field}" e foram tratados como quem deveria ir para {$a->groups}.';
+$string['warningsuitedassumedmasked'] = 'Alguns participantes não têm resposta em "{$a}", e a regra foi aplicada a eles também.';
+$string['warningsuitedassumedone'] = '1 participante não tem resposta em "{$a->field}" e foi tratado como quem deveria ir para {$a->groups}.';
+$string['warningsuitedmust'] = '{$a->count} participantes ficam sem grupo: precisam ir para {$a->groups}, e nenhum grupo permitido pelas regras tinha lugar.';
+$string['warningsuitedmustmasked'] = 'Alguns participantes ficam sem grupo por causa da regra sobre "{$a}".';
+$string['warningsuitedmustone'] = '1 participante fica sem grupo: precisa ir para {$a->groups}, e nenhum grupo permitido pelas regras tinha lugar.';
 $string['warningunassigned'] = '{$a} participantes não puderam ser alocados em nenhum grupo. Verifique as vagas e o overbooking, e se eles já pertencem aos grupos selecionados.';
+$string['warningunsuited'] = '{$a->count} participantes que deveriam ir para {$a->groups} foram para outros grupos, por falta de lugar ou por causa de uma regra acima.';
+$string['warningunsuitedmasked'] = 'Alguns participantes ficaram fora dos grupos que a regra sobre "{$a}" pede.';
+$string['warningunsuitedone'] = '1 participante que deveria ir para {$a->groups} foi para outro grupo, por falta de lugar ou por causa de uma regra acima.';
 $string['wasname'] = 'Era: {$a}';

@@ -72,7 +72,7 @@ class runlog {
 
         $options = $distribution->options;
         $rules = [];
-        foreach ($options->affinityrules->get_rules() as $rule) {
+        foreach ($options->affinityrules->get_rules() as $i => $rule) {
             $entry = $rule + [
                 'label' => profilefields::get_label($rule['source'], $context),
                 // The reader shows Yes and No from this flag, so a field whose
@@ -85,6 +85,20 @@ class runlog {
                    reinterprets the stored grades. */
                 $entry['grade'] = profilefields::get_grade_display($rule['source'], $context)
                     ?? ['decimals' => 2, 'scale' => []];
+            }
+            if ($rule['mode'] === options::AFFINITY_SUITED) {
+                // The words of the rule as they were: the answer and the field may be renamed or deleted later.
+                $names = suitedtext::names($rule, $context);
+                $entry['answerlabel'] = $names['answer'];
+                $entry['featurelabel'] = $names['feature'];
+                // An answer nobody here had is no participant's value, so no deletion erases it.
+                $entry['held'] = false;
+                foreach ($distribution->users as $user) {
+                    if (ruleset::holds_answer($rule, (string) ($user->{'affinity' . $i} ?? ''))) {
+                        $entry['held'] = true;
+                        break;
+                    }
+                }
             }
             $rules[] = $entry;
         }
@@ -106,6 +120,14 @@ class runlog {
         }
         $groups = [];
         foreach ($distribution->groups as $group) {
+            // What the group had of each feature, and how many it had to serve and did not, by suited rule.
+            $suited = [];
+            foreach ($distribution->allocation->suited as $i => $bygroup) {
+                if (isset($bygroup[$group['id']])) {
+                    $suited[$i] = $bygroup[$group['id']];
+                }
+            }
+            $facts = $group['features'] ? ['features' => $group['features'], 'suited' => $suited] : [];
             $groups[] = [
                 'id' => $group['id'],
                 'name' => $group['name'],
@@ -113,7 +135,7 @@ class runlog {
                 'current' => $group['current'],
                 // A group gone before the snapshot is written is recorded as the most hidden.
                 'visibility' => (int) ($visibility[$group['id']] ?? GROUPS_VISIBILITY_NONE),
-            ];
+            ] + $facts;
         }
 
         $run = (object) [
@@ -388,7 +410,7 @@ class runlog {
             ['userid' => $userid]
         );
         $DB->set_field('local_groupdist_run', 'userid', 0, ['userid' => $userid]);
-        self::erase_orphan_warning_values($runids);
+        self::erase_orphan_values($runids);
     }
 
     /**
@@ -396,7 +418,7 @@ class runlog {
      *
      * @param int $userid The user id.
      * @param int $courseid The course id.
-     * @param bool $erase Erase the orphaned warning values now; a caller that
+     * @param bool $erase Erase the orphaned values now; a caller that
      *   pseudonymises several users passes false and erases the returned runs once.
      * @return int[] The runs whose rows were pseudonymised.
      */
@@ -420,13 +442,13 @@ class runlog {
         }
         $DB->set_field('local_groupdist_run', 'userid', 0, ['userid' => $userid, 'courseid' => $courseid]);
         if ($erase) {
-            self::erase_orphan_warning_values($runids);
+            self::erase_orphan_values($runids);
         }
         return array_map('intval', $runids);
     }
 
     /**
-     * Erase the orphaned warning values of every run with a pseudonymised row.
+     * Erase the orphaned values of every run with a pseudonymised row.
      *
      * The upgrade to 2026100513 runs it once, for the participants deleted
      * before pseudonymisation erased warning values itself. Idempotent: a run
@@ -434,17 +456,23 @@ class runlog {
      *
      * @return void
      */
-    public static function erase_orphan_warning_values_everywhere(): void {
+    public static function erase_orphan_values_everywhere(): void {
         global $DB;
 
         $runids = $DB->get_fieldset_select('local_groupdist_run_user', 'DISTINCT runid', 'userid = 0');
         foreach (array_chunk($runids, 200) as $chunk) {
-            self::erase_orphan_warning_values($chunk);
+            self::erase_orphan_values($chunk);
         }
     }
 
     /**
-     * Remove from the runs' warnings each value no active participant holds any more.
+     * Remove from the runs' warnings and rules each value no active participant holds any more.
+     *
+     * A suited rule names the answer it looks for, in the rules and again in
+     * the options of the run. When a participant had that answer, it goes with
+     * the last one who did: the rule keeps everything else and carries
+     * 'erased'. An answer nobody in the run had ('held' false) names no
+     * participant and stays; a rule that does not say counts as held.
      *
      * A keep-apart warning names one rule's value and a split warning the
      * values of the keep-together rules, values that participants share. Once
@@ -453,34 +481,40 @@ class runlog {
      * 'erased', and the log reads a sentence that names no value ({@see auditreader}).
      * A split warning's 'parts' name values as well, so they go with the value,
      * and also when a warning holds them beside an empty one. The
-     * remaining rows are read once per run, only for a run whose warnings name a
-     * value, and only until a holder of each is found.
+     * remaining rows are read once per run, only for a run whose warnings or
+     * rules name a value, and only until a holder of each is found.
      *
      * @param array $runids The run ids whose rows were just pseudonymised or restored.
      * @return void
      */
-    public static function erase_orphan_warning_values(array $runids): void {
+    public static function erase_orphan_values(array $runids): void {
         global $DB;
 
         $valuetypes = [allocator::WARNING_APART, allocator::WARNING_SPLIT];
         foreach (array_unique(array_map('intval', $runids)) as $runid) {
-            $run = $DB->get_record('local_groupdist_run', ['id' => $runid], 'id, rulesjson, warningsjson');
-            $warnings = $run ? json_decode((string) $run->warningsjson, true) : null;
-            if (!is_array($warnings)) {
+            $run = $DB->get_record('local_groupdist_run', ['id' => $runid], 'id, optionsjson, rulesjson, warningsjson');
+            if (!$run) {
                 continue;
             }
+            $warnings = json_decode((string) $run->warningsjson, true);
+            $warnings = is_array($warnings) ? $warnings : [];
+            $envelope = json_decode((string) $run->rulesjson, true);
+            $rules = is_array($envelope['rules'] ?? null) ? $envelope['rules'] : [];
             $named = array_filter($warnings, function ($warning) use ($valuetypes): bool {
                 return is_array($warning) && in_array($warning['type'] ?? null, $valuetypes, true)
                     && (isset($warning['parts'])
                         || (is_scalar($warning['value'] ?? null) && (string) $warning['value'] !== ''));
             });
-            if (!$named) {
+            // The suited rules whose answer no participant still in the run has been found to have.
+            $answers = array_filter($rules, function ($rule): bool {
+                return is_array($rule) && self::names_an_answer($rule);
+            });
+            if (!$named && !$answers) {
                 continue;
             }
 
-            $envelope = json_decode((string) $run->rulesjson, true);
             $together = [];
-            foreach ((is_array($envelope['rules'] ?? null) ? $envelope['rules'] : []) as $i => $rule) {
+            foreach ($rules as $i => $rule) {
                 if (is_array($rule) && ($rule['mode'] ?? '') === options::AFFINITY_TOGETHER) {
                     $together[] = (int) $i;
                 }
@@ -507,7 +541,12 @@ class runlog {
                 $orphans = array_filter($orphans, function (array $warning) use ($values, $together): bool {
                     return !self::holds_warning_values($warning, $values, $together);
                 });
-                if (!$orphans) {
+                foreach ($answers as $i => $rule) {
+                    if (ruleset::holds_answer($rule, $values[$i] ?? '')) {
+                        unset($answers[$i]);
+                    }
+                }
+                if (!$orphans && !$answers) {
                     break;
                 }
             }
@@ -519,10 +558,42 @@ class runlog {
                 // A split warning also stores each value with its rule.
                 unset($warnings[$key]['parts']);
             }
-            if ($orphans) {
-                $DB->set_field('local_groupdist_run', 'warningsjson', json_encode($warnings), ['id' => $runid]);
+            $changes = $orphans ? ['warningsjson' => json_encode($warnings)] : [];
+            if ($answers) {
+                $options = json_decode((string) $run->optionsjson, true);
+                foreach (array_keys($answers) as $i) {
+                    $envelope['rules'][$i] = array_replace(
+                        $envelope['rules'][$i],
+                        ['answer' => '', 'answerlabel' => '', 'erased' => true]
+                    );
+                    // The options hold the same rules, in the same order.
+                    if (isset($options['affinityrules'][$i]['answer'])) {
+                        $options['affinityrules'][$i]['answer'] = '';
+                    }
+                }
+                $changes['rulesjson'] = json_encode($envelope);
+                if (is_array($options)) {
+                    $changes['optionsjson'] = json_encode($options);
+                }
+            }
+            if ($changes) {
+                $DB->update_record('local_groupdist_run', (object) (['id' => $runid] + $changes));
             }
         }
+    }
+
+    /**
+     * Whether a recorded rule holds an answer that was a participant's value.
+     *
+     * A cohort or group rule has a fixed '1' that nobody holds ({@see ruleset::holds_answer()}).
+     *
+     * @param array $rule The recorded rule entry, which a restore may have brought from any site.
+     * @return bool True for a suited rule whose answer goes with its last holder.
+     */
+    private static function names_an_answer(array $rule): bool {
+        return ($rule['mode'] ?? '') === options::AFFINITY_SUITED
+            && (($rule['answer'] ?? '') !== '' || ($rule['answerlabel'] ?? '') !== '')
+            && ($rule['held'] ?? true);
     }
 
     /**

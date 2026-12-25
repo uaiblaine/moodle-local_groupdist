@@ -694,6 +694,35 @@ final class options_form_test extends \advanced_testcase {
     }
 
     /**
+     * A half-filled suited rule is named, a feature the form does not offer is refused, and a whole one passes.
+     */
+    public function test_validation_of_a_suited_rule(): void {
+        $this->render_with_cohort();
+        \local_groupdist\local\fields::reset_field_cache();
+        set_config('featurefields', 'parking', 'local_groupdist');
+        \local_groupdist\local\fields::create_chosen_features();
+        $feature = (int) array_key_first(\local_groupdist\local\features::get_offered($this->context));
+        $rule = [
+            'affinityrulesources' => ['city'],
+            'affinityrulemodes' => ['suited'],
+            'affinityruleanswers' => ['Recife'],
+            'affinityrulefeatures' => [$feature],
+        ];
+
+        $this->assertSame([], $this->validate_with($rule, []));
+        $incomplete = get_string('errorsuitedincomplete', 'local_groupdist', 1);
+        foreach ([['affinityruleanswers' => [' ']], ['affinityrulefeatures' => [0]], ['affinityruleanswers' => []]] as $missing) {
+            $this->assertSame(['affinityruleserr' => $incomplete], $this->validate_with($missing + $rule, []));
+        }
+        $this->assertSame(
+            ['affinityruleserr' => get_string('invaliddata', 'error')],
+            $this->validate_with(['affinityrulefeatures' => [$feature + 1000]] + $rule, [])
+        );
+        // The builder receives what it needs to offer the rule.
+        $this->assertStringContainsString('Parking spaces', html_entity_decode($this->render_form()));
+    }
+
+    /**
      * Render the options form again over the current fixture course.
      *
      * @return string The rendered HTML.
@@ -720,15 +749,16 @@ final class options_form_test extends \advanced_testcase {
      * $data — options::rules_from_post() reads them straight from the
      * superglobal, which is what this has to seed.
      *
-     * @param array $rules The affinityrulesources/affinityrulemodes arrays.
+     * @param array $rules The affinityrule* arrays, as {@see \local_groupdist\local\options::rules_from_post()} names them.
      * @param array $data The $data validation() is called with.
      * @return array The errors.
      */
     private function validate_with(array $rules, array $data): array {
         global $PAGE;
 
-        $_POST['affinityrulesources'] = $rules['affinityrulesources'];
-        $_POST['affinityrulemodes'] = $rules['affinityrulemodes'];
+        foreach ($rules as $name => $values) {
+            $_POST[$name] = $values;
+        }
         $PAGE->set_context($this->context);
         $form = new options_form(null, [
             'context' => $this->context,
@@ -741,7 +771,9 @@ final class options_form_test extends \advanced_testcase {
         try {
             return $form->validation($data + ['groupids' => [$this->destination]], []);
         } finally {
-            unset($_POST['affinityrulesources'], $_POST['affinityrulemodes']);
+            foreach (array_keys($rules) as $name) {
+                unset($_POST[$name]);
+            }
         }
     }
 }

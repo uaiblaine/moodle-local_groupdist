@@ -23,7 +23,9 @@ namespace local_groupdist\local;
  * implicit AND) and the list position is the priority; {@see allocator}
  * defines how priority settles conflicts. There is deliberately no OR and no
  * nesting, so an entry carrying any key besides 'source' and 'mode' (an
- * operator, say) is rejected; a richer shape would need a new VERSION.
+ * operator, say) is rejected. The one exception is the suited mode, which
+ * joins what a participant needs to what a group has and so carries the keys
+ * of SUITED_KEYS: its entries are what version 2 of the envelope added.
  *
  * Pure and DB-free by design (the guardrail maximum comes in as a parameter),
  * so it stays testable as a basic_testcase.
@@ -34,7 +36,26 @@ namespace local_groupdist\local;
  */
 class ruleset {
     /** @var int Schema version of the JSON envelope ('v'), written by to_json() and runlog::create(). */
-    public const VERSION = 1;
+    public const VERSION = 2;
+
+    /** @var int[] Envelope versions from_json() reads; version 1 has no suited rule and is otherwise the same. */
+    private const READABLE_VERSIONS = [1, 2];
+
+    /**
+     * The keys only a suited rule carries, all of them required once built.
+     *
+     * 'answer' (string) is the value that marks who needs the feature, and
+     * 'negate' reads it as "is not"; 'unanswered' says that a participant
+     * without a value needs it too. 'feature' (int) is the group custom field
+     * and 'without' asks for groups that do not have it. 'must' never lets a
+     * participant into an unsuited group; without it the rule only prefers.
+     *
+     * @var string[]
+     */
+    public const SUITED_KEYS = ['answer', 'negate', 'unanswered', 'feature', 'without', 'must'];
+
+    /** @var int Longest answer a suited rule compares: the candidate query reads 255 characters of a profile field. */
+    public const MAX_ANSWER_LENGTH = 255;
 
     /** @var int Guardrail maximum when no site setting overrides it. */
     public const DEFAULT_MAX_RULES = 10;
@@ -54,7 +75,7 @@ class ruleset {
     /** @var string Source kind: a course grade item's final grades (grade_<itemid>), balance only. */
     public const KIND_GRADE = 'grade';
 
-    /** @var array Ordered list of rules ('source' and 'mode' keys); position = priority. */
+    /** @var array Ordered list of rules ('source' and 'mode', plus SUITED_KEYS on a suited one); position = priority. */
     private array $rules = [];
 
     /**
@@ -63,7 +84,12 @@ class ruleset {
      * Accepts arrays or stdClass entries (adhoc task customdata arrives
      * json-decoded as objects). Each entry must carry exactly the keys
      * 'source' and 'mode' — any other key, notably an operator, is rejected
-     * so that ill-defined boolean shapes are unrepresentable.
+     * so that ill-defined boolean shapes are unrepresentable. A suited rule
+     * may carry SUITED_KEYS besides them ({@see self::suited_params()}).
+     *
+     * A source is used once, except by suited rules: "own car needs parking"
+     * and "public transport needs a station nearby" are two rules over one
+     * field, so those are told apart by everything they ask.
      *
      * @param array $rules List of rule entries in priority order.
      * @param int $maxrules Guardrail maximum accepted; the caller resolves it
@@ -81,7 +107,8 @@ class ruleset {
         $seen = [];
         foreach (array_values($rules) as $entry) {
             $entry = (array) $entry;
-            $extra = array_diff(array_keys($entry), ['source', 'mode']);
+            $suited = ($entry['mode'] ?? null) === options::AFFINITY_SUITED;
+            $extra = array_diff(array_keys($entry), ['source', 'mode'], $suited ? self::SUITED_KEYS : []);
             if ($extra || !isset($entry['source']) || !isset($entry['mode'])) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad rule shape');
             }
@@ -99,13 +126,140 @@ class ruleset {
             if (self::is_grade_source($source) && $mode !== options::AFFINITY_BALANCE) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: grade needs balance');
             }
-            if (isset($seen[$source])) {
+            $rule = ['source' => $source, 'mode' => $mode] + ($suited ? self::suited_params($source, $entry) : []);
+            // Two suited rules that differ only in strength or in who did not answer ask for the same thing twice.
+            $identity = $suited
+                ? json_encode([$source, self::comparable($rule['answer']), $rule['negate'], $rule['feature'], $rule['without']])
+                : $source;
+            if (isset($seen[$identity])) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: duplicate source');
             }
-            $seen[$source] = true;
-            $ruleset->rules[] = ['source' => $source, 'mode' => $mode];
+            $seen[$identity] = true;
+            $ruleset->rules[] = $rule;
         }
         return $ruleset;
+    }
+
+    /**
+     * The validated parameters of a suited rule.
+     *
+     * Membership of a cohort or a group is a yes or no, never an answer: its
+     * 'answer' is fixed and nobody is left unanswered.
+     *
+     * @param string $source The rule's source key, already validated.
+     * @param array $entry The rule entry.
+     * @return array The SUITED_KEYS of the rule.
+     * @throws \moodle_exception When the feature or the answer is missing or malformed.
+     */
+    private static function suited_params(string $source, array $entry): array {
+        $membership = self::is_membership_source($source);
+        $answer = $membership ? '1' : ($entry['answer'] ?? '');
+        $answer = is_scalar($answer) ? trim((string) $answer) : '';
+        $feature = $entry['feature'] ?? 0;
+        $feature = is_scalar($feature) ? (int) $feature : 0;
+        if (
+            $feature <= 0
+            || self::comparable($answer) === ''
+            || !mb_check_encoding($answer, 'UTF-8')
+            || \core_text::strlen($answer) > self::MAX_ANSWER_LENGTH
+        ) {
+            throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad suited rule');
+        }
+        return [
+            'answer' => $answer,
+            'negate' => !empty($entry['negate']),
+            'unanswered' => !$membership && !empty($entry['unanswered']),
+            'feature' => $feature,
+            'without' => !empty($entry['without']),
+            'must' => !empty($entry['must']),
+        ];
+    }
+
+    /**
+     * Whether a participant holding a value needs what a suited rule asks for.
+     *
+     * The one reading of a suited rule's condition: the allocator, the count of
+     * places already taken, the preview and the log all ask it.
+     *
+     * @param array $rule A suited rule, as from_array() builds it.
+     * @param string $value The participant's value for the rule's source, '' for none.
+     * @return bool True when they need it.
+     */
+    public static function needs(array $rule, string $value): bool {
+        $value = trim($value);
+        if (self::is_membership_source((string) $rule['source'])) {
+            return ($value !== '') !== $rule['negate'];
+        }
+        if ($value === '') {
+            return $rule['unanswered'];
+        }
+        return self::is_answer($value, $rule['answer']) !== $rule['negate'];
+    }
+
+    /**
+     * Whether a participant's value is the answer a suited rule looks for, whatever the rule asks of them.
+     *
+     * @param array $rule A suited rule, possibly as a restored log holds it.
+     * @param string $value The participant's value for the rule's source, '' for none.
+     * @return bool True when they have that answer; never for a membership, which has no answer.
+     */
+    public static function holds_answer(array $rule, string $value): bool {
+        $answer = $rule['answer'] ?? '';
+        return trim($value) !== ''
+            && is_scalar($answer)
+            && !self::is_membership_source(is_string($rule['source'] ?? null) ? $rule['source'] : '')
+            && self::is_answer(trim($value), (string) $answer);
+    }
+
+    /**
+     * Whether a stored value is a rule's answer.
+     *
+     * Free text is compared without regard to case or accents. A field type may
+     * store several parts as a JSON object (a state and a city, say): the
+     * answer is then any one of them, so "SP" finds everyone of that state
+     * whatever their city. An empty answer, one erased from the log, is
+     * nobody's: a part left blank does not match it.
+     *
+     * @param string $value The stored value.
+     * @param string $answer The rule's answer.
+     * @return bool True when they match.
+     */
+    private static function is_answer(string $value, string $answer): bool {
+        $parts = [$value];
+        if (str_starts_with($value, '{')) {
+            $decoded = json_decode($value, true);
+            if (is_array($decoded)) {
+                $parts = array_merge($parts, array_map('strval', array_filter($decoded, 'is_scalar')));
+            }
+        }
+        $wanted = self::comparable($answer);
+        if ($wanted === '') {
+            return false;
+        }
+        foreach ($parts as $part) {
+            if (self::comparable($part) === $wanted) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A text without case, surrounding space or accents, for comparison only.
+     *
+     * Only the combining marks of Latin, Greek and Cyrillic letters are
+     * dropped: in other scripts a mark is part of the word.
+     *
+     * @param string $text The text.
+     * @return string The comparable form; malformed text compares as itself.
+     */
+    private static function comparable(string $text): string {
+        $text = trim($text);
+        $decomposed = \Normalizer::normalize($text, \Normalizer::FORM_D);
+        if ($decomposed === false) {
+            return $text;
+        }
+        return \core_text::strtolower(preg_replace('/[\x{0300}-\x{036F}]+/u', '', $decomposed) ?? $text);
     }
 
     /**
@@ -118,7 +272,11 @@ class ruleset {
      */
     public static function from_json(string $json, int $maxrules = self::DEFAULT_MAX_RULES): self {
         $decoded = json_decode($json, true);
-        if (!is_array($decoded) || (int) ($decoded['v'] ?? 0) !== self::VERSION || !is_array($decoded['rules'] ?? null)) {
+        if (
+            !is_array($decoded)
+            || !in_array((int) ($decoded['v'] ?? 0), self::READABLE_VERSIONS, true)
+            || !is_array($decoded['rules'] ?? null)
+        ) {
             throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad envelope');
         }
         return self::from_array($decoded['rules'], $maxrules);
@@ -127,7 +285,7 @@ class ruleset {
     /**
      * The rules as a plain list, the canonical transport shape.
      *
-     * @return array List of rules ('source' and 'mode' keys) in priority order.
+     * @return array List of rules ('source' and 'mode', plus SUITED_KEYS on a suited one) in priority order.
      */
     public function to_array(): array {
         return $this->rules;
@@ -145,7 +303,7 @@ class ruleset {
     /**
      * The rules in priority order.
      *
-     * @return array List of rules ('source' and 'mode' keys).
+     * @return array List of rules ('source' and 'mode', plus SUITED_KEYS on a suited one).
      */
     public function get_rules(): array {
         return $this->rules;

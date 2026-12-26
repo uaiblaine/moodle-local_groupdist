@@ -36,7 +36,10 @@ final class bulkedit_columns_test extends \advanced_testcase {
      */
     private function fields(): array {
         fields::reset_field_cache();
+        // The same three fields on every site: the optional plugins would add a fourth.
+        proximity::replace_library('\local_address\not_installed');
         fields::ensure_fields_exist();
+        proximity::replace_library(null);
         fields::reset_field_cache();
         $cfgenerator = $this->getDataGenerator()->get_plugin_generator('core_customfield');
         $category = $cfgenerator->create_category(['component' => 'core_group', 'area' => 'group', 'itemid' => 0]);

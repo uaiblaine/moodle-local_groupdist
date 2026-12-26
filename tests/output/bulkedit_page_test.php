@@ -440,7 +440,10 @@ final class bulkedit_page_test extends \advanced_testcase {
      */
     private function three_fields(): array {
         fields::reset_field_cache();
+        // The same three fields on every site: the optional plugins would add a fourth.
+        \local_groupdist\local\proximity::replace_library('\local_address\not_installed');
         fields::ensure_fields_exist();
+        \local_groupdist\local\proximity::replace_library(null);
         fields::reset_field_cache();
         $ids = [
             'seats' => (int) fields::get_seats_field()->get('id'),

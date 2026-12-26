@@ -44,6 +44,14 @@ class allocation {
     public array $suited = [];
 
     /**
+     * @var array Nearest rule index => group id => array with 'measured' (new members whose
+     *   distance to the group is known), 'metres' (the sum of those distances), 'longest' (the
+     *   largest of them, in metres) and 'nearest' (how many of them no destination group is nearer
+     *   to). Groups that received nobody measured are absent.
+     */
+    public array $nearest = [];
+
+    /**
      * Total number of memberships this allocation would create.
      *
      * @return int The count.

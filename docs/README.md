@@ -260,3 +260,25 @@ for people from another state. The study, its measurements and the interactive m
   followed. An answer nobody in the run had stays, since it is nobody's value.
 - **Not built: "the others avoid venues with parking".** Simulated in two strengths, it changed nothing once
   the drivers are placed first.
+
+## Nearest group decisions (2026-12-26)
+
+A fifth rule mode sends each participant to the group nearest to an address of their profile. The study, its
+measurements, the contract and the interactive mockup are in the `moodle-dev` repository:
+`docs/designs/groupdist-proximity.md` (sections 5.3 and 7), `docs/designs/local-address.md` and
+`docs/designs/groupdist-proximity/mockups.html` ("The rule, in step 1" and "The preview").
+
+- **This plugin works alone.** The library and the two field types are optional, and only `local\proximity` names them.
+  Without them no page of a course mentions the mode; the settings page says in one line what it needs.
+- **The address picks the mode.** Two people almost never share an address, so no other mode is offered for one, and one
+  rule per distribution goes by distance. The other address fields of the menu wait, disabled and with the reason.
+- **"Equally near" is what lets the rules below act.** Two distances are never equal; within the tolerance they count so.
+- **Visitors are measured from where they arrive.** The two boxes show only while somebody can be that far. A place that is
+  not located is an error of the form, because the run would only warn about it; an empty box is a choice.
+- **Fewer than three measured participants tell no distance, to anybody.** The average of one person is that person's
+  distance. The run's line leaves such groups out while they hold one or two people together, since the difference
+  between the run's figures and the other groups' would be theirs.
+- **The line under the rule counts and never names.** Somebody who removed their location is counted with those who have
+  none: that they did it is theirs to tell.
+- **The preview asks no outside service.** "Locate now" only queues what the library may renew, and shows only when it can.
+- **Later stages:** distances in the log and "Why here?" by distance (stage 6 of the study).

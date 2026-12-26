@@ -379,6 +379,37 @@ final class audit_test extends \advanced_testcase {
     }
 
     /**
+     * A rule by distance has a chip of its own in the list and in the run, with its name and its colour.
+     *
+     * The run is read on a site that may have no address plugin: what it recorded is all there is.
+     */
+    public function test_a_rule_by_distance_has_its_own_chip(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $context, $runid] = $this->seed();
+        $DB->set_field('local_groupdist_run', 'rulesjson', json_encode(['v' => 3, 'rules' => [
+            ['source' => 'profile_999999', 'label' => 'Home address', 'mode' => 'nearest', 'tolerance' => 2, 'far' => 0,
+                'arrivalcity' => '', 'arrivalstate' => ''],
+            ['source' => 'city', 'label' => 'City', 'mode' => 'together'],
+        ]]), ['id' => $runid]);
+        $this->setAdminUser();
+
+        $renderer = $this->renderer();
+        $list = (new audit_list((int) $course->id, 0))->export_for_template($renderer);
+        $run = $DB->get_record('local_groupdist_run', ['id' => $runid], '*', MUST_EXIST);
+        $detail = (new audit_detail($run, $context))->export_for_template($renderer);
+        $this->assertSame([true, false], array_column($list['runs'][0]['rules'], 'nearest'));
+        $this->assertSame([true, false], array_column($detail['rules'], 'nearest'));
+
+        $html = $renderer->render_from_template('local_groupdist/audit_list', $list);
+        $this->assertStringContainsString('text-bg-secondary">1 · Nearest group</span>', $html);
+        $this->assertStringContainsString('text-bg-success">2 · Keep together</span>', $html);
+        $html = $renderer->render_from_template('local_groupdist/audit_detail', $detail);
+        $this->assertMatchesRegularExpression('/text-bg-secondary">1<\/span>\s*Nearest group: Home address/', $html);
+        $this->assertStringContainsString('text-bg-success">2</span>', $html);
+    }
+
+    /**
      * An applier whose account is deleted reads as removed in the run list and
      * the run detail, with no profile link: delete_user() keeps the row and
      * its names, so deleted = 1 is the fact to read.

@@ -84,11 +84,15 @@ class auditreader {
     /** @var array Decoded ruleset entries, in priority order. */
     protected array $rules;
 
-    /** @var array Per-rule display info: index, label, details, mode, apart, balance, suited, membership, numeric, masked. */
+    /** @var array Per-rule display info: index, label, details, mode, apart, balance, suited, nearest, membership,
+     * numeric, masked. */
     protected array $ruleinfo;
 
     /** @var array The suited rules a reader can be told about, by position: the validated rule plus its 'groups' phrase. */
     protected array $suited = [];
+
+    /** @var array The nearest rules a reader can be told about, by position: the validated rule. */
+    protected array $nearest = [];
 
     /** @var array Snapshot group entries the reader may see, in snapshot order. */
     protected array $snapshotgroups;
@@ -120,6 +124,9 @@ class auditreader {
         allocator::WARNING_ASSUMED,
         distribution::WARNING_NOSEATS,
         distribution::WARNING_COMMSLOW,
+        distribution::WARNING_NOLOCATION,
+        distribution::WARNING_NOARRIVAL,
+        distribution::WARNING_NOGROUPLOCATION,
     ];
 
     /** @var array The warning types bound to one rule, which name its label. */
@@ -130,6 +137,9 @@ class auditreader {
         allocator::WARNING_UNSUITED,
         allocator::WARNING_MUST,
         allocator::WARNING_ASSUMED,
+        distribution::WARNING_NOLOCATION,
+        distribution::WARNING_NOARRIVAL,
+        distribution::WARNING_NOGROUPLOCATION,
     ];
 
     /**
@@ -174,8 +184,11 @@ class auditreader {
            on a password text field is masked for every reader too: such a
            field is no longer offered as a source, but a run recorded before
            that, or before the field became a password, holds its plaintext.
-           A suited rule also tells what the groups had, which is masked from a
-           reader who may not see the groups' custom fields. */
+           A suited rule also tells what the groups had, and a nearest one
+           where they were or were not known to be, which is masked from a
+           reader who may not see the groups' custom fields. Whoever may measure
+           from an address without reading it reads a nearest rule, which holds
+           no address. */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
             $source = is_string($rule['source'] ?? null) ? $rule['source'] : '';
@@ -186,18 +199,26 @@ class auditreader {
             $numeric = ruleset::is_grade_source($source);
             $membership = ruleset::is_membership_source($source);
             $suited = $mode === options::AFFINITY_SUITED;
+            $nearest = $mode === options::AFFINITY_NEAREST;
             $masked = !empty($rule['unresolved'])
                 || self::is_password_field($source)
-                || ($suited && !access::may_read_group_fields($context))
-                || ($numeric
-                    ? !profilefields::can_read_grades($context)
-                    : !profilefields::is_allowed($source, $context));
+                || (($suited || $nearest) && !access::may_read_group_fields($context))
+                || !match (true) {
+                    $numeric => profilefields::can_read_grades($context),
+                    $nearest => proximity::get_precision($source, $context) !== '',
+                    default => profilefields::is_allowed($source, $context),
+                };
             $label = $this->rule_label($rule, $source, $membership && $masked);
             $this->ruleinfo[$i] = [
                 'index' => $i + 1,
                 'label' => $label,
-                'details' => ($suited && !$masked) ? $this->read_suited_rule($i, $rule, $label) : '',
+                'details' => match (true) {
+                    $suited && !$masked => $this->read_suited_rule($i, $rule, $label),
+                    $nearest && !$masked => $this->read_nearest_rule($i, $rule, $label),
+                    default => '',
+                },
                 'suited' => $suited,
+                'nearest' => $nearest,
                 'mode' => $mode,
                 'apart' => $mode === options::AFFINITY_APART,
                 'balance' => $mode === options::AFFINITY_BALANCE,
@@ -254,6 +275,26 @@ class auditreader {
         }
         $this->suited[$ruleindex] = $entry + ['groups' => suitedtext::groups($entry, $names['feature'])];
         return suitedtext::describe($entry, $names);
+    }
+
+    /**
+     * Read one recorded nearest rule into {@see self::$nearest} and word it.
+     *
+     * Validated again for the reason {@see self::read_suited_rule()} gives.
+     *
+     * @param int $ruleindex The rule's position.
+     * @param array $rule The recorded rule entry.
+     * @param string $label The rule's display label.
+     * @return string The rule in one line, '' when it does not read.
+     */
+    protected function read_nearest_rule(int $ruleindex, array $rule, string $label): string {
+        $entry = array_intersect_key($rule, array_flip(array_merge(['source', 'mode'], ruleset::NEAREST_KEYS)));
+        try {
+            $this->nearest[$ruleindex] = ruleset::from_array([$entry])->get_rules()[0];
+        } catch (\moodle_exception $exception) {
+            return '';
+        }
+        return nearesttext::describe($this->nearest[$ruleindex], $label, $this->context);
     }
 
     /**
@@ -648,6 +689,9 @@ class auditreader {
                     allocator::WARNING_UNSUITED,
                     allocator::WARNING_MUST,
                     allocator::WARNING_ASSUMED => suitedtext::masked_warning($type, $info['label']),
+                    distribution::WARNING_NOLOCATION,
+                    distribution::WARNING_NOARRIVAL,
+                    distribution::WARNING_NOGROUPLOCATION => nearesttext::masked_warning($type, $info['label']),
                     default => $info['numeric']
                         ? get_string('warningnogrademasked', 'local_groupdist', $info['label'])
                         : get_string('warningnovaluemasked', 'local_groupdist', $info['label']),
@@ -716,6 +760,23 @@ class auditreader {
                         continue 2;
                     }
                     $message = suitedtext::warning($type, $count, $info['label'], $this->suited[$ruleindex]['groups']);
+                    break;
+                case distribution::WARNING_NOLOCATION:
+                case distribution::WARNING_NOARRIVAL:
+                case distribution::WARNING_NOGROUPLOCATION:
+                    if (!isset($this->nearest[$ruleindex])) {
+                        continue 2;
+                    }
+                    if ($type === distribution::WARNING_NOGROUPLOCATION && $this->hiddengroupids) {
+                        // Counted again over the groups the reader may see.
+                        $count = count(array_filter($this->snapshotgroups, function (array $group): bool {
+                            return ($group['located'] ?? null) === false;
+                        }));
+                        if ($count === 0) {
+                            continue 2;
+                        }
+                    }
+                    $message = nearesttext::warning($type, $count, $this->nearest[$ruleindex], $info['label']);
                     break;
                 case distribution::WARNING_NOSEATS:
                     if ($this->hiddengroupids) {
@@ -1071,6 +1132,13 @@ class auditreader {
                 }
                 continue;
             }
+            if ($info['nearest']) {
+                // Says that the rule had its part, not how: the run records nobody's distance.
+                if ($groupid !== 0) {
+                    $plan[] = ['type' => 'nearest', 'rule' => $i];
+                }
+                continue;
+            }
             if ($value === '') {
                 continue;
             }
@@ -1246,6 +1314,12 @@ class auditreader {
             switch ($entry['type']) {
                 case 'masked':
                     $why[] = ['text' => get_string('auditwhymasked', 'local_groupdist', (object) [
+                        'index' => $info['index'],
+                        'label' => $info['label'],
+                    ]), 'muted' => true, 'warn' => false];
+                    break;
+                case 'nearest':
+                    $why[] = ['text' => get_string('auditwhynearest', 'local_groupdist', (object) [
                         'index' => $info['index'],
                         'label' => $info['label'],
                     ]), 'muted' => true, 'warn' => false];

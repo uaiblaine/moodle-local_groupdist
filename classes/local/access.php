@@ -110,12 +110,17 @@ class access {
      *
      * Its source by {@see profilefields::may_rule_on()} and, on a suited rule,
      * its feature by the list the builder offers ({@see features::get_offered()}).
+     * A nearest rule reads an address, which no other mode does, and its source
+     * is asked of {@see proximity::may_use_source()} alone.
      *
      * @param array $rule The rule, as the ruleset holds it.
      * @param \core\context\course $context The course context.
      * @return bool True when they may.
      */
     public static function may_use_rule(array $rule, \core\context\course $context): bool {
+        if ($rule['mode'] === options::AFFINITY_NEAREST) {
+            return proximity::may_use_source($rule['source'], $context);
+        }
         return profilefields::may_rule_on($rule['source'], $context)
             && ($rule['mode'] !== options::AFFINITY_SUITED || isset(features::get_offered($context)[$rule['feature']]));
     }

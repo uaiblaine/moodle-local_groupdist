@@ -384,6 +384,43 @@ final class client_source_test extends \basic_testcase {
     }
 
     /**
+     * The line about the addresses is the answer to what the form says now: a
+     * slower answer to earlier filters is dropped, and so is a drawing that a
+     * later one overtook. Its button is marked while it works, never disabled,
+     * and the figures take the focus it had.
+     *
+     * Changes that must make it fail: not raising the number when the question
+     * changes; storing or drawing an answer without the check; disabling the
+     * button; asking for the focus once the button is gone.
+     */
+    public function test_the_coverage_answers_the_present_choices(): void {
+        $refresh = $this->function_body('rules', 'refreshCoverage');
+        $this->assertStringContainsString('window.clearTimeout(state.coveragetimer);', $refresh);
+        $this->assertStringContainsString('state.coveragerequest++;', $refresh);
+        $this->assertStringContainsString('refreshCoverage();', $this->function_body('rules', 'render'));
+        $this->assertMatchesRegularExpression('/FILTERS\.includes.*?refreshCoverage\(\);/s', $this->function_body('rules', 'init'));
+
+        foreach (['loadCoverage', 'locate'] as $name) {
+            $this->assertMatchesRegularExpression(
+                '/\bawait Ajax\.call\([^;]*;\s*if \(request === state\.coveragerequest\) \{\s*state\.coverage = /',
+                $this->function_body('rules', $name),
+                $name
+            );
+        }
+        $draw = $this->function_body('rules', 'drawCoverage');
+        $this->assertMatchesRegularExpression(
+            '/if \(draw !== state\.coveragedraws \|\| !region\) \{\s*return;\s*\}(?:(?!\bawait\b).)*'
+                . 'const held = region\.contains\(document\.activeElement\);\s*region\.innerHTML = html;\s*'
+                . 'if \(held\) \{\s*region\.focus\(\);/s',
+            $draw
+        );
+        $locate = $this->function_body('rules', 'locate');
+        $this->assertStringNotContainsString('button.disabled', $locate);
+        $this->assertStringContainsString("button.setAttribute('aria-disabled', 'true');", $locate);
+        $this->assert_takes_the_focus('rules_nearest', 'div', 'coverage');
+    }
+
+    /**
      * The suggestions are what they do: buttons in a named group the box
      * controls, with their number announced, and Escape on any of them closes
      * the list and returns to the box. A list box role promises arrow keys and

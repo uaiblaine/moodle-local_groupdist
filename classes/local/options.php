@@ -55,12 +55,16 @@ class options {
     /** @var string Affinity strategy: participants who need a feature go to groups that have it. */
     public const AFFINITY_SUITED = 'suited';
 
+    /** @var string Affinity strategy: participants go to the group nearest to their address. */
+    public const AFFINITY_NEAREST = 'nearest';
+
     /** @var string[] Every affinity strategy, the allowlist {@see ruleset::from_array()} checks. */
     public const AFFINITY_MODES = [
         self::AFFINITY_TOGETHER,
         self::AFFINITY_APART,
         self::AFFINITY_BALANCE,
         self::AFFINITY_SUITED,
+        self::AFFINITY_NEAREST,
     ];
 
     /**
@@ -79,6 +83,10 @@ class options {
         'feature' => 'affinityrulefeatures',
         'without' => 'affinityrulewithouts',
         'must' => 'affinityrulemusts',
+        'tolerance' => 'affinityruletolerances',
+        'far' => 'affinityrulefars',
+        'arrivalcity' => 'affinityrulearrivalcities',
+        'arrivalstate' => 'affinityrulearrivalstates',
     ];
 
     /** @var int Most extra members a group may take beyond its seats. */
@@ -205,10 +213,12 @@ class options {
      * The preview/apply round trip carries the ruleset as parallel scalar
      * arrays (honest PARAM types, no JSON blob), one per rule key
      * (POST_NAMES). Shared indexes pair them back up; the arrays past the
-     * first two hold entries for the suited rules only.
+     * first two hold entries for the suited and the nearest rules only.
      *
      * An answer is compared with what participants stored, so it is read raw:
-     * {@see ruleset::from_array()} bounds it and every sink formats it.
+     * {@see ruleset::from_array()} bounds it and every sink formats it. So are
+     * the parameters of a nearest rule, where cleaning would turn "2.5" or a
+     * box left empty into a number nobody typed.
      *
      * @return array List of rule entries for from_array().
      */
@@ -221,6 +231,10 @@ class options {
         foreach (['negate', 'unanswered', 'without', 'must'] as $flag) {
             $flags[$flag] = optional_param_array(self::POST_NAMES[$flag], [], PARAM_BOOL);
         }
+        $nearest = [];
+        foreach (ruleset::NEAREST_KEYS as $name) {
+            $nearest[$name] = optional_param_array(self::POST_NAMES[$name], [], PARAM_RAW);
+        }
         $rules = [];
         foreach ($sources as $key => $source) {
             $rule = [
@@ -232,6 +246,12 @@ class options {
                 $rule['feature'] = (int) ($features[$key] ?? 0);
                 foreach ($flags as $flag => $values) {
                     $rule[$flag] = !empty($values[$key]);
+                }
+            } else if ($rule['mode'] === self::AFFINITY_NEAREST) {
+                foreach ($nearest as $name => $values) {
+                    if (isset($values[$key])) {
+                        $rule[$name] = trim((string) $values[$key]);
+                    }
                 }
             }
             $rules[] = $rule;
@@ -271,6 +291,7 @@ class options {
             self::AFFINITY_APART => get_string('modeapart', 'local_groupdist'),
             self::AFFINITY_BALANCE => get_string('modebalance', 'local_groupdist'),
             self::AFFINITY_SUITED => get_string('modesuited', 'local_groupdist'),
+            self::AFFINITY_NEAREST => get_string('modenearest', 'local_groupdist'),
             default => get_string('modetogether', 'local_groupdist'),
         };
     }

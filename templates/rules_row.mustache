@@ -25,7 +25,9 @@
     with the reason beside the menu; the grade type is listed only when the
     reader may read grades (hasgrades). The suited mode, disabled when the
     groups have no field to ask for (hasfeatures), adds a line with its
-    condition and the group field (rules_suited). When that kind's picker is in search mode it is instead a
+    condition and the group field (rules_suited). The nearest mode is the only
+    one an address field takes, and no other field takes it: the menu then holds
+    it alone, and a line of its own says how it measures (rules_nearest). When that kind's picker is in search mode it is instead a
     search box whose suggestions, plain buttons in a named group, the AMD module
     fills from the matching search web service, announcing how many there are,
     or, once a value is chosen, that value as a chip with a clear button.
@@ -38,8 +40,8 @@
 
     Context variables required for this template:
     * index - 1-based position (priority)
-    * isapart / isbalance / issuited - whether the current mode is keep apart,
-      balance or suited (row accent; keep together is the default accent)
+    * isapart / isbalance / issuited / isnearest - whether the current mode is keep
+      apart, balance, suited or nearest (row accent; keep together is the default accent)
     * notfirst - whether the connector row is shown
     * isfirst / islast - disable the up/down buttons at the edges
     * isfield / iscohort / isgroup / isgrade - which source type is selected (exactly one)
@@ -52,6 +54,7 @@
     * together / apart / balance - selected flags for the mode select
     * hasfeatures - whether the groups have a field the suited mode can ask for
     * suited - the context of rules_suited, or false for another mode
+    * nearest - the context of rules_nearest, or false for another mode
 
     Example context (json):
     {
@@ -72,6 +75,7 @@
         "isapart": true,
         "isbalance": false,
         "issuited": false,
+        "isnearest": false,
         "notfirst": true,
         "isfirst": false,
         "islast": true,
@@ -88,6 +92,7 @@
         "balance": false,
         "hasfeatures": true,
         "suited": false,
+        "nearest": false,
         "options": [
             {"value": "group_7", "label": "Lab team 2026.1", "selected": true, "disabled": false},
             {"value": "group_9", "label": "Group 01 - a destination of this run (unavailable)",
@@ -100,11 +105,11 @@
     <span class="badge bg-light text-dark border fw-normal">{{#str}} ruleconnector, local_groupdist {{/str}}</span>
 </div>
 {{/notfirst}}
-<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}} {{#isbalance}}local-groupdist-rule-balance{{/isbalance}} {{#issuited}}local-groupdist-rule-suited{{/issuited}}"
+<div class="local-groupdist-rule d-flex flex-wrap align-items-center gap-2 border rounded p-2 {{#isapart}}local-groupdist-rule-apart{{/isapart}} {{#isbalance}}local-groupdist-rule-balance{{/isbalance}} {{#issuited}}local-groupdist-rule-suited{{/issuited}} {{#isnearest}}local-groupdist-rule-nearest{{/isnearest}}"
     data-region="rule"
     draggable="true">
     <span class="local-groupdist-rulegrip text-muted" aria-hidden="true">&#10303;</span>
-    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{#issuited}}text-bg-primary{{/issuited}}{{^isapart}}{{^isbalance}}{{^issuited}}text-bg-success{{/issuited}}{{/isbalance}}{{/isapart}}">{{index}}</span>
+    <span class="local-groupdist-ruleprio badge rounded-pill {{#isapart}}text-bg-warning{{/isapart}}{{#isbalance}}text-bg-info{{/isbalance}}{{#issuited}}text-bg-primary{{/issuited}}{{#isnearest}}text-bg-secondary{{/isnearest}}{{^isapart}}{{^isbalance}}{{^issuited}}{{^isnearest}}text-bg-success{{/isnearest}}{{/issuited}}{{/isbalance}}{{/isapart}}">{{index}}</span>
     <label class="visually-hidden" for="local-groupdist-ruletype-{{index}}">
         {{typelabel}}
     </label>
@@ -230,7 +235,11 @@
         {{modelabel}}
     </label>
     <select id="local-groupdist-rulemode-{{index}}" class="form-select form-select-sm w-auto" data-action="mode"
-            {{#isgrade}}aria-describedby="local-groupdist-rulemodehint-{{index}}"{{/isgrade}}>
+            {{#isgrade}}aria-describedby="local-groupdist-rulemodehint-{{index}}"{{/isgrade}}{{#isnearest}}aria-describedby="local-groupdist-rulemodehint-{{index}}"{{/isnearest}}>
+        {{#isnearest}}
+        <option value="nearest" selected>{{#str}} modenearest, local_groupdist {{/str}}</option>
+        {{/isnearest}}
+        {{^isnearest}}
         <option value="together" {{#together}}selected{{/together}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modetogether, local_groupdist {{/str}}</option>
         <option value="apart" {{#apart}}selected{{/apart}} {{#isgrade}}disabled{{/isgrade}}>{{#str}} modeapart, local_groupdist {{/str}}</option>
         <option value="balance" {{#balance}}selected{{/balance}}>{{#str}} modebalance, local_groupdist {{/str}}</option>
@@ -240,10 +249,14 @@
         {{^hasfeatures}}
         <option value="suited" {{#issuited}}selected{{/issuited}} disabled>{{#str}} modesuitednofeature, local_groupdist {{/str}}</option>
         {{/hasfeatures}}
+        {{/isnearest}}
     </select>
     {{#isgrade}}
     <span class="small text-muted" id="local-groupdist-rulemodehint-{{index}}">{{#str}} rulegradeonlybalance, local_groupdist {{/str}}</span>
     {{/isgrade}}
+    {{#isnearest}}
+    <span class="small text-muted" id="local-groupdist-rulemodehint-{{index}}">{{#str}} ruleaddressonlynearest, local_groupdist {{/str}}</span>
+    {{/isnearest}}
     <span class="d-flex gap-1">
         <button type="button" class="btn btn-outline-secondary btn-sm" data-action="moveup" {{#isfirst}}disabled{{/isfirst}}
                 aria-label="{{moveuplabel}}">
@@ -261,4 +274,7 @@
     {{#suited}}
     {{> local_groupdist/rules_suited }}
     {{/suited}}
+    {{#nearest}}
+    {{> local_groupdist/rules_nearest }}
+    {{/nearest}}
 </div>

@@ -294,6 +294,9 @@ final class ruleset_test extends \basic_testcase {
     public function test_the_first_envelope_version_is_read(): void {
         $rules = [['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]];
         $this->assertSame($rules, ruleset::from_json(json_encode(['v' => 1, 'rules' => $rules]))->to_array());
+
+        // So is one written before the nearest rule did.
+        $this->assertSame([$this->suited()], ruleset::from_json(json_encode(['v' => 2, 'rules' => [$this->suited()]]))->to_array());
     }
 
     /**
@@ -410,5 +413,106 @@ final class ruleset_test extends \basic_testcase {
         $this->assertFalse(ruleset::holds_answer($erased, $blank));
         $this->assertTrue(ruleset::needs($erased, $blank));
         $this->assertFalse(ruleset::needs(['negate' => false] + $erased, $blank));
+    }
+
+    /**
+     * A valid nearest rule over profile field 9.
+     *
+     * @param array $overrides Keys to change.
+     * @return array The entry.
+     */
+    private function nearest(array $overrides = []): array {
+        return $overrides + [
+            'source' => 'profile_9',
+            'mode' => options::AFFINITY_NEAREST,
+            'tolerance' => 5,
+            'far' => 60,
+            'arrivalcity' => 'Coach station, 10',
+            'arrivalstate' => '-23.432, -46.533',
+        ];
+    }
+
+    /**
+     * A nearest rule keeps its keys through the ruleset and its JSON, numbers as numbers and texts on one line.
+     */
+    public function test_a_nearest_rule_round_trips(): void {
+        $posted = $this->nearest(['tolerance' => '5', 'far' => ' 60 ', 'arrivalcity' => "  Coach\n station,  10 "]);
+        $ruleset = ruleset::from_json(ruleset::from_array([$posted])->to_json());
+
+        $this->assertSame([$this->nearest()], $ruleset->to_array());
+    }
+
+    /**
+     * A nearest rule that says nothing takes the defaults, and both ends of each range are in it.
+     */
+    public function test_the_parameters_of_a_nearest_rule(): void {
+        $bare = ['source' => 'profile_9', 'mode' => options::AFFINITY_NEAREST];
+        $this->assertSame(
+            [$bare + ['tolerance' => 2, 'far' => 100, 'arrivalcity' => '', 'arrivalstate' => '']],
+            ruleset::from_array([$bare])->to_array()
+        );
+        foreach ([['tolerance' => 0, 'far' => 0], ['tolerance' => 50, 'far' => 2000]] as $ends) {
+            $rule = ruleset::from_array([$this->nearest($ends)])->get_rules()[0];
+            $this->assertSame($ends, array_intersect_key($rule, $ends));
+        }
+    }
+
+    /**
+     * What a nearest rule may not carry is refused.
+     *
+     * @param array $entry The entry.
+     */
+    #[DataProvider('bad_nearest_rules')]
+    public function test_a_malformed_nearest_rule_is_refused(array $entry): void {
+        // The control: the same entry, whole, is accepted.
+        $this->assertSame(1, ruleset::from_array([$this->nearest()])->count());
+
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([$entry + $this->nearest()]);
+    }
+
+    /**
+     * Malformed nearest rules, each differing from a valid one in the keys given.
+     *
+     * @return array The cases.
+     */
+    public static function bad_nearest_rules(): array {
+        return [
+            'a column of the user table' => [['source' => 'city']],
+            'a cohort' => [['source' => 'cohort_4']],
+            'a grade item' => [['source' => 'grade_4']],
+            'a tolerance past the limit' => [['tolerance' => 51]],
+            'a negative tolerance' => [['tolerance' => -1]],
+            'half a kilometre' => [['tolerance' => '2.5']],
+            'an empty tolerance' => [['tolerance' => '']],
+            'a distance past the limit' => [['far' => 2001]],
+            'a negative distance' => [['far' => '-1']],
+            'a distance that is a list' => [['far' => [100]]],
+            'an arrival point that is a list' => [['arrivalcity' => ['Station']]],
+            'an arrival point longer than an address' => [
+                ['arrivalstate' => str_repeat('a', ruleset::MAX_ARRIVAL_LENGTH + 1)],
+            ],
+            'an arrival point that is not text' => [['arrivalcity' => "\xC3\x28"]],
+            'a key of a suited rule' => [['must' => true]],
+        ];
+    }
+
+    /**
+     * A participant lives in one place: a ruleset measures from one address field.
+     */
+    public function test_one_nearest_rule_per_ruleset(): void {
+        $city = ['source' => 'city', 'mode' => options::AFFINITY_BALANCE];
+        $this->assertSame(2, ruleset::from_array([$this->nearest(), $city])->count());
+
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([$this->nearest(), $city, $this->nearest(['source' => 'profile_10'])]);
+    }
+
+    /**
+     * The keys of a nearest rule belong to no other mode.
+     */
+    public function test_another_mode_carries_no_nearest_keys(): void {
+        $this->expectException(\moodle_exception::class);
+        ruleset::from_array([['source' => 'city', 'mode' => options::AFFINITY_TOGETHER, 'far' => 100]]);
     }
 }

@@ -26,7 +26,8 @@ namespace local_groupdist\local;
  * per member. The audit UI derives its explanations from these stored facts,
  * never by replaying the engine, which keeps old runs readable across engine
  * upgrades. The one value left out is an address: a nearest rule records its
- * parameters, and no participant's address or distance.
+ * parameters and, in the place of each participant's value, how many whole
+ * kilometres they were from their group ({@see nearestrecord}).
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -132,6 +133,8 @@ class runlog {
             foreach ($distribution->located as $located) {
                 // Whether it had a location, never which one: the log counts such groups for each reader.
                 $facts['located'] = $located[$group['id']] ?? false;
+                // Why whoever lives nearer to it may be elsewhere.
+                $facts['full'] = $distribution->is_full($group);
             }
             $groups[] = [
                 'id' => $group['id'],
@@ -171,12 +174,13 @@ class runlog {
         $unassigned = array_fill_keys($distribution->allocation->unassigned, true);
 
         $rulecount = $options->affinityrules->count();
+        $nearest = $distribution->nearest_records();
         $rows = [];
         foreach ($distribution->users as $user) {
             $memberid = (int) $user->id;
             $values = [];
             for ($i = 0; $i < $rulecount; $i++) {
-                $values[] = trim((string) ($user->{'affinity' . $i} ?? ''));
+                $values[] = $nearest[$i][$memberid] ?? trim((string) ($user->{'affinity' . $i} ?? ''));
             }
             if (isset($plannedgroup[$memberid])) {
                 $groupid = $plannedgroup[$memberid];

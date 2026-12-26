@@ -1,0 +1,20 @@
+# Local-only extra plugins for moodle-dev's `mdl ci` (bin/lib/local-extras.sh there).
+# GitHub's CI never reads this file, and it is export-ignored. local_groupdist asks each of these
+# plugins at run time and declares none of them, and its ci.yml installs none, so the tests
+# that need them skip on GitHub and the mutation gates that only those tests can redden read
+# green there.
+extra-plugins:
+  # The three optional plugins of the "Nearest group" rule: the library that locates addresses and measures between
+  # them, and the two field types that store a participant's and a group's. tests/local/nearest_test.php,
+  # tests/form/nearest_forms_test.php, tests/external/address_services_test.php,
+  # tests/external/get_preview_nearest_test.php and one scenario of tests/behat/distribute.feature skip without them.
+  # The library comes first: the other two depend on it.
+  - repo: moodle-local_address
+    path: local/address
+    branches: [MOODLE_503_STABLE]
+  - repo: moodle-profilefield_address
+    path: user/profile/field/address
+    branches: [MOODLE_503_STABLE]
+  - repo: moodle-customfield_address
+    path: customfield/field/address
+    branches: [MOODLE_503_STABLE]

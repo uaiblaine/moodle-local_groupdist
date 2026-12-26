@@ -21,6 +21,7 @@ use local_groupdist\local\features;
 use local_groupdist\local\fields;
 use local_groupdist\local\options;
 use local_groupdist\local\profilefields;
+use local_groupdist\local\proximity;
 use local_groupdist\local\ruleset;
 
 defined('MOODLE_INTERNAL') || die();
@@ -50,6 +51,9 @@ class options_form extends \moodleform {
        preview's own cap, the most groups the preview shows. */
     /** @var int Most course groups shown as a plain menu; beyond it the picker becomes a search. */
     public const GROUP_MENU_LIMIT = \local_groupdist\external\get_preview::GROUP_CAP;
+
+    /** @var array The kilometres a nearest rule's menus offer, by its key. */
+    private const NEAREST_CHOICES = ['tolerance' => [0, 1, 2, 5, 10], 'far' => [0, 50, 100, 200, 300]];
 
     /** @var int Rule count guardrail, resolved once in definition() so the builder and validation() agree. */
     private int $maxrules = ruleset::DEFAULT_MAX_RULES;
@@ -149,6 +153,11 @@ class options_form extends \moodleform {
         foreach (profilefields::get_offered_fields($context) as $value => $label) {
             $fields[] = ['value' => $value, 'label' => $label, 'answers' => profilefields::get_answers($value)];
         }
+        // An address is measured from, by the one mode that no other field takes.
+        $addresses = proximity::get_sources($context);
+        foreach ($addresses as $address) {
+            $fields[] = ['value' => $address['value'], 'label' => $address['label'], 'answers' => [], 'isaddress' => true];
+        }
         $cohorts = [];
         $cohortsearch = false;
         $sample = cohort_get_available_cohorts($context, COHORT_ALL, 0, self::COHORT_MENU_LIMIT + 1);
@@ -202,7 +211,11 @@ class options_form extends \moodleform {
         $this->maxrules = options::max_affinity_rules();
 
         $mform->addElement('header', 'affinityhdr', get_string('affinitysection', 'local_groupdist'));
-        $mform->addHelpButton('affinityhdr', 'affinitysection', 'local_groupdist');
+        // The help speaks of the mode that goes by distance only where the builder offers it.
+        $mform->addHelpButton('affinityhdr', 'affinitysection', 'local_groupdist', '', false, (object) [
+            'nearest' => $addresses ? "\n" . get_string('affinityhelpnearest', 'local_groupdist') : '',
+            'nearestwhen' => $addresses ? "\n" . get_string('affinityhelpnearestwhen', 'local_groupdist') : '',
+        ]);
         $mform->setExpanded('affinityhdr', true);
         $mform->addElement('html', $OUTPUT->render_from_template('local_groupdist/rules_builder', [
             'fieldsjson' => json_encode($fields),
@@ -212,6 +225,10 @@ class options_form extends \moodleform {
             'groupsearch' => $groupsearch,
             'gradesjson' => json_encode($grades),
             'featuresjson' => json_encode(array_values(features::get_offered($context))),
+            'nearestjson' => json_encode($addresses ? [
+                'defaults' => ruleset::NEAREST_DEFAULTS,
+                'choices' => self::NEAREST_CHOICES,
+            ] : null),
             'destinationsjson' => json_encode(array_values(array_map('intval', (array) $groupids))),
             'courseid' => $courseid,
             'rulesjson' => json_encode($initialrules),
@@ -293,16 +310,10 @@ class options_form extends \moodleform {
            (shape, duplicates, guardrail) and per-source authorization both
            run here so a bad ruleset never reaches the preview. */
         $rules = options::rules_from_post();
-        foreach ($rules as $i => $rule) {
-            // A row the teacher left half filled, named here because the ruleset only says that it is malformed.
-            if (
-                $rule['mode'] === options::AFFINITY_SUITED
-                && ($rule['feature'] <= 0
-                    || (trim($rule['answer']) === '' && !ruleset::is_membership_source($rule['source'])))
-            ) {
-                $errors['affinityruleserr'] = get_string('errorsuitedincomplete', 'local_groupdist', $i + 1);
-                return $errors;
-            }
+        $rowerror = $this->row_error($rules);
+        if ($rowerror !== '') {
+            $errors['affinityruleserr'] = $rowerror;
+            return $errors;
         }
         try {
             $ruleset = ruleset::from_array($rules, $this->maxrules);
@@ -312,6 +323,13 @@ class options_form extends \moodleform {
                 if (!access::may_use_rule($rule, $context)) {
                     $errors['affinityruleserr'] = get_string('invaliddata', 'error');
                     break;
+                }
+                if ($rule['mode'] === options::AFFINITY_NEAREST) {
+                    $arrivalerror = self::arrival_error($rule, $i + 1);
+                    if ($arrivalerror !== '') {
+                        $errors['affinityruleserr'] = $arrivalerror;
+                        break;
+                    }
                 }
                 /* A destination group as a rule source is always vacuous. With
                    the ignore filter on, candidates::fetch() excludes its members;
@@ -335,5 +353,74 @@ class options_form extends \moodleform {
             $errors['affinityruleserr'] = get_string('invaliddata', 'error');
         }
         return $errors;
+    }
+
+    /**
+     * What is wrong with a row that the teacher filled in badly, naming the row.
+     *
+     * The ruleset refuses such a row too, and only says that it is malformed.
+     *
+     * @param array $rules The posted rows, from {@see options::rules_from_post()}.
+     * @return string The error, '' when every row reads.
+     */
+    private function row_error(array $rules): string {
+        $bydistance = 0;
+        foreach ($rules as $i => $rule) {
+            if (
+                $rule['mode'] === options::AFFINITY_SUITED
+                && ($rule['feature'] <= 0
+                    || (trim($rule['answer']) === '' && !ruleset::is_membership_source($rule['source'])))
+            ) {
+                return get_string('errorsuitedincomplete', 'local_groupdist', $i + 1);
+            }
+            // Only who was offered the mode is told how to fill it in: anybody else posted a row the builder does not make.
+            if (
+                $rule['mode'] !== options::AFFINITY_NEAREST
+                || !proximity::may_use_source($rule['source'], $this->_customdata['context'])
+            ) {
+                continue;
+            }
+            $bydistance++;
+            if ($bydistance > 1) {
+                return get_string('errornearesttwice', 'local_groupdist', $i + 1);
+            }
+            foreach (ruleset::NEAREST_LIMITS as $key => $limit) {
+                if (ruleset::read_kilometres($key, $rule[$key] ?? ruleset::NEAREST_DEFAULTS[$key]) !== null) {
+                    continue;
+                }
+                $a = (object) ['index' => $i + 1, 'limit' => $limit];
+                return $key === 'far'
+                    ? get_string('errornearestfar', 'local_groupdist', $a)
+                    : get_string('errornearesttolerance', 'local_groupdist', $a);
+            }
+        }
+        return '';
+    }
+
+    /**
+     * What is wrong with the arrival points of a nearest rule.
+     *
+     * Either may be empty: its visitors are then placed by the other rules. One
+     * that names no place would do the same without the teacher knowing. While
+     * nobody counts as a visitor neither is used, and the builder shows neither.
+     *
+     * @param array $rule The rule, as the ruleset holds it.
+     * @param int $index Its number on the page.
+     * @return string The error, '' when there is none.
+     */
+    private static function arrival_error(array $rule, int $index): string {
+        if ($rule['far'] === 0) {
+            return '';
+        }
+        $boxes = [
+            'arrivalcity' => get_string('rulearrivalcity', 'local_groupdist'),
+            'arrivalstate' => get_string('rulearrivalstate', 'local_groupdist'),
+        ];
+        foreach ($boxes as $key => $box) {
+            if ($rule[$key] !== '' && !proximity::is_place($rule[$key])) {
+                return get_string('errornearestarrival', 'local_groupdist', (object) ['index' => $index, 'box' => $box]);
+            }
+        }
+        return '';
     }
 }

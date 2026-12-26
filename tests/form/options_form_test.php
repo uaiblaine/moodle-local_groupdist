@@ -723,6 +723,32 @@ final class options_form_test extends \advanced_testcase {
     }
 
     /**
+     * Without the optional address plugins the page says nothing of distances, and refuses a posted rule by distance.
+     */
+    public function test_nothing_goes_by_distance_without_the_address_plugins(): void {
+        \local_groupdist\local\proximity::replace_library('\local_address\not_installed');
+        try {
+            $html = $this->render_with_cohort();
+            $this->assertStringContainsString('data-nearest="null"', $html);
+            $this->assertStringContainsString('Suited group', $html);
+            $this->assertStringNotContainsStringIgnoringCase('nearest group', $html);
+            $this->assertStringNotContainsString('isaddress', $html);
+            $this->assertStringNotContainsString('{$a', $html);
+            $rule = [
+                'affinityrulesources' => ['profile_1'],
+                'affinityrulemodes' => [options::AFFINITY_NEAREST],
+                'affinityruletolerances' => ['2.5'],
+            ];
+            $this->assertSame(
+                ['affinityruleserr' => get_string('invaliddata', 'error')],
+                $this->validate_with($rule, [])
+            );
+        } finally {
+            \local_groupdist\local\proximity::replace_library(null);
+        }
+    }
+
+    /**
      * Render the options form again over the current fixture course.
      *
      * @return string The rendered HTML.

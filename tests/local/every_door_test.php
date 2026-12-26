@@ -61,6 +61,9 @@ final class every_door_test extends \basic_testcase {
         'status.php' => '/access::require_distribute\(/',
         'version.php' => null, // Not an entry script.
         'classes/external/audit_ws.php' => '/auditaccess::require_read\(/',
+        'classes/external/address_ws.php' => '/access::require_distribute\(/',
+        'classes/external/get_address_coverage.php' => '/address_ws::resolve\(/',
+        'classes/external/locate_addresses.php' => '/address_ws::resolve\(/',
         'classes/external/get_audit_members.php' => '/audit_ws::resolve_run\(/',
         'classes/external/get_audit_sections.php' => '/audit_ws::resolve_run\(/',
         'classes/external/get_preview.php' => '/access::require_distribute\(/',

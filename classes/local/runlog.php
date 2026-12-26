@@ -25,7 +25,8 @@ namespace local_groupdist\local;
  * allocator's input matrix, so capture costs nothing) and the write outcome
  * per member. The audit UI derives its explanations from these stored facts,
  * never by replaying the engine, which keeps old runs readable across engine
- * upgrades.
+ * upgrades. The one value left out is an address: a nearest rule records its
+ * parameters, and no participant's address or distance.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -128,6 +129,10 @@ class runlog {
                 }
             }
             $facts = $group['features'] ? ['features' => $group['features'], 'suited' => $suited] : [];
+            foreach ($distribution->located as $located) {
+                // Whether it had a location, never which one: the log counts such groups for each reader.
+                $facts['located'] = $located[$group['id']] ?? false;
+            }
             $groups[] = [
                 'id' => $group['id'],
                 'name' => $group['name'],

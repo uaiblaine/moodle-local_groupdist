@@ -228,6 +228,33 @@ Feature: Distribute participants into selected groups
     And I click on "Apply distribution" "button"
     And I should see "Distribution applied: 5 memberships across 2 groups."
 
+  # Skipped where the optional address plugins are not installed.
+  Scenario: Send participants to the nearest group by an address field
+    Given the "local_address" plugin is installed
+    And the "profilefield_address" plugin is installed
+    And the "customfield_address" plugin is installed
+    And the following "custom profile fields" exist:
+      | datatype | shortname | name         |
+      | address  | home      | Home address |
+    And I am on the "Course 1" "groups" page logged in as "teacher1"
+    When I set the field "Groups" to "Group A (0),Group B (0)"
+    And I click on "Distribute participants" "button"
+    And I click on "Add rule" "button"
+    And I set the field "Rule 1 field" to "Home address"
+    # The mode comes with the field, and the line below it says that nobody could be measured yet.
+    Then the field "Rule 1 strategy" matches value "Nearest group"
+    And I should see "0 of 4 participants located, 0 of 2 groups."
+    And I should see "The groups need an address"
+    And I set the field "From another city" to "nowhere"
+    And I press "Preview distribution"
+    And I should see "Rule 1: the place in \"From another city\" could not be located."
+    And I set the field "From another city" to "-23.516, -46.624"
+    And I press "Preview distribution"
+    And I should see "1 · Nearest group: Home address → nearest group, in steps of 2 km"
+    And I should see "4 participants have no known location"
+    And I click on "Nearest group: Home address" "text" in the "[data-region='rulereport']" "css_element"
+    And I should see "No participant was measured."
+
   Scenario: Balance the groups' average grades by a grade item
     Given the following "grade items" exist:
       | itemname | course |

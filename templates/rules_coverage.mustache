@@ -1,0 +1,72 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_groupdist/rules_coverage
+
+    How many participants and groups a nearest rule could measure, under the
+    rule. Rendered by the local_groupdist/rules AMD module from the answer of
+    local_groupdist_get_address_coverage, which words the sentences, and again
+    once the button has asked for the expired locations.
+
+    Context variables required for this template:
+    * complete - whether everybody and every group is located
+    * summary - the figures in one line
+    * gaps - the reasons that some are missing, one sentence each
+    * approximate - the note for who measures without reading the addresses, or ""
+    * groupsneeded - the note when no group is located, or ""
+    * groupsurl - where the groups' addresses are filled in, or "" for who may not
+    * canlocate - whether the expired locations can be asked for now
+    * queued - the outcome of having asked, or ""
+
+    Example context (json):
+    {
+        "complete": false,
+        "summary": "412 of 460 participants located, 12 of 12 groups.",
+        "gaps": ["9 locations have expired.", "39 participants have no address that can be located."],
+        "approximate": "",
+        "groupsneeded": "",
+        "groupsurl": "",
+        "canlocate": true,
+        "queued": ""
+    }
+}}
+<div class="d-flex flex-wrap align-items-center gap-2">
+    <span>
+        {{#complete}}<i class="fa fa-check text-success" aria-hidden="true"></i>{{/complete}}
+        {{^complete}}<i class="fa fa-info-circle text-info" aria-hidden="true"></i>{{/complete}}
+        <span class="fw-bold">{{summary}}</span>
+        {{#gaps}}
+        <span>{{.}}</span>
+        {{/gaps}}
+    </span>
+    {{#canlocate}}
+    <button type="button" class="btn btn-secondary btn-sm" data-action="locate">{{#str}} locatenow, local_groupdist {{/str}}</button>
+    {{/canlocate}}
+</div>
+{{#queued}}
+<div>{{.}}</div>
+{{/queued}}
+{{#groupsneeded}}
+<div>
+    {{.}}
+    {{#groupsurl}}<a href="{{groupsurl}}" target="_blank" rel="noopener">{{#str}} bulkeditgroups, local_groupdist {{/str}}<span
+        class="visually-hidden"> {{#str}} opensinnewwindowbracketed, core {{/str}}</span></a>{{/groupsurl}}
+</div>
+{{/groupsneeded}}
+{{#approximate}}
+<div class="text-muted">{{.}}</div>
+{{/approximate}}

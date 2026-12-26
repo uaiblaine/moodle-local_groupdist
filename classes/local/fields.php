@@ -24,7 +24,8 @@ use core_group\customfield\group_handler;
 /**
  * Provisioning and bulk reading of the plugin's group custom fields.
  *
- * "Seats" and "Location" are not plugin tables: they are provisioned against
+ * "Seats" and "Location", and "Address" where the site has that field type
+ * ({@see proximity}), are not plugin tables: they are provisioned against
  * core's group custom field handler (component core_group, area group) and
  * their values live in {customfield_data}. Provisioning is idempotent and
  * serialised under a core Lock API lock, because neither customfield_field
@@ -41,6 +42,9 @@ class fields {
 
     /** @var string Shortname of the location text field. */
     public const SHORTNAME_LOCATION = 'groupdist_location';
+
+    /** @var string Shortname of the address field, provisioned only where its type is installed. */
+    public const SHORTNAME_ADDRESS = 'groupdist_address';
 
     /** @var array|null Request cache of resolved field controllers keyed by shortname. */
     private static ?array $fieldcache = null;
@@ -61,6 +65,15 @@ class fields {
      */
     public static function get_location_field(): ?field_controller {
         return self::find_field(self::SHORTNAME_LOCATION, 'text');
+    }
+
+    /**
+     * Get the address field, or null when it was not provisioned, was deleted, or its type is not installed.
+     *
+     * @return field_controller|null The field controller.
+     */
+    public static function get_address_field(): ?field_controller {
+        return self::find_field(self::SHORTNAME_ADDRESS, proximity::FIELD_TYPE);
     }
 
     /**
@@ -158,7 +171,7 @@ class fields {
      * it manually) is treated as unavailable rather than adopted.
      *
      * @param string $shortname The field shortname.
-     * @param string $type The expected field type (number, text, checkbox).
+     * @param string $type The expected field type (number, text, checkbox, address).
      * @return field_controller|null The field controller.
      */
     private static function find_field(string $shortname, string $type): ?field_controller {
@@ -210,8 +223,9 @@ class fields {
             return;
         }
 
-        // Fast path: both fields resolve (request-cached).
-        if (self::get_seats_field() && self::get_location_field()) {
+        // Fast path: every field this site can have resolves (request-cached).
+        $address = proximity::has_group_field_type();
+        if (self::get_seats_field() && self::get_location_field() && (!$address || self::get_address_field())) {
             return;
         }
 
@@ -243,6 +257,15 @@ class fields {
                     'link' => '',
                 ]);
             }
+            if ($address && !self::get_address_field()) {
+                // The type has a default for each of its own settings.
+                self::create_field(
+                    self::SHORTNAME_ADDRESS,
+                    proximity::FIELD_TYPE,
+                    get_string('fieldaddress', 'local_groupdist'),
+                    []
+                );
+            }
         } finally {
             force_current_language($previouslang);
             self::reset_field_cache();
@@ -253,8 +276,8 @@ class fields {
     /**
      * Create the group feature fields the administrator chose, those that are missing.
      *
-     * Runs when the setting is saved, and only then: unlike the two fields
-     * above, one the administrator deletes later stays deleted. A field already
+     * Runs when the setting is saved, and only then: unlike the fields above,
+     * one the administrator deletes later stays deleted. A field already
      * using the shortname is left as it is. Same lock and same language rule
      * as {@see self::ensure_fields_exist()}.
      *
@@ -310,7 +333,7 @@ class fields {
      * Create one field inside the plugin's category, creating the category first if needed.
      *
      * @param string $shortname The field shortname.
-     * @param string $type The customfield type (number, text, checkbox).
+     * @param string $type The customfield type (number, text, checkbox, address).
      * @param string $name The display name (resolved in the provisioning admin's language;
      *   stored once — custom field names are not translatable after creation).
      * @param array $typeconfig Type-specific configdata entries.
@@ -428,8 +451,11 @@ class fields {
     public static function delete_provisioned_fields(): void {
         self::reset_field_cache();
 
-        $provisioned = [self::SHORTNAME_SEATS => 'number', self::SHORTNAME_LOCATION => 'text']
-            + array_column(features::PRESETS, 'type', 'shortname');
+        $provisioned = [
+            self::SHORTNAME_SEATS => 'number',
+            self::SHORTNAME_LOCATION => 'text',
+            self::SHORTNAME_ADDRESS => proximity::FIELD_TYPE,
+        ] + array_column(features::PRESETS, 'type', 'shortname');
         foreach ($provisioned as $shortname => $type) {
             $field = self::find_field($shortname, $type);
             if ($field) {

@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Nearest group**, a fifth rule mode, for sites that install the optional address plugins
+  (`local_address`, `profilefield_address` and `customfield_address`): each participant goes to the
+  group nearest to an address field of their profile. Seats stay the only hard limit, so whoever would
+  lose most is placed first and participants are then exchanged between groups while that shortens the
+  trips, the long ones first. A tolerance says how far apart groups count as equally near, and the rules
+  below decide between those. Whoever lives far from every group is measured from where people of
+  another city, or of another state, arrive. The rule asks for the right to read the address field, or
+  for `local/address:usedistance`, which measures from cells of about one kilometre. Warnings count the
+  participants and groups without a location and the visitors without an arrival point. The distribution
+  log keeps the rule and its warnings, and nobody's address or distance. A third group field, *Address*,
+  is provisioned where its type is installed. Without those plugins nothing changes. A preview opened
+  before the upgrade is refused and asks for a new one. No database changes (2026100539).
+- The rule builder offers *Nearest group* for an address field, and only that mode: two menus of kilometres and, unless
+  nobody counts as coming from far, one box for where people of another city arrive and one for another state. A wrong
+  number, or a place that cannot be located, is named with its row. Under the rule, *412 of 460 participants located,
+  12 of 12 groups* follows the form's filters, with *Locate now* when locations have expired and the site can renew
+  them. The preview's rules report shows, by group, how many participants were measured, how many are in their nearest
+  group, and their average and longest distance; with fewer than three measured participants no distance is told, to
+  anybody. Two web services: `local_groupdist_get_address_coverage` (counts only) and
+  `local_groupdist_locate_addresses`, with the event *Expired locations requested*.
 - **Suited group**, a fourth rule mode: whoever has an answer goes to groups that have, or do not
   have, what a group custom field says. *How will you get there?: My own car → groups with Parking
   spaces*; *State: not SP → groups with For visitors*; *Needs step-free access → groups with Step-free

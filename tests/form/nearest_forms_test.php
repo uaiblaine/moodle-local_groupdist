@@ -77,7 +77,7 @@ final class nearest_forms_test extends \advanced_testcase {
     /**
      * The error of posted rules.
      *
-     * @param array[] $rules The rules, each with the keys the builder posts.
+     * @param array ...$rules The rules, each with the keys the builder posts.
      * @return string The error, '' when there is none.
      */
     private function error_of(array ...$rules): string {

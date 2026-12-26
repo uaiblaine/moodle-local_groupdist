@@ -590,7 +590,7 @@ class allocator {
             if ($rule['mode'] !== options::AFFINITY_NEAREST) {
                 continue;
             }
-            $step = ($rule['tolerance'] > 0) ? $rule['tolerance'] * 1000 : self::FINEST_STEP;
+            $step = self::nearest_step($rule);
             $costs[$i] = [];
             foreach ($userids as $userid) {
                 if (!isset($distances[$i][$userid])) {
@@ -605,6 +605,16 @@ class allocator {
             }
         }
         return $costs;
+    }
+
+    /**
+     * The step in which a nearest rule compares distances: groups in the same one are equally near.
+     *
+     * @param array $rule The nearest rule.
+     * @return int The step, in metres.
+     */
+    public static function nearest_step(array $rule): int {
+        return ($rule['tolerance'] > 0) ? $rule['tolerance'] * 1000 : self::FINEST_STEP;
     }
 
     /**

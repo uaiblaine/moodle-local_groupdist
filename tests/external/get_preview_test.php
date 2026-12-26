@@ -1282,6 +1282,61 @@ final class get_preview_test extends \externallib_advanced_testcase {
     }
 
     /**
+     * When the seats run out, the count beside a rule, its table and its
+     * warning speak of the same people without a value: those who got a group.
+     * The warning says they "were allocated", and whoever was not is in the
+     * warning about the seats. A member a group keeps is in the rule's figures
+     * and not in the warning, which is of the participants being placed.
+     *
+     * Control: with the seats ignored, the same course counts all of them.
+     *
+     * @return void
+     */
+    public function test_the_counts_without_a_value_agree_when_the_seats_run_out(): void {
+        $this->resetAfterTest();
+        // The core handler saves only fields the current user can edit.
+        $this->setAdminUser();
+        fields::reset_field_cache();
+        fields::ensure_fields_exist();
+        fields::reset_field_cache();
+        [$course, $groups, $args] = $this->make_course(2, 0);
+        $generator = $this->getDataGenerator();
+        foreach ($groups as $group) {
+            group_handler::create()->instance_form_save((object) [
+                'id' => $group->id,
+                'customfield_' . fields::SHORTNAME_SEATS => 2,
+            ]);
+        }
+        foreach (['Fortaleza', '', '', '', ''] as $city) {
+            $generator->create_and_enrol($course, 'student', ['city' => $city]);
+        }
+        $kept = $generator->create_and_enrol($course, 'student', ['city' => '']);
+        $generator->create_group_member(['groupid' => $groups[0]->id, 'userid' => $kept->id]);
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $args += [
+            'roleid' => (int) current(get_archetype_roles('student'))->id,
+            'affinityrules' => [['source' => 'city', 'mode' => 'balance']],
+            'ignoregrouped' => false,
+        ];
+
+        foreach ([[true, 2, 2], [false, 0, 4]] as [$useseats, $unassigned, $placed]) {
+            $result = $this->call($args + ['useseats' => $useseats]);
+            $this->assertSame($unassigned, $result['totals']['unassigned']);
+            $report = $result['rulereport'][0];
+            $last = array_key_last($report['table']['columns']);
+            $this->assertSame(get_string('balancenovalue', 'local_groupdist'), $report['table']['columns'][$last]['value']);
+            $this->assertSame($placed + 1, $report['table']['overall'][$last]['count']);
+            $this->assertSame($placed + 1, $report['novalue']);
+            $this->assertSame(get_string('rulereportnovalue', 'local_groupdist', $placed + 1), $report['novaluetext']);
+            $messages = array_column($result['warnings'], 'message', 'type');
+            $this->assertSame(
+                get_string('warningnovalue', 'local_groupdist', (object) ['count' => $placed, 'field' => $report['label']]),
+                $messages['novalue']
+            );
+        }
+    }
+
+    /**
      * The grade table counts the members a group keeps in its averages, as the
      * placement does, and the no-grade count includes them.
      *

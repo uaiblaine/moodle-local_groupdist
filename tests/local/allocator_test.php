@@ -183,6 +183,47 @@ final class allocator_test extends \basic_testcase {
     }
 
     /**
+     * The warning says the participants without a value were allocated, so it
+     * counts the ones who got a group and not the ones the seats ran out for;
+     * with none of them placed there is no such warning.
+     *
+     * Control: with seats for everybody it counts all of them.
+     *
+     * @param string $source The rule's source.
+     * @param string $mode The rule's mode.
+     * @param string $value The value of the only participant who has one.
+     * @return void
+     * @dataProvider novalue_rules_provider
+     */
+    public function test_the_novalue_warning_counts_who_got_a_group(string $source, string $mode, string $value): void {
+        $options = $this->make_options(['affinityrules' => [['source' => $source, 'mode' => $mode]]]);
+        $affinity = [1 => $value, 2 => '', 3 => null, 4 => ''];
+        foreach ([[2, 1], [1, 0], [null, 3]] as [$capacity, $count]) {
+            $result = allocator::allocate([1, 2, 3, 4], [$affinity], [$this->make_group(1, $capacity)], $options);
+            $this->assertContains(1, $result->assignments[1]);
+            $this->assertCount(3 - $count, $result->unassigned);
+            $this->assertSame(
+                $count ? [['type' => allocator::WARNING_NOVALUE, 'rule' => 0, 'count' => $count]] : [],
+                $this->warnings_of($result, allocator::WARNING_NOVALUE)
+            );
+        }
+    }
+
+    /**
+     * One rule of each kind a value can be missing for.
+     *
+     * @return array Name => [source, mode, a value].
+     */
+    public static function novalue_rules_provider(): array {
+        return [
+            'keep together' => ['city', options::AFFINITY_TOGETHER, 'A'],
+            'keep apart' => ['city', options::AFFINITY_APART, 'A'],
+            'balance' => ['city', options::AFFINITY_BALANCE, 'A'],
+            'balance a grade' => ['grade_7', options::AFFINITY_BALANCE, '80'],
+        ];
+    }
+
+    /**
      * Keep-apart spreads holders of one value over distinct groups.
      */
     public function test_apart_spreads_values(): void {

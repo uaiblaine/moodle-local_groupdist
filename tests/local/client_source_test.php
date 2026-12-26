@@ -139,6 +139,23 @@ final class client_source_test extends \basic_testcase {
     }
 
     /**
+     * The "Show more" of a group is a link whose address reloads the page. A
+     * second press while the first is being answered is stopped before the
+     * script looks at whether the link is busy, or the browser follows it.
+     *
+     * @return void
+     */
+    public function test_a_second_press_of_show_more_follows_no_link(): void {
+        $this->assertSame(
+            1,
+            preg_match('/closest\(SELECTORS\.LOADMEMBERS\);.*?loadMembers\(/s', $this->function_body('audit', 'init'), $match)
+        );
+        $busy = strpos($match[0], "contains('disabled')");
+        $this->assertNotFalse($busy);
+        $this->assertStringContainsString('event.preventDefault();', substr($match[0], 0, $busy));
+    }
+
+    /**
      * A page link belongs to the search on screen: when the boxes already hold
      * another one, the first page of that search is asked for, since the page
      * the link names may not exist in it.

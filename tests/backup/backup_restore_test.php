@@ -29,6 +29,9 @@ defined('MOODLE_INTERNAL') || die();
 global $CFG;
 require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
 require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+// Core loads a plugin's own two classes only while it builds a plan, and some tests here read them without one.
+require_once($CFG->dirroot . '/local/groupdist/backup/moodle2/backup_local_groupdist_plugin.class.php');
+require_once($CFG->dirroot . '/local/groupdist/backup/moodle2/restore_local_groupdist_plugin.class.php');
 
 /**
  * Audit log backup/restore round trip: the settings gate, the id remapping

@@ -17,9 +17,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   another city, or of another state, arrive. The rule asks for the right to read the address field, or
   for `local/address:usedistance`, which measures from cells of about one kilometre. Warnings count the
   participants and groups without a location and the visitors without an arrival point. The distribution
-  log keeps the rule and its warnings, and nobody's address or distance. A third group field, *Address*,
+  log keeps the rule and its warnings, and nobody's address. A third group field, *Address*,
   is provisioned where its type is installed. Without those plugins nothing changes. A preview opened
   before the upgrade is refused and asks for a new one. No database changes (2026100539).
+- *Why here?* in the distribution log explains a **Nearest group** rule for each participant: *this group is about 6 km
+  from the address, number 2 in order of distance. Nearer, but full: South campus (about 3 km).* It says when somebody
+  was measured from where people of another city or state arrive, when the nearer group had a place left or counted as
+  equally near, and when an address had no known location. For that the log now keeps, in the place of the rule's
+  value, whole kilometres to the participant's group and to the nearest one and which groups were nearer: never an
+  address, a coordinate or another distance. Kilometres are told only to whoever may read the address field; a role with
+  `local/address:usedistance` reads the order of the groups and, in the log, one count of who could not be measured,
+  without the reason. They are erased, exported, backed up and restored with the
+  participant's other values. A run applied before this version says that it has no distance. No database changes
+  (2026100540).
 - The rule builder offers *Nearest group* for an address field, and only that mode: two menus of kilometres and, unless
   nobody counts as coming from far, one box for where people of another city arrive and one for another state. A wrong
   number, or a place that cannot be located, is named with its row. Under the rule, *412 of 460 participants located,

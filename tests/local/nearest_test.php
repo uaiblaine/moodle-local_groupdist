@@ -37,6 +37,8 @@ require_once(__DIR__ . '/../fixtures/address_course.php');
 #[CoversClass(\local_groupdist\local\distribution::class)]
 #[CoversClass(\local_groupdist\local\fields::class)]
 #[CoversClass(\local_groupdist\local\auditreader::class)]
+#[CoversClass(\local_groupdist\local\runlog::class)]
+#[CoversClass(\local_groupdist\local\nearestrecord::class)]
 final class nearest_test extends \advanced_testcase {
     use address_course;
 
@@ -112,7 +114,7 @@ final class nearest_test extends \advanced_testcase {
     }
 
     /**
-     * Everybody goes to the nearest campus, and nothing of an address is in what the run hands on or records.
+     * Everybody goes to the nearest campus, and what the run hands on or records has no address: whole kilometres only.
      */
     public function test_a_run_by_distance(): void {
         global $DB;
@@ -140,14 +142,18 @@ final class nearest_test extends \advanced_testcase {
         foreach (['Rua Secreta', 'Campus north', '23.41', '23.62', '23.4', '46.6', 'ChIJ'] as $secret) {
             $this->assertStringNotContainsString($secret, $told);
         }
-        // The log keeps no distance either: the plan has them per group only.
+        // Without a number of seats nobody is told that a group was full.
+        $this->assertSame([false, false], array_column(json_decode($record[1]->groupsjson, true), 'full'));
+        // The plan has metres per group only, and the log one figure per person, coarser than they were measured.
+        $this->assertStringNotContainsString('"arrivals"', json_encode($distribution));
         $logged = json_encode(array_slice($record, 1));
         $this->assertStringNotContainsString('1223', $logged);
         $this->assertStringNotContainsString('2446', $logged);
-        foreach ([$north, $south, $nowhere] as $userid) {
-            $row = $DB->get_record('local_groupdist_run_user', ['runid' => $runid, 'userid' => $userid]);
-            $this->assertSame('[""]', $row->valuesjson);
-        }
+        $this->assertSame([
+            $north => '[{"from":"home","km":1}]',
+            $south => '[{"from":"home","km":2}]',
+            $nowhere => '[{"from":"nowhere"}]',
+        ], $DB->get_records_menu('local_groupdist_run_user', ['runid' => $runid], 'userid', 'userid, valuesjson'));
     }
 
     /**
@@ -341,11 +347,50 @@ final class nearest_test extends \advanced_testcase {
      * Record a run and read it as the current user.
      *
      * @param array $rule Keys of the rule to change.
+     * @param array $overrides Options to change.
      * @return \stdClass The run.
      */
-    private function record(array $rule = []): \stdClass {
+    private function record(array $rule = [], array $overrides = []): \stdClass {
         global $DB;
-        return $DB->get_record('local_groupdist_run', ['id' => runlog::create($this->build($rule), 2, $this->context)]);
+        $distribution = $this->build($rule, $overrides);
+        return $DB->get_record('local_groupdist_run', ['id' => runlog::create($distribution, 2, $this->context)]);
+    }
+
+    /**
+     * Give the groups north and south some places, and distribute by them between the two.
+     *
+     * @param int $north The places of the north group.
+     * @param int $south The places of the south group.
+     * @return array The options to change.
+     */
+    private function seats(int $north, int $south): array {
+        foreach (['north' => $north, 'south' => $south] as $name => $seats) {
+            \core_group\customfield\group_handler::create()->instance_form_save((object) [
+                'id' => $this->groups[$name],
+                'customfield_' . fields::SHORTNAME_SEATS => $seats,
+            ]);
+        }
+        return ['useseats' => true, 'groupids' => [$this->groups['north'], $this->groups['south']]];
+    }
+
+    /**
+     * "Why here?" of every member of a group, as the current user reads it.
+     *
+     * @param \stdClass $run The run.
+     * @param int $groupid The group.
+     * @param \core\context\course|null $context The course, when it is not the test's.
+     * @return string[] The lines, without the name of the rule.
+     */
+    private function why(\stdClass $run, int $groupid, ?\core\context\course $context = null): array {
+        $members = (new auditreader($run, $context ?? $this->context))->get_members($groupid, '', 0, 50)['members'];
+        return array_map(
+            fn(array $member): string => str_replace(
+                'Rule 1 · Nearest group · Home & address: ',
+                '',
+                implode("\n", array_column($member['why'], 'text'))
+            ),
+            array_values($members)
+        );
     }
 
     /**
@@ -380,7 +425,8 @@ final class nearest_test extends \advanced_testcase {
         $this->assertStringContainsString($rule, $told);
         $this->assertStringContainsString('2 participants have no known location in "Home & address"', $told);
         $this->assertStringContainsString('1 selected group has no located address', $told);
-        $this->assertStringContainsString('The log does not keep the distance of each participant.', $told);
+        $this->assertStringContainsString('this group is about 1 km from the address, and no other is nearer.', $told);
+        $this->assertStringContainsString('the address has no known location, so the distance did not count.', $told);
         $this->assertStringNotContainsString('No rule constrained', $told);
 
         // The run is still read once the library is gone, by who may read the field.
@@ -401,6 +447,174 @@ final class nearest_test extends \advanced_testcase {
         $this->assertStringContainsString($rule, $this->told($run));
         $this->setUser($this->staff(['local/address:usedistance'], ['moodle/course:managegroups']));
         $this->assertStringNotContainsString($rule, $this->told($run));
+    }
+
+    /**
+     * Whoever may read the address is told how far each participant is and what became of the nearer group.
+     */
+    public function test_why_here_for_a_reader_of_the_address(): void {
+        global $DB;
+
+        // Both live nearer to the north, which has one place, and the first has more to lose.
+        $this->enrol('-23.411');
+        $this->enrol('-23.450');
+        $run = $this->record([], $this->seats(1, 5));
+        $this->assertSame(
+            ['this group is about 1 km from the address, and no other is nearer.'],
+            $this->why($run, $this->groups['north'])
+        );
+        $far = 'this group is about 17 km from the address, number 2 in order of distance. ';
+        $this->assertSame([$far . 'Nearer, but full: north (about 6 km).'], $this->why($run, $this->groups['south']));
+
+        // With a place left there, it was another rule: the two were kept together.
+        $this->enrol('-23.590');
+        $DB->set_field('user', 'city', 'Campinas');
+        $source = ['source' => 'profile_' . $this->fieldid, 'mode' => options::AFFINITY_NEAREST];
+        $run = $this->record([], ['affinityrules' => [$source, ['source' => 'city', 'mode' => options::AFFINITY_TOGETHER]]]
+            + $this->seats(3, 3));
+        $lines = array_merge($this->why($run, $this->groups['north']), $this->why($run, $this->groups['south']));
+        $this->assertCount(3, $lines);
+        $open = '/21 km .*Nearer, with a place left: (north|south) \(about \d+ km\)\. Another rule may/';
+        $this->assertCount(1, preg_grep($open, $lines));
+
+        // As near for the rule as the nearest, which is not full.
+        $run = $this->record(['tolerance' => 50], $this->seats(3, 3));
+        $lines = array_merge($this->why($run, $this->groups['north']), $this->why($run, $this->groups['south']));
+        $this->assertNotSame([], preg_grep('/Nearer, but equally near for the rule: (north|south) \(about \d+ km\)\.$/', $lines));
+        $this->assertSame([], preg_grep('/place left|full/', $lines));
+    }
+
+    /**
+     * Whoever may only use a distance is told the order of the groups: no kilometre, and nothing of who was not measured.
+     */
+    public function test_why_here_for_who_may_only_use_a_distance(): void {
+        $this->enrol('-23.411');
+        $this->enrol('-23.450');
+        $this->enrol(null);
+        $this->enrol('-30.800', ['state' => 'RS', 'city' => 'Pelotas']);
+        $this->enrol('-27.000');
+        $run = $this->record(['arrivalcity' => '-23.590, -46.600'], $this->seats(1, 5));
+        $this->hide_field();
+        $silent = 'places by distance whoever could be measured. The log has no distance to show you for this participant.';
+
+        $this->setUser($this->staff(['moodle/user:viewalldetails']));
+        $this->assertSame([
+            '1 participant has no known location in "Home & address" and was allocated by the other rules and by group size.',
+            '1 participant lives more than 100 km from every group, with no located arrival point to measure from, '
+                . 'and was allocated by the other rules and by group size.',
+        ], array_column((new auditreader($run, $this->context))->get_warnings(), 'message'));
+        $exact = $this->why($run, $this->groups['south']);
+        $this->assertContains('this group is about 1 km from where people of another city arrive, and no other is nearer.', $exact);
+        $this->assertContains('the address has no known location, so the distance did not count.', $exact);
+        $this->assertNotContains($silent, $exact);
+
+        $this->setUser($this->staff(['local/address:usedistance']));
+        // One count of both: a reason of its own would be that of the only line without an order.
+        $this->assertSame([
+            '2 participants could not be measured from "Home & address" and were allocated by the other rules and by group size.',
+        ], array_column((new auditreader($run, $this->context))->get_warnings(), 'message'));
+        $this->assertSame(['no other group is nearer.'], $this->why($run, $this->groups['north']));
+        $coarse = $this->why($run, $this->groups['south']);
+        sort($coarse);
+        $this->assertSame([
+            'no other group is nearer.',
+            $silent,
+            $silent,
+            'this group is number 2 in order of distance. Nearer, but full: north.',
+        ], $coarse);
+
+        $this->setUser($this->staff());
+        $masked = array_unique($this->why($run, $this->groups['south']));
+        $this->assertSame(['Rule 1 · Home & address: value hidden from you.'], $masked);
+    }
+
+    /**
+     * A nearer group that is hidden from the reader is not told of: neither its name nor that there was one.
+     */
+    public function test_why_here_without_a_hidden_group(): void {
+        global $DB;
+
+        $this->enrol('-23.411');
+        $this->enrol('-23.450');
+        $run = $this->record([], $this->seats(1, 5));
+        $DB->set_field('groups', 'visibility', GROUPS_VISIBILITY_NONE, ['id' => $this->groups['north']]);
+        $this->setUser($this->staff());
+        $this->assertStringContainsString('north', $this->why($run, $this->groups['south'])[0]);
+        $this->setUser($this->staff([], ['moodle/course:viewhiddengroups']));
+        $this->assertSame(
+            ['this group is about 17 km from the address, and no other is nearer.'],
+            $this->why($run, $this->groups['south'])
+        );
+    }
+
+    /**
+     * The distance is a value of the participant: erased with them, exported to them, and restored with the groups renumbered.
+     */
+    public function test_the_distance_follows_the_participant(): void {
+        global $CFG, $DB, $USER;
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        $near = $this->enrol('-23.411');
+        $far = $this->enrol('-23.450');
+        $run = $this->record([], $this->seats(1, 5));
+        $line = 'this group is about 17 km from the address, number 2 in order of distance. Nearer, but full: north (about 6 km).';
+
+        \core_privacy\local\request\writer::reset();
+        \local_groupdist\privacy\provider::export_user_data(new \core_privacy\local\request\approved_contextlist(
+            \core_user::get_user($far),
+            'local_groupdist',
+            [$this->context->id]
+        ));
+        $exported = \core_privacy\local\request\writer::with_context($this->context)
+            ->get_data([get_string('pluginname', 'local_groupdist')]);
+        $this->assertSame(17, $exported->participations[0]['rulevalues'][0]->km);
+        $this->assertSame(6, $exported->participations[0]['rulevalues'][0]->nearestkm);
+
+        $CFG->backup_file_logger_level = \backup::LOG_NONE;
+        $CFG->keeptempdirectoriesonbackup = true;
+        $backup = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $this->course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_IMPORT,
+            $USER->id
+        );
+        $backup->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $backup->get_plan()->get_setting('users')->set_value(true);
+        $backup->get_plan()->get_setting('logs')->set_value(true);
+        $backup->execute_plan();
+        $newcourseid = \restore_dbops::create_new_course('Copy', 'copy', $this->course->category);
+        $restore = new \restore_controller(
+            $backup->get_backupid(),
+            $newcourseid,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $USER->id,
+            \backup::TARGET_NEW_COURSE
+        );
+        $backup->destroy();
+        $restore->get_plan()->get_setting('users')->set_status(\backup_setting::NOT_LOCKED);
+        $restore->get_plan()->get_setting('users')->set_value(true);
+        $restore->get_plan()->get_setting('logs')->set_value(true);
+        $this->assertTrue($restore->execute_precheck());
+        $restore->execute_plan();
+        $restore->destroy();
+        $copy = $DB->get_record('local_groupdist_run', ['courseid' => $newcourseid], '*', MUST_EXIST);
+        $newgroups = $DB->get_records_menu('groups', ['courseid' => $newcourseid], '', 'name, id');
+        $this->assertNotEquals($this->groups['south'], $newgroups['south']);
+        $this->assertSame(
+            [$line],
+            $this->why($copy, (int) $newgroups['south'], \core\context\course::instance($newcourseid))
+        );
+
+        $this->assertSame([$line], $this->why($run, $this->groups['south']));
+        delete_user(\core_user::get_user($far));
+        $this->assertFalse($DB->record_exists_select('local_groupdist_run_user', $DB->sql_like('valuesjson', '?'), ['%17%']));
+        $this->assertStringNotContainsString('km', $this->why($run, $this->groups['south'])[0]);
+        $this->assertTrue($DB->record_exists('local_groupdist_run_user', ['runid' => $run->id, 'userid' => $near]));
+        $this->assertStringContainsString('1 km', $this->why($run, $this->groups['north'])[0]);
     }
 
     /**
@@ -436,5 +650,25 @@ final class nearest_test extends \advanced_testcase {
             $this->assertStringNotContainsString('participant has no known location', $told);
         }
         $this->assertStringContainsString('1 participant has no known location', $this->told($run));
+    }
+
+    /**
+     * A record names the groups by the position they were recorded at, whatever else in the snapshot does not read.
+     */
+    public function test_a_damaged_snapshot_moves_no_position(): void {
+        $this->enrol('-23.411');
+        $this->enrol('-23.450');
+        $run = $this->record([], $this->seats(1, 5));
+        [$north, $south] = json_decode($run->groupsjson, true);
+        $this->assertSame([$this->groups['north'], $this->groups['south']], [$north['id'], $south['id']]);
+        $run->groupsjson = json_encode(['x', $south]);
+        $this->assertSame(
+            ['this group is about 17 km from the address, and no other is nearer.'],
+            $this->why($run, $this->groups['south'])
+        );
+
+        // An id that is no number names no group, and does not stop the page.
+        $run->groupsjson = json_encode([['id' => []] + $north, $south]);
+        $this->assertStringContainsString('about 17 km', $this->why($run, $this->groups['south'])[0]);
     }
 }

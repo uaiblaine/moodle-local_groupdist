@@ -288,6 +288,12 @@ distribution takes one such rule.
   measured, how many are in their nearest group, and their average and longest
   distance in whole kilometres. With fewer than three measured participants no
   distance is shown, to anybody, so that no figure is one person's.
+- The distribution log explains each participant's place under *Why here?*: about
+  how many kilometres their group is from the address, or from where visitors
+  arrive, and which nearer group was full, had a place left or counted as equally
+  near. Only whoever may read the address field reads kilometres there, where they
+  were measured from and why an address was not measured. A role that may only
+  use a distance reads the order of the groups, and one count of who was not measured.
 - Nothing is sent to an outside service while a distribution is previewed or
   applied. A location that changes or runs out after the preview makes the apply
   ask for a new one.
@@ -364,15 +370,22 @@ The plugin keeps personal data in two tables, the audit log:
   warning can name a rule value (a value keep apart could not spread, a keep
   together cluster that was split), and a suited group rule names the answer it
   looks for. A nearest group rule keeps its tolerance, the distance past which somebody
-  is a visitor, its two arrival points and whether each group had a location, and no
-  participant's address, location or distance. The log keeps an answer or a value while a participant of the run still has
+  is a visitor, its two arrival points and whether each group had a location and was
+  full. The log keeps an answer or a value while a participant of the run still has
   it, and erases it with the last one who did. An answer no participant of the
   run had is nobody's value and stays with the run. A distribution applied in
   the background also carries its options in core's task queue until it ends
   (up to four weeks, core's default, when it keeps failing).
 - `local_groupdist_run_user`, one row per participant of a run: the user, their
   value for each rule at apply time (profile field values, cohort and group
-  membership flags, the final grade of a grade item rule; always empty for a nearest group rule), the planned group and whether the membership was written.
+  membership flags, the final grade of a grade item rule), the planned group and whether
+  the membership was written. For a nearest group rule the value is never the address: it
+  is how many whole kilometres the participant was from their group and from the nearest
+  one, whether that was measured from their address or from where visitors arrive, and
+  which groups were nearer; or that no distance was measured, because the address had no
+  known location, or was far from every group with no located arrival point for it. When a participant later removes their
+  location or address, these figures stay in the runs already applied, like any other
+  value, until the run is removed.
 
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group

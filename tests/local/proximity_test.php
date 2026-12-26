@@ -102,7 +102,10 @@ final class proximity_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('customfield_field', ['shortname' => fields::SHORTNAME_ADDRESS]));
 
         $measure = proximity::measure($this->rule(['source' => 'profile_1']), [5, 6], [1], $context);
-        $this->assertSame(['metres' => [], 'located' => [1 => false], 'nolocation' => [5, 6], 'noarrival' => []], $measure);
+        $this->assertSame(
+            ['metres' => [], 'located' => [1 => false], 'arrivals' => [], 'nolocation' => [5, 6], 'noarrival' => []],
+            $measure
+        );
     }
 
     /**
@@ -233,6 +236,7 @@ final class proximity_test extends \advanced_testcase {
             3 => [1 => 9000, 2 => 1000],
             4 => [1 => 9000, 2 => 1000],
         ], $result['metres']);
+        $this->assertSame([2 => 'arrivalcity', 3 => 'arrivalstate', 4 => 'arrivalstate'], $result['arrivals']);
         // Each point was located once, however many arrive there.
         $this->assertSame(['1000', '9000'], fake_address_api::$asked);
 

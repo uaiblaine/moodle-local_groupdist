@@ -281,4 +281,20 @@ measurements, the contract and the interactive mockup are in the `moodle-dev` re
 - **The line under the rule counts and never names.** Somebody who removed their location is counted with those who have
   none: that they did it is theirs to tell.
 - **The preview asks no outside service.** "Locate now" only queues what the library may renew, and shows only when it can.
-- **Later stages:** distances in the log and "Why here?" by distance (stage 6 of the study).
+
+### "Why here?" by distance (2026-12-26)
+
+- **The log keeps two figures per person, in whole kilometres**: to the group they got and to the nearest one. The
+  distances to all the groups would give the home away to whoever reads the table, and the sentence needs no more.
+- **Only whoever may read the address reads kilometres.** The preview tells nobody a single person's distance, because it
+  can be asked again with a group moved; the log is of runs that were applied, but a role that measures without reading
+  addresses still gets no figure there, only the order of the groups. Of somebody who was not measured it reads that the
+  log has no distance, and never why: a removed location, a missing one and a visitor read alike, and the two warnings of
+  the run are one count for this reader, since a reason counted alone would be the reason of the only one without a place in
+  the order. Somebody who may also distribute has seen the reasons counted in the form and the preview, which name nobody.
+- **That order is as exact as the run was.** A run applied by a reader of the addresses ordered the groups from the homes,
+  not from cells. It is accepted: the group each person got was decided from the same order, and everybody sees that.
+- **"Nearer, but full" is recorded, not worked out again**: each group's row says whether it had a place left. With a place
+  left the log says that another rule *may* have decided, since it never replays the engine.
+- **Groups at the same distance are one place.** Twenty rooms of one venue are the 2nd in order of distance, not the 21st.
+- **Hidden groups do not exist for the reader**, as in the rest of the log: the order is counted over the groups they see.

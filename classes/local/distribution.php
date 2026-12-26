@@ -72,9 +72,13 @@ class distribution {
 
     /**
      * @var array Nearest rule index => group id => bool, whether the group has a location. No
-     *   distance and nobody's location is kept here: the allocation has the figures per group.
+     *   distance and nobody's location can be read here: the allocation has the figures per group,
+     *   and the log asks for its records ({@see self::nearest_records()}).
      */
     public array $located = [];
+
+    /** @var array Nearest rule index => what {@see proximity::measure()} returned, for the log alone. */
+    private array $measures = [];
 
     /** @var allocation The computed assignment. */
     public allocation $allocation;
@@ -228,7 +232,39 @@ class distribution {
             $measures[$i] = proximity::measure($rule, $userids, array_column($distribution->groups, 'id'), $context);
             $distribution->located[$i] = $measures[$i]['located'];
         }
+        $distribution->measures = $measures;
         return $measures;
+    }
+
+    /**
+     * What the log keeps of each participant placed under a nearest rule.
+     *
+     * Personal data for {@see runlog::create()}: the preview tells nobody's distance.
+     *
+     * @return array Rule index => user id => the record of {@see nearestrecord::of_run()}.
+     */
+    public function nearest_records(): array {
+        $records = [];
+        foreach ($this->measures as $i => $measure) {
+            $records[$i] = nearestrecord::of_run(
+                $this->options->affinityrules->get_rules()[$i],
+                $measure,
+                $this->allocation->assignments,
+                array_column($this->groups, 'id')
+            );
+        }
+        return $records;
+    }
+
+    /**
+     * Whether a destination group had no place left once everybody was placed.
+     *
+     * @param array $group One entry of {@see self::$groups}.
+     * @return bool True for a full group; never for one without a limit.
+     */
+    public function is_full(array $group): bool {
+        return $group['capacity'] !== null
+            && count($this->allocation->assignments[$group['id']] ?? []) >= $group['capacity'];
     }
 
     /**
@@ -498,8 +534,7 @@ class distribution {
      * per rule in rule order, plus each group's id, declared seats, current
      * member count, existing-member set and, with a suited rule, what it has
      * left of each feature. A nearest rule adds every distance it measured, so
-     * a location that moves or runs out counts too; they are hashed with the
-     * rest and kept nowhere. Any concurrent
+     * a location that moves or runs out counts too. Any concurrent
      * change to one of these shifts the fingerprint and the apply step refuses
      * to write a plan the teacher never saw.
      *

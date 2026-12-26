@@ -79,39 +79,64 @@ final class proximity_test extends \advanced_testcase {
     }
 
     /**
-     * Without the library the mode is offered to nobody, no field is created and a rule is refused.
+     * Without the library the rule is not offered nor accepted, no field is made for it, and a plan that holds it
+     * all the same measures nobody.
      */
     public function test_a_site_without_the_library(): void {
-        global $CFG, $DB;
-        require_once($CFG->dirroot . '/user/profile/lib.php');
+        global $DB;
 
         $this->resetAfterTest();
         $this->setAdminUser();
         proximity::replace_library('\local_address\not_installed');
         $course = $this->getDataGenerator()->create_course();
         $context = \core\context\course::instance($course->id);
-        // The type alone, as the row that a removed plugin leaves behind.
-        $DB->insert_record('user_info_field', (object) [
-            'shortname' => 'home', 'name' => 'Home address', 'datatype' => 'address', 'categoryid' => 1,
-            'visible' => PROFILE_VISIBLE_ALL, 'sortorder' => 1,
-        ]);
-        $source = 'profile_' . $DB->get_field('user_info_field', 'id', ['shortname' => 'home']);
 
         $this->assertFalse(proximity::is_available());
         $this->assertFalse(proximity::has_group_field_type());
         $this->assertSame([], proximity::get_sources($context));
-        $this->assertFalse(access::may_use_rule($this->rule(['source' => $source]), $context));
-        // The administrator reads the field, so the library is all that is missing.
-        $this->assertSame(proximity::EXACT, proximity::get_precision($source, $context));
+        $this->assertFalse(access::may_use_rule($this->rule(['source' => 'profile_1']), $context));
 
         fields::reset_field_cache();
         fields::ensure_fields_exist();
         $this->assertNotNull(fields::get_seats_field());
         $this->assertFalse($DB->record_exists('customfield_field', ['shortname' => fields::SHORTNAME_ADDRESS]));
 
-        // A plan that holds the rule all the same measures nobody.
-        $measure = proximity::measure($this->rule(['source' => $source]), [5, 6], [1], $context);
+        $measure = proximity::measure($this->rule(['source' => 'profile_1']), [5, 6], [1], $context);
         $this->assertSame(['metres' => [], 'located' => [1 => false], 'nolocation' => [5, 6], 'noarrival' => []], $measure);
+    }
+
+    /**
+     * An address field alone, with the library gone, gives no rule even to who reads the field.
+     */
+    public function test_an_address_field_without_the_library(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $source = $this->create_address_row();
+        proximity::replace_library('\local_address\not_installed');
+        $context = \core\context\course::instance($this->getDataGenerator()->create_course()->id);
+
+        $this->assertSame([], proximity::get_sources($context));
+        $this->assertFalse(access::may_use_rule($this->rule(['source' => $source]), $context));
+        // The administrator reads the field, so the library is all that is missing.
+        $this->assertSame(proximity::EXACT, proximity::get_precision($source, $context));
+    }
+
+    /**
+     * An address profile field, as a row. Core opens the file of its type, so a site without it cannot have one.
+     *
+     * @return string The source key of the field.
+     */
+    private function create_address_row(): string {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/user/profile/lib.php');
+
+        if (!\core_component::get_component_directory('profilefield_address')) {
+            $this->markTestSkipped('It needs the plugin profilefield_address.');
+        }
+        return 'profile_' . $DB->insert_record('user_info_field', (object) [
+            'shortname' => 'home', 'name' => 'Home address', 'datatype' => 'address', 'categoryid' => 1,
+            'visible' => PROFILE_VISIBLE_ALL, 'sortorder' => 1,
+        ]);
     }
 
     /**
@@ -147,21 +172,16 @@ final class proximity_test extends \advanced_testcase {
      * An address is no value to compare people by: no other mode is offered it or takes it.
      */
     public function test_no_other_mode_reads_an_address(): void {
-        global $CFG, $DB;
-        require_once($CFG->dirroot . '/user/profile/lib.php');
-
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
         $context = \core\context\course::instance($course->id);
-        $fields = [];
-        foreach (['address', 'text'] as $type) {
-            // The row alone: the type's own code is not asked for anything here.
-            $fields[$type] = 'profile_' . $DB->insert_record('user_info_field', (object) [
-                'shortname' => 'a' . $type, 'name' => 'Field ' . $type, 'datatype' => $type, 'categoryid' => 1,
-                'visible' => PROFILE_VISIBLE_ALL, 'sortorder' => 1,
-            ]);
-        }
+        $fields = [
+            'address' => $this->create_address_row(),
+            'text' => 'profile_' . $this->getDataGenerator()->create_custom_profile_field([
+                'shortname' => 'atext', 'name' => 'Field text', 'datatype' => 'text', 'visible' => PROFILE_VISIBLE_ALL,
+            ])->id,
+        ];
         $offered = profilefields::get_offered_fields($context);
         $this->assertArrayHasKey($fields['text'], $offered);
         $this->assertArrayNotHasKey($fields['address'], $offered);

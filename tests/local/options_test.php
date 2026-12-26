@@ -90,12 +90,18 @@ final class options_test extends \advanced_testcase {
             options::rules_from_post()
         );
 
-        unset($_POST['affinityrulesources'], $_POST['affinityrulemodes']);
+        // A number is read as it was typed, or nobody would be told that it is not one.
+        $_POST['affinityrulemodes'] = ['0' => options::AFFINITY_NEAREST];
+        $_POST['affinityruletolerances'] = ['0' => '2.5'];
+        $this->assertSame('2.5', options::rules_from_post()[0]['tolerance']);
+        $this->assertArrayNotHasKey('far', options::rules_from_post()[0]);
+
+        unset($_POST['affinityrulesources'], $_POST['affinityrulemodes'], $_POST['affinityruletolerances']);
         $this->assertSame([], options::rules_from_post());
     }
 
     /**
-     * What the preview's footer posts is what the next request reads, suited rules included.
+     * What the preview's footer posts is what the next request reads, the rules with parameters included.
      */
     public function test_the_rules_survive_the_post(): void {
         $this->resetAfterTest();
@@ -112,6 +118,14 @@ final class options_test extends \advanced_testcase {
                 'must' => false,
             ],
             ['source' => 'department', 'mode' => options::AFFINITY_BALANCE],
+            [
+                'source' => 'profile_9',
+                'mode' => options::AFFINITY_NEAREST,
+                'tolerance' => 0,
+                'far' => 60,
+                'arrivalcity' => 'Coach station & <bay>, 10',
+                'arrivalstate' => '',
+            ],
         ];
         $options = options::from_array(['seed' => 1, 'affinityrules' => $rules]);
         foreach ($options->rules_to_post() as $field) {

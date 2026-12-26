@@ -46,13 +46,14 @@ class profilefields {
      *
      * Their values do not group people: a text area holds free prose (and the
      * candidate query compares only its first 255 characters), a date is a
-     * timestamp almost every participant holds alone. They stay visibility
+     * timestamp almost every participant holds alone, and an address is a
+     * place, which only a nearest rule reads ({@see proximity}). They stay visibility
      * sources for {@see self::is_allowed()}, so a run recorded with one keeps
      * its values unmasked in the audit log.
      *
      * @var string[]
      */
-    private const UNGROUPABLE_DATATYPES = ['textarea', 'datetime'];
+    private const UNGROUPABLE_DATATYPES = ['textarea', 'datetime', proximity::FIELD_TYPE];
 
     /**
      * The profile-field sources the acting user may rule on, as select options.
@@ -152,21 +153,25 @@ class profilefields {
 
     /**
      * Whether the acting user may put a source into a NEW rule: what
-     * {@see self::is_allowed()} accepts, less a password field.
+     * {@see self::is_allowed()} accepts, less a password field and an address.
      *
      * A password field's values are secrets its owner typed, and a rule would
      * print them on the preview and keep them in the audit log. It is refused
      * here rather than in is_allowed(), which also decides whether a recorded
      * run's values are masked; the log masks a recorded password rule on its
-     * own, for every reader ({@see auditreader}). Every door that starts a run
-     * asks this ({@see access::refused_option()}, options_form::validation()).
+     * own, for every reader ({@see auditreader}). An address is no value to
+     * compare people by either: a nearest rule measures from it, and asks
+     * {@see proximity::may_use_source()} instead of this. Every door that starts
+     * a run asks this ({@see access::may_use_rule()}).
      *
      * @param string $key The source encoding.
      * @param \core\context\course $context The course context.
      * @return bool True when a new rule may use the source.
      */
     public static function may_rule_on(string $key, \core\context\course $context): bool {
-        return self::is_allowed($key, $context) && !self::is_password_source($key);
+        return self::is_allowed($key, $context)
+            && !self::is_password_source($key)
+            && !proximity::is_address_source($key);
     }
 
     /**
@@ -400,7 +405,8 @@ class profilefields {
             $name = self::get_source_groups($context)[$groupid] ?? '';
             return $name === '' ? '' : get_string('groupsourcelabel', 'local_groupdist', $name);
         }
-        return self::get_fields($context)[$key] ?? '';
+        // Whoever may only measure from an address knows the field by its name, not by its values.
+        return self::get_fields($context)[$key] ?? proximity::get_sources($context)[$key]['label'] ?? '';
     }
 
     /**

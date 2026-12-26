@@ -23,9 +23,11 @@ namespace local_groupdist\local;
  * implicit AND) and the list position is the priority; {@see allocator}
  * defines how priority settles conflicts. There is deliberately no OR and no
  * nesting, so an entry carrying any key besides 'source' and 'mode' (an
- * operator, say) is rejected. The one exception is the suited mode, which
+ * operator, say) is rejected. Two modes are the exception. The suited mode
  * joins what a participant needs to what a group has and so carries the keys
- * of SUITED_KEYS: its entries are what version 2 of the envelope added.
+ * of SUITED_KEYS: its entries are what version 2 of the envelope added. The
+ * nearest mode measures from an address and carries NEAREST_KEYS, which
+ * version 3 added.
  *
  * Pure and DB-free by design (the guardrail maximum comes in as a parameter),
  * so it stays testable as a basic_testcase.
@@ -36,10 +38,10 @@ namespace local_groupdist\local;
  */
 class ruleset {
     /** @var int Schema version of the JSON envelope ('v'), written by to_json() and runlog::create(). */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
-    /** @var int[] Envelope versions from_json() reads; version 1 has no suited rule and is otherwise the same. */
-    private const READABLE_VERSIONS = [1, 2];
+    /** @var int[] Envelope versions from_json() reads; 1 has no suited rule, 2 no nearest one, and nothing else differs. */
+    private const READABLE_VERSIONS = [1, 2, 3];
 
     /**
      * The keys only a suited rule carries, all of them required once built.
@@ -53,6 +55,28 @@ class ruleset {
      * @var string[]
      */
     public const SUITED_KEYS = ['answer', 'negate', 'unanswered', 'feature', 'without', 'must'];
+
+    /**
+     * The keys only a nearest rule carries.
+     *
+     * 'tolerance' (int, km) makes groups that far apart count as equally near.
+     * 'far' (int, km) is the distance from every group past which a participant
+     * is a visitor, 0 for never. Visitors are measured from where they arrive,
+     * two texts that may be empty: 'arrivalcity' for those of another city and
+     * 'arrivalstate' for those of another state or country.
+     *
+     * @var string[]
+     */
+    public const NEAREST_KEYS = ['tolerance', 'far', 'arrivalcity', 'arrivalstate'];
+
+    /** @var int[] Kilometres of a nearest rule that says none, by key. */
+    public const NEAREST_DEFAULTS = ['tolerance' => 2, 'far' => 100];
+
+    /** @var int[] Most kilometres a nearest rule may say, by key. */
+    public const NEAREST_LIMITS = ['tolerance' => 50, 'far' => 2000];
+
+    /** @var int Longest arrival point of a nearest rule. */
+    public const MAX_ARRIVAL_LENGTH = 255;
 
     /** @var int Longest answer a suited rule compares: the candidate query reads 255 characters of a profile field. */
     public const MAX_ANSWER_LENGTH = 255;
@@ -75,7 +99,7 @@ class ruleset {
     /** @var string Source kind: a course grade item's final grades (grade_<itemid>), balance only. */
     public const KIND_GRADE = 'grade';
 
-    /** @var array Ordered list of rules ('source' and 'mode', plus SUITED_KEYS on a suited one); position = priority. */
+    /** @var array Ordered list of rules ('source' and 'mode', plus the keys of its mode); position = priority. */
     private array $rules = [];
 
     /**
@@ -85,11 +109,13 @@ class ruleset {
      * json-decoded as objects). Each entry must carry exactly the keys
      * 'source' and 'mode' — any other key, notably an operator, is rejected
      * so that ill-defined boolean shapes are unrepresentable. A suited rule
-     * may carry SUITED_KEYS besides them ({@see self::suited_params()}).
+     * may carry SUITED_KEYS besides them ({@see self::suited_params()}), and a
+     * nearest one NEAREST_KEYS ({@see self::nearest_params()}).
      *
      * A source is used once, except by suited rules: "own car needs parking"
      * and "public transport needs a station nearby" are two rules over one
-     * field, so those are told apart by everything they ask.
+     * field, so those are told apart by everything they ask. One rule at most
+     * is a nearest one: a participant lives in one place.
      *
      * @param array $rules List of rule entries in priority order.
      * @param int $maxrules Guardrail maximum accepted; the caller resolves it
@@ -108,7 +134,13 @@ class ruleset {
         foreach (array_values($rules) as $entry) {
             $entry = (array) $entry;
             $suited = ($entry['mode'] ?? null) === options::AFFINITY_SUITED;
-            $extra = array_diff(array_keys($entry), ['source', 'mode'], $suited ? self::SUITED_KEYS : []);
+            $nearest = ($entry['mode'] ?? null) === options::AFFINITY_NEAREST;
+            $keys = match (true) {
+                $suited => self::SUITED_KEYS,
+                $nearest => self::NEAREST_KEYS,
+                default => [],
+            };
+            $extra = array_diff(array_keys($entry), ['source', 'mode'], $keys);
             if ($extra || !isset($entry['source']) || !isset($entry['mode'])) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad rule shape');
             }
@@ -126,7 +158,14 @@ class ruleset {
             if (self::is_grade_source($source) && $mode !== options::AFFINITY_BALANCE) {
                 throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: grade needs balance');
             }
-            $rule = ['source' => $source, 'mode' => $mode] + ($suited ? self::suited_params($source, $entry) : []);
+            if ($nearest && in_array(options::AFFINITY_NEAREST, array_column($ruleset->rules, 'mode'), true)) {
+                throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: two nearest rules');
+            }
+            $rule = ['source' => $source, 'mode' => $mode] + match (true) {
+                $suited => self::suited_params($source, $entry),
+                $nearest => self::nearest_params($source, $entry),
+                default => [],
+            };
             // Two suited rules that differ only in strength or in who did not answer ask for the same thing twice.
             $identity = $suited
                 ? json_encode([$source, self::comparable($rule['answer']), $rule['negate'], $rule['feature'], $rule['without']])
@@ -173,6 +212,52 @@ class ruleset {
             'without' => !empty($entry['without']),
             'must' => !empty($entry['must']),
         ];
+    }
+
+    /**
+     * The validated parameters of a nearest rule.
+     *
+     * Whether the field holds addresses, and whether this user may measure
+     * from them, is asked where the database is at hand ({@see access::may_use_rule()}).
+     *
+     * @param string $source The rule's source key, already validated.
+     * @param array $entry The rule entry.
+     * @return array The NEAREST_KEYS of the rule.
+     * @throws \moodle_exception When the source is no profile field, or a parameter is malformed or out of range.
+     */
+    private static function nearest_params(string $source, array $entry): array {
+        $params = [];
+        $valid = self::source_kind($source) === self::KIND_PROFILE;
+        foreach (array_keys(self::NEAREST_LIMITS) as $key) {
+            $value = self::read_kilometres($key, $entry[$key] ?? self::NEAREST_DEFAULTS[$key]);
+            $valid = $valid && $value !== null;
+            $params[$key] = (int) $value;
+        }
+        foreach (['arrivalcity', 'arrivalstate'] as $key) {
+            $text = $entry[$key] ?? '';
+            // One line, as every address is; null for text that is not UTF-8.
+            $text = is_string($text) ? preg_replace('/\s+/u', ' ', trim($text)) : null;
+            $valid = $valid && $text !== null && \core_text::strlen($text) <= self::MAX_ARRIVAL_LENGTH;
+            $params[$key] = (string) $text;
+        }
+        if (!$valid) {
+            throw new \moodle_exception('invalidparameter', 'debug', '', null, 'affinityrules: bad nearest rule');
+        }
+        return $params;
+    }
+
+    /**
+     * A number of kilometres of a nearest rule, as somebody gave it.
+     *
+     * A whole number or nothing at all: "2.5" is not read as 2, nor "" as 0.
+     *
+     * @param string $key A key of NEAREST_LIMITS.
+     * @param mixed $value What was given.
+     * @return int|null The kilometres, null when it is no whole number or out of range.
+     */
+    public static function read_kilometres(string $key, mixed $value): ?int {
+        $number = filter_var($value, FILTER_VALIDATE_INT);
+        return ($number === false || $number < 0 || $number > self::NEAREST_LIMITS[$key]) ? null : $number;
     }
 
     /**
@@ -253,7 +338,7 @@ class ruleset {
      * @param string $text The text.
      * @return string The comparable form; malformed text compares as itself.
      */
-    private static function comparable(string $text): string {
+    public static function comparable(string $text): string {
         $text = trim($text);
         $decomposed = \Normalizer::normalize($text, \Normalizer::FORM_D);
         if ($decomposed === false) {
@@ -285,7 +370,7 @@ class ruleset {
     /**
      * The rules as a plain list, the canonical transport shape.
      *
-     * @return array List of rules ('source' and 'mode', plus SUITED_KEYS on a suited one) in priority order.
+     * @return array List of rules ('source' and 'mode', plus the keys of its mode) in priority order.
      */
     public function to_array(): array {
         return $this->rules;
@@ -303,7 +388,7 @@ class ruleset {
     /**
      * The rules in priority order.
      *
-     * @return array List of rules ('source' and 'mode', plus SUITED_KEYS on a suited one).
+     * @return array List of rules ('source' and 'mode', plus the keys of its mode).
      */
     public function get_rules(): array {
         return $this->rules;

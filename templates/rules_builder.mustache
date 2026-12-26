@@ -36,7 +36,8 @@
 
     Context variables required for this template:
     * fieldsjson - JSON list of profile-field options: value, label and answers
-      (value/label list of what the field can hold; [] when it is free text)
+      (value/label list of what the field can hold; [] when it is free text), and
+      isaddress on an address field, which only the nearest mode takes
     * cohortsjson - JSON list of value/label cohort options ([] in search mode)
     * cohortsearch - whether the cohort picker is a search
     * groupsjson - JSON list of value/label course group options ([] in search mode)
@@ -45,10 +46,13 @@
       reader may not read grades; then the type is not offered at all)
     * featuresjson - JSON list of the group custom fields a suited rule can ask
       for: id, type, label ([] when there are none; the mode is then disabled)
+    * nearestjson - JSON of what a nearest rule starts with (defaults) and the
+      kilometres its menus offer (choices), by key; null when no address field is
+      offered
     * destinationsjson - JSON list of the group ids this run distributes into
     * courseid - course id for the search web services
     * rulesjson - JSON list of initial rules (source, mode, label keys, and the
-      keys of a suited rule on those)
+      keys of a suited or a nearest rule on those)
     * maxrules - guardrail maximum number of rules
 
     Example context (json):
@@ -60,6 +64,7 @@
         "groupsearch": false,
         "gradesjson": "[{\"value\":\"grade_31\",\"label\":\"Course total\"}]",
         "featuresjson": "[{\"id\":7,\"type\":\"number\",\"label\":\"Parking spaces\"}]",
+        "nearestjson": "null",
         "destinationsjson": "[11,12]",
         "courseid": 2,
         "rulesjson": "[{\"source\":\"city\",\"mode\":\"together\",\"label\":\"City\"}]",
@@ -75,6 +80,7 @@
      data-groupsearch="{{#groupsearch}}1{{/groupsearch}}{{^groupsearch}}0{{/groupsearch}}"
      data-grades="{{gradesjson}}"
      data-features="{{featuresjson}}"
+     data-nearest="{{nearestjson}}"
      data-destinations="{{destinationsjson}}"
      data-courseid="{{courseid}}"
      data-rules="{{rulesjson}}"

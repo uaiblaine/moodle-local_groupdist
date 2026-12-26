@@ -99,9 +99,21 @@
     border-left-color: var(--bs-primary, var(--primary, #0f6cbf));
 }
 
-/* The controls of a suited rule start under the first line's, past the grip and the number. */
-.local-groupdist-rules .local-groupdist-suited {
+.local-groupdist-rules .local-groupdist-rule-nearest {
+    border-left-color: var(--bs-secondary-color, var(--bs-secondary, #6a737b));
+}
+
+/* The controls of a rule's second line start under the first line's, past the grip and the number. */
+.local-groupdist-rules .local-groupdist-suited,
+.local-groupdist-rules .local-groupdist-nearest {
     padding-left: 2.2rem;
+}
+
+/* Two places side by side where there is room, each as wide as an address needs. */
+.local-groupdist-rules .local-groupdist-arrival {
+    flex: 1 1 45%;
+    min-width: 16rem;
+    max-width: 32rem;
 }
 
 .local-groupdist-rulegrip {

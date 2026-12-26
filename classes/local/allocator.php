@@ -58,6 +58,13 @@ namespace local_groupdist\local;
  * among the participants placed one by one, whoever a rule at the top of the
  * list prefers to serve.
  *
+ * A nearest rule costs a participant the square of the distance to the group, in
+ * steps of the rule's tolerance: the square spares anybody a very long trip, and
+ * within one step the rules below decide. The distances come in as whole
+ * metres; whoever has none is placed by the other rules. When it is the first
+ * rule that spreads people, whoever would lose most with their second best group
+ * is placed first, and a swap pass follows ({@see self::improve_nearest()}).
+ *
  * A candidate who already belongs to a selected group (possible only with the
  * ignore-grouped filter off) is kept there: it is never written anywhere, never
  * left unassigned, and counts as placed. Its rule values still bind the others:
@@ -76,7 +83,7 @@ class allocator {
      *   previewed by an earlier version of the code is refused as stale instead
      *   of being applied as another one ({@see distribution::compute_fingerprint()}).
      */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /** @var string Warning: users left without a group (no selected group had room left). */
     public const WARNING_UNASSIGNED = 'unassigned';
@@ -117,10 +124,22 @@ class allocator {
     /** @var string Spread kind: a suited rule, whether the group serves who needs its feature. */
     private const SPREAD_SUITED = 'suited';
 
+    /** @var string Spread kind: a nearest rule, how far the group is. */
+    private const SPREAD_NEAREST = 'nearest';
+
+    /** @var int Metres of one step of a nearest rule without a tolerance. */
+    private const FINEST_STEP = 100;
+
+    /**
+     * @var int Cost, for somebody measured, of a group without a location: more than any distance
+     *   on Earth in the finest steps, about 4 x 10^10, and far from overflowing in a sum of thousands.
+     */
+    private const COST_UNKNOWN = 10 ** 11;
+
     /** @var int Fixed-point scale of a grade: five decimals, the precision core stores. */
     private const NUMERIC_SCALE = 100000;
 
-    /** @var int Most sweeps over the pairs of groups the swap pass makes per grade rule; see improve_grade(). */
+    /** @var int Most sweeps over the pairs of groups the swap pass makes per grade or nearest rule. */
     private const SWAP_SWEEPS = 10;
 
     /**
@@ -136,9 +155,17 @@ class allocator {
      *   'existing' (map of userid => true for current members) and, for the
      *   suited rules, 'features' (field id => 'has' (bool) and 'left' (int|null)).
      * @param options $options The distribution options (allocateby, ruleset, seed).
+     * @param array $distances What the nearest rule measures: rule index => user id => group id => whole
+     *   metres. A user who is absent was not measured; null, or a missing group, is a group without a location.
      * @return allocation The computed assignment plus typed warnings.
      */
-    public static function allocate(array $userids, array $affinity, array $groups, options $options): allocation {
+    public static function allocate(
+        array $userids,
+        array $affinity,
+        array $groups,
+        options $options,
+        array $distances = []
+    ): allocation {
         $result = new allocation();
         $state = [];
         foreach ($groups as $group) {
@@ -171,7 +198,9 @@ class allocator {
         if ($options->affinityrules->is_empty()) {
             self::fill_balanced($state, $userids, $result);
         } else {
-            self::fill_rules($state, $userids, $kept, $affinity, $options->affinityrules->get_rules(), $result);
+            $rules = $options->affinityrules->get_rules();
+            $costs = self::nearest_costs($rules, $distances, $userids, array_column($state, 'id'));
+            self::fill_rules($state, $userids, $kept, $affinity, $rules, $costs, $result);
         }
 
         foreach ($state as $groupstate) {
@@ -180,6 +209,7 @@ class allocator {
                 $result->suited[$i][$groupstate['id']] = $facts;
             }
         }
+        self::record_distances($result, $distances);
         foreach ($result->suited as $i => $bygroup) {
             $unsuited = array_sum(array_column($bygroup, 'unsuited'));
             if ($unsuited > 0) {
@@ -244,6 +274,7 @@ class allocator {
      * @param array $kept Users kept in their groups: userid => list of state indexes.
      * @param array $affinity Per-rule value maps ([ruleindex => [userid => value]]).
      * @param array $rules The ruleset entries ('source' and 'mode'), position = priority.
+     * @param array $costs Nearest rule index => user id => group id => cost, from {@see self::nearest_costs()}.
      * @param allocation $result Receives unassigned users and warnings.
      * @return void
      */
@@ -253,6 +284,7 @@ class allocator {
         array $kept,
         array $affinity,
         array $rules,
+        array $costs,
         allocation $result
     ): void {
         $val = function (int $ruleindex, int $userid) use ($affinity): string {
@@ -274,6 +306,8 @@ class allocator {
                         $suited[$i]['needs'][$userid] = true;
                     }
                 }
+            } else if ($rule['mode'] === options::AFFINITY_NEAREST) {
+                $spread[$i] = self::SPREAD_NEAREST;
             } else if (ruleset::is_grade_source($rule['source'])) {
                 $spread[$i] = self::SPREAD_NUMERIC;
             } else {
@@ -306,7 +340,7 @@ class allocator {
             $key = $togetheridx ? self::together_key($togetheridx, $userid, $val) : null;
             foreach ($indexes as $index) {
                 foreach ($spread as $i => $kind) {
-                    if ($kind === self::SPREAD_SUITED) {
+                    if ($kind === self::SPREAD_SUITED || $kind === self::SPREAD_NEAREST) {
                         continue;
                     }
                     if ($kind === self::SPREAD_NUMERIC) {
@@ -328,6 +362,11 @@ class allocator {
                 }
             }
         }
+
+        // The rule that orders the participants placed one by one: the first one that spreads them.
+        $ordering = array_diff_key($spread, $suited);
+        $first = array_key_first($ordering);
+        $open = array_column(array_filter($state, fn(array $group): bool => $group['remaining'] > 0), 'id');
 
         // Cluster construction: composite tuple of every together rule's value.
         // Users empty on ALL together components fall to the singleton pool.
@@ -366,7 +405,9 @@ class allocator {
             /* The participants placed one by one after the clusters take the
                grade greedy's order too: highest grade first. */
             $singles = self::order_by_needs($singles, $suited);
-            if ($numericidx) {
+            if ($first !== null && $spread[$first] === self::SPREAD_NEAREST) {
+                $singles = self::order_by_loss($singles, $costs[$first], $open);
+            } else if ($numericidx) {
                 $singles = self::order_by_grade($singles, $numericidx[0], $num);
             }
         } else {
@@ -375,8 +416,9 @@ class allocator {
                order_by_first_spread()). Inside each of its value groups,
                whoever needs a feature comes first. */
             $singles = self::order_by_needs($userids, $suited);
-            $ordering = array_diff_key($spread, $suited);
-            if ($ordering) {
+            if ($first !== null && $spread[$first] === self::SPREAD_NEAREST) {
+                $singles = self::order_by_loss($singles, $costs[$first], $open);
+            } else if ($ordering) {
                 $singles = self::order_by_first_spread($singles, $ordering, $val, $num);
             }
         }
@@ -435,7 +477,7 @@ class allocator {
         // Placement. Violations aggregate per (rule, value) for the warnings.
         $violations = [];
         $mintogether = $togetheridx ? $togetheridx[0] : null;
-        $lookup = ['val' => $val, 'num' => $num, 'suited' => $suited];
+        $lookup = ['val' => $val, 'num' => $num, 'suited' => $suited, 'costs' => $costs];
         $units = self::order_by_choice($state, $clusters, array_merge($ejected, $singles), $suited);
         foreach ($units as $unit) {
             if (is_array($unit)) {
@@ -446,12 +488,14 @@ class allocator {
             }
         }
 
-        /* The swap pass of each grade rule, in priority order. A swap exchanges
-           two participants identical on every other rule, so it changes no
-           other rule's counts or sums, and the later passes leave the earlier
-           rules' sums alone. Only the participants placed one by one move: a
-           together cluster, an ejected member and a kept member stay put. */
-        if ($numericidx) {
+        /* The swap pass of each grade or nearest rule, in priority order. A swap
+           exchanges two participants identical on every other rule, so it
+           changes no other rule's counts, sums or distances, and the later
+           passes leave what the earlier ones did alone. Only the participants
+           placed one by one move: a together cluster, an ejected member and a
+           kept member stay put. */
+        $passes = array_intersect($spread, [self::SPREAD_NUMERIC, self::SPREAD_NEAREST]);
+        if ($passes) {
             $where = [];
             foreach ($state as $index => $groupstate) {
                 foreach ($groupstate['assigned'] as $userid) {
@@ -460,18 +504,30 @@ class allocator {
                     }
                 }
             }
-            foreach ($numericidx as $i) {
-                $signature = function (int $userid) use ($rules, $spread, $i, $val, $num): string {
+            foreach ($passes as $i => $pass) {
+                $holds = function (int $userid) use ($rules, $spread, $i, $val, $num, $costs, $suited, $pass): array {
                     $parts = [];
                     foreach (array_keys($rules) as $j) {
                         if ($j === $i) {
                             continue;
                         }
-                        $numeric = ($spread[$j] ?? '') === self::SPREAD_NUMERIC;
-                        $parts[] = $numeric ? (string) ($num($j, $userid) ?? '') : $val($j, $userid);
+                        $kind = $spread[$j] ?? '';
+                        $parts[] = match (true) {
+                            $kind === self::SPREAD_NUMERIC => (string) ($num($j, $userid) ?? ''),
+                            $kind === self::SPREAD_NEAREST => implode(',', $costs[$j][$userid] ?? []),
+                            // All a suited rule weighs of somebody is whether they need the feature.
+                            $kind === self::SPREAD_SUITED && $pass === self::SPREAD_NEAREST
+                                => isset($suited[$j]['needs'][$userid]) ? '1' : '',
+                            default => $val($j, $userid),
+                        };
                     }
-                    return self::join_values($parts);
+                    return $parts;
                 };
+                if ($pass === self::SPREAD_NEAREST) {
+                    self::improve_nearest($state, $where, $costs[$i], $holds);
+                    continue;
+                }
+                $signature = fn(int $userid): string => self::join_values($holds($userid));
                 self::improve_grade($state, $i, $where, $num, $signature);
             }
         }
@@ -480,11 +536,15 @@ class allocator {
            values never constrain). A rule that takes a missing answer for a yes
            was applied to everybody without one, placed or not. Whoever is
            outside the cohort or group of a suited rule has answered: they do
-           not belong to it. */
+           not belong to it. A nearest rule has no values: whoever builds the
+           distances knows why somebody has none. */
         $placed = array_diff($userids, $result->unassigned);
         $novalue = [];
         foreach ($rules as $i => $rule) {
-            if (isset($suited[$i]) && ruleset::is_membership_source($rule['source'])) {
+            if (
+                (isset($suited[$i]) && ruleset::is_membership_source($rule['source']))
+                || ($spread[$i] ?? '') === self::SPREAD_NEAREST
+            ) {
                 continue;
             }
             $assumed = isset($suited[$i]) && $rule['unanswered'];
@@ -509,6 +569,70 @@ class allocator {
                     'value' => (string) $value,
                     'count' => $count,
                 ];
+            }
+        }
+    }
+
+    /**
+     * What each group costs each participant to place, for the nearest rules.
+     *
+     * The square of the distance in whole steps of the rule's tolerance.
+     *
+     * @param array $rules The ruleset entries.
+     * @param array $distances Rule index => user id => group id => metres or null.
+     * @param int[] $userids The participants to place.
+     * @param int[] $groupids The groups, in state order.
+     * @return array Rule index => user id => group id => cost; a participant who was not measured is absent.
+     */
+    private static function nearest_costs(array $rules, array $distances, array $userids, array $groupids): array {
+        $costs = [];
+        foreach ($rules as $i => $rule) {
+            if ($rule['mode'] !== options::AFFINITY_NEAREST) {
+                continue;
+            }
+            $step = ($rule['tolerance'] > 0) ? $rule['tolerance'] * 1000 : self::FINEST_STEP;
+            $costs[$i] = [];
+            foreach ($userids as $userid) {
+                if (!isset($distances[$i][$userid])) {
+                    continue;
+                }
+                $row = [];
+                foreach ($groupids as $groupid) {
+                    $metres = $distances[$i][$userid][$groupid] ?? null;
+                    $row[$groupid] = ($metres === null) ? self::COST_UNKNOWN : intdiv($metres, $step) ** 2;
+                }
+                $costs[$i][$userid] = $row;
+            }
+        }
+        return $costs;
+    }
+
+    /**
+     * Record, per group, how far its new members are from it.
+     *
+     * @param allocation $result The finished assignment; receives the facts.
+     * @param array $distances Rule index => user id => group id => metres or null.
+     * @return void
+     */
+    private static function record_distances(allocation $result, array $distances): void {
+        foreach ($distances as $i => $byuser) {
+            $result->nearest[$i] = [];
+            foreach ($result->assignments as $groupid => $userids) {
+                $facts = ['measured' => 0, 'metres' => 0, 'longest' => 0, 'nearest' => 0];
+                foreach ($userids as $userid) {
+                    $metres = $byuser[$userid][$groupid] ?? null;
+                    if ($metres === null) {
+                        continue;
+                    }
+                    $known = array_filter($byuser[$userid], fn(?int $other): bool => $other !== null);
+                    $facts['measured']++;
+                    $facts['metres'] += $metres;
+                    $facts['longest'] = max($facts['longest'], $metres);
+                    $facts['nearest'] += ($metres === min($known)) ? 1 : 0;
+                }
+                if ($facts['measured'] > 0) {
+                    $result->nearest[$i][$groupid] = $facts;
+                }
             }
         }
     }
@@ -705,7 +829,9 @@ class allocator {
      * then the cost of the spread rules below it. The smallest final size, as
      * in the fill without rules, and the group order decide the ties. The fit
      * comes before the lower rules because their cost is that of the members
-     * the group takes: the fewer it takes, the cheaper it looks.
+     * the group takes: the fewer it takes, the cheaper it looks. A nearest rule
+     * weighs the whole cluster whatever the group takes of it, or a far group
+     * with one seat would look nearer than a near one with ten.
      *
      * A group that would leave unserved a member who must have a feature is not
      * a choice for the cluster. When that leaves none although seats are free,
@@ -718,8 +844,9 @@ class allocator {
      * @param int|null $mintogether Index of the highest-priority together rule.
      * @param array $prefer Kept members sharing the cluster's key: state index => count.
      * @param array $lookup The value lookups: 'val' fn (ruleindex, userid) => trimmed
-     *   string, 'num' fn (ruleindex, userid) => fixed-point grade or null, and
-     *   'suited' the suited rules (rule index => rule with its 'needs' map).
+     *   string, 'num' fn (ruleindex, userid) => fixed-point grade or null,
+     *   'suited' the suited rules (rule index => rule with its 'needs' map) and
+     *   'costs' the nearest rules' costs, from {@see self::nearest_costs()}.
      * @param array $violations Aggregated (rule => value => count), modified in place.
      * @param allocation $result Receives unassigned users and warnings.
      * @return void
@@ -751,7 +878,7 @@ class allocator {
                     $refused = true;
                     continue;
                 }
-                $chunkvector = self::chunk_costs($groupstate, $chunk, $spread, $lookup);
+                $chunkvector = self::chunk_costs($groupstate, $chunk, $remainder, $spread, $lookup);
                 /* Remaining capacity ranks only the groups the cluster does not
                    fit: a group without a seat limit has more of it than any
                    other, always, and would take every cluster. */
@@ -820,7 +947,8 @@ class allocator {
      * the fewest graded members, ties to the lowest sum. A user without the
      * value or the grade contributes a constant, which ranks no group. A suited
      * rule's entry is 1 when the user needs its feature and the group does not
-     * serve them, which a 'must' rule turns into a refusal. For a
+     * serve them, which a 'must' rule turns into a refusal, and a nearest rule's
+     * is the group's cost for them. For a
      * user with no spread value this is a balanced fill.
      *
      * @param array $state Group state, modified in place.
@@ -859,6 +987,10 @@ class allocator {
             foreach ($spread as $i => $kind) {
                 if ($kind === self::SPREAD_SUITED) {
                     $vector[] = $unserved[$i];
+                    continue;
+                }
+                if ($kind === self::SPREAD_NEAREST) {
+                    $vector[] = $lookup['costs'][$i][$userid][$groupstate['id']] ?? 0;
                     continue;
                 }
                 if ($kind === self::SPREAD_NUMERIC) {
@@ -919,19 +1051,35 @@ class allocator {
      * compares, when the chunk carries a grade at all, and a constant
      * otherwise; the chunk is placed whole either way. A suited rule: how many
      * of the chunk the group would not serve ({@see self::count_unserved()}).
+     * A nearest rule: the costs of the whole cluster in the group, added up.
      *
      * @param array $groupstate The group's state entry.
      * @param array $chunk Candidate member ids.
+     * @param array $cluster Every member still to place, the chunk among them.
      * @param array $spread Spread rules in priority order: rule index => SPREAD_* kind.
      * @param array $lookup The value lookups and the suited rules, as for place_cluster().
      * @return array Rule index => list of costs (one, or two for a grade rule), in priority order.
      */
-    private static function chunk_costs(array $groupstate, array $chunk, array $spread, array $lookup): array {
+    private static function chunk_costs(
+        array $groupstate,
+        array $chunk,
+        array $cluster,
+        array $spread,
+        array $lookup
+    ): array {
         $vector = [];
         $unserved = self::count_unserved($groupstate, $chunk, $lookup['suited']);
         foreach ($spread as $i => $kind) {
             if ($kind === self::SPREAD_SUITED) {
                 $vector[$i] = [$unserved[$i]];
+                continue;
+            }
+            if ($kind === self::SPREAD_NEAREST) {
+                $total = 0;
+                foreach ($cluster as $userid) {
+                    $total += $lookup['costs'][$i][$userid][$groupstate['id']] ?? 0;
+                }
+                $vector[$i] = [$total];
                 continue;
             }
             if ($kind === self::SPREAD_NUMERIC) {
@@ -1042,6 +1190,189 @@ class allocator {
             return ($b[0] <=> $a[0]) ?: ($a[1] <=> $b[1]);
         });
         return array_merge(array_column($graded, 2), $ungraded);
+    }
+
+    /**
+     * Order users by what a nearest rule costs them if they miss their best group, most first.
+     *
+     * The loss is the difference between their best and their second best
+     * group, among those with a seat to give. Equal losses keep their given
+     * order, and users who were not measured come last in theirs.
+     *
+     * @param array $userids Ordered user ids.
+     * @param array $costs User id => group id => cost.
+     * @param int[] $open Ids of the groups with room.
+     * @return array The reordered user ids.
+     */
+    private static function order_by_loss(array $userids, array $costs, array $open): array {
+        $open = array_flip($open);
+        $measured = [];
+        $others = [];
+        foreach (array_values($userids) as $position => $userid) {
+            if (!isset($costs[$userid])) {
+                $others[] = $userid;
+                continue;
+            }
+            $row = array_values(array_intersect_key($costs[$userid], $open));
+            sort($row);
+            $measured[] = [count($row) > 1 ? $row[1] - $row[0] : 0, $position, $userid];
+        }
+        // The position makes the comparison total, so the order never depends on the sort.
+        usort($measured, fn(array $a, array $b): int => ($b[0] <=> $a[0]) ?: ($a[1] <=> $b[1]));
+        return array_merge(array_column($measured, 2), $others);
+    }
+
+    /**
+     * Swap pass of a nearest rule: lower the sum of its costs after placement.
+     *
+     * The greedy gives each participant the best group left, so the last ones
+     * pay for the first. This pass repairs that in two ways: it moves a
+     * participant to a nearer group with room, and exchanges two participants
+     * of two groups when that lowers the sum of their costs.
+     *
+     * What moves: only the participants in $where, placed one by one by this
+     * run. An exchange takes two who hold the same on every other rule, so
+     * every other rule's counts, the group sizes and what each group has left
+     * stay as they were. A move changes sizes and counts, so it takes only who
+     * holds nothing on any other rule. Somebody who was not measured costs
+     * nothing anywhere and may be the other half of an exchange.
+     *
+     * At a pair of groups and among those alike, what each of one group would
+     * gain by crossing depends on nobody else, so matching both lists best first
+     * while the two together gain is the best set of exchanges there.
+     *
+     * Order and bound: sweeps over the pairs of groups in state order, until one
+     * changes nothing and at most SWAP_SWEEPS of them. A sweep looks at each of
+     * n participants once per other group and sorts only the lists that have
+     * something to exchange: O(G x n x log n) for G groups. Every step lowers
+     * the sum and all of it is integers, so the preview and the apply take the
+     * same steps from the same inputs.
+     *
+     * @param array $state Group state, modified in place (assigned, final, remaining).
+     * @param array $where Movable participants: userid => state index, modified in place.
+     * @param array $costs User id => group id => cost.
+     * @param callable $holds Fn (userid) => list of what the participant holds on every other rule, '' for nothing.
+     * @return void
+     */
+    private static function improve_nearest(array &$state, array &$where, array $costs, callable $holds): void {
+        $alike = [];
+        $free = [];
+        foreach ($where as $userid => $index) {
+            $parts = $holds($userid);
+            $alike[self::join_values($parts)][$index][] = $userid;
+            if (isset($costs[$userid]) && implode('', $parts) === '') {
+                $free[] = $userid;
+            }
+        }
+        $freekey = $free ? self::join_values($holds($free[0])) : null;
+        // Where each stands in the assignment of their group: an exchange takes the other's place.
+        $places = [];
+        foreach ($state as $groupstate) {
+            $places += array_flip($groupstate['assigned']);
+        }
+
+        for ($sweep = 0; $sweep < self::SWAP_SWEEPS; $sweep++) {
+            $changed = false;
+            foreach ($free as $userid) {
+                $from = $where[$userid];
+                $to = $from;
+                foreach ($state as $index => $groupstate) {
+                    if (
+                        $groupstate['remaining'] > 0
+                        && $costs[$userid][$groupstate['id']] < $costs[$userid][$state[$to]['id']]
+                    ) {
+                        $to = $index;
+                    }
+                }
+                if ($to === $from) {
+                    continue;
+                }
+                unset($state[$from]['assigned'][$places[$userid]]);
+                $state[$to]['assigned'][] = $userid;
+                $places[$userid] = array_key_last($state[$to]['assigned']);
+                foreach ([[$from, -1], [$to, 1]] as [$index, $change]) {
+                    $state[$index]['final'] += $change;
+                    $state[$index]['remaining'] -= $change;
+                }
+                $list = $alike[$freekey][$from];
+                unset($list[array_search($userid, $list, true)]);
+                $alike[$freekey][$from] = array_values($list);
+                $alike[$freekey][$to][] = $userid;
+                $where[$userid] = $to;
+                $changed = true;
+            }
+            foreach (array_keys($alike) as $key) {
+                // The groups these are in, in state order: most of the ways to be alike have few people.
+                $indexes = array_keys(array_filter($alike[$key]));
+                sort($indexes);
+                foreach ($indexes as $position => $a) {
+                    foreach (array_slice($indexes, $position + 1) as $b) {
+                        $swaps = self::find_exchanges(
+                            $alike[$key][$a],
+                            $alike[$key][$b],
+                            $state[$a]['id'],
+                            $state[$b]['id'],
+                            $costs
+                        );
+                        foreach ($swaps as [$i, $j]) {
+                            [$one, $other] = [$alike[$key][$a][$i], $alike[$key][$b][$j]];
+                            [$alike[$key][$a][$i], $alike[$key][$b][$j]] = [$other, $one];
+                            $state[$a]['assigned'][$places[$one]] = $other;
+                            $state[$b]['assigned'][$places[$other]] = $one;
+                            [$places[$one], $places[$other]] = [$places[$other], $places[$one]];
+                            [$where[$one], $where[$other]] = [$b, $a];
+                            $changed = true;
+                        }
+                    }
+                }
+            }
+            if (!$changed) {
+                break;
+            }
+        }
+        foreach (array_keys($state) as $index) {
+            $state[$index]['assigned'] = array_values($state[$index]['assigned']);
+        }
+    }
+
+    /**
+     * The exchanges between two groups that lower the sum of a nearest rule's costs.
+     *
+     * @param int[] $ones Participants of one group.
+     * @param int[] $others Participants of the other, alike on every other rule.
+     * @param int $groupid The first group.
+     * @param int $otherid The second group.
+     * @param array $costs User id => group id => cost.
+     * @return array List of pairs of positions, one in each list.
+     */
+    private static function find_exchanges(array $ones, array $others, int $groupid, int $otherid, array $costs): array {
+        if (!$ones || !$others) {
+            return [];
+        }
+        // What each adds to the sum by crossing: below zero is a gain.
+        $change = function (array $userids, int $from, int $to) use ($costs): array {
+            $changes = [];
+            foreach ($userids as $userid) {
+                $changes[] = isset($costs[$userid]) ? $costs[$userid][$to] - $costs[$userid][$from] : 0;
+            }
+            return $changes;
+        };
+        $ones = $change($ones, $groupid, $otherid);
+        $others = $change($others, $otherid, $groupid);
+        if (min($ones) + min($others) >= 0) {
+            return [];
+        }
+        // A stable sort, so equal changes keep their order.
+        asort($ones);
+        asort($others);
+        $pairs = [];
+        foreach (array_map(null, array_keys($ones), array_keys($others)) as [$i, $j]) {
+            if ($i === null || $j === null || $ones[$i] + $others[$j] >= 0) {
+                break;
+            }
+            $pairs[] = [$i, $j];
+        }
+        return $pairs;
     }
 
     /**
@@ -1425,7 +1756,7 @@ class allocator {
                 $groupstate['features'][$fieldid]['left']--;
             }
             foreach ($spread as $i => $kind) {
-                if ($kind === self::SPREAD_SUITED) {
+                if ($kind === self::SPREAD_SUITED || $kind === self::SPREAD_NEAREST) {
                     continue;
                 }
                 if ($kind === self::SPREAD_NUMERIC) {

@@ -24,6 +24,7 @@ use core_external\external_value;
 use local_groupdist\local\access;
 use local_groupdist\local\allocator;
 use local_groupdist\local\distribution;
+use local_groupdist\local\nearesttext;
 use local_groupdist\local\options;
 use local_groupdist\local\plaintext;
 use local_groupdist\local\profilefields;
@@ -81,7 +82,7 @@ class get_preview extends external_api {
             'affinityrules' => new external_multiple_structure(
                 new external_single_structure([
                     'source' => new external_value(PARAM_ALPHANUMEXT, 'Rule source key'),
-                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart/balance/suited)'),
+                    'mode' => new external_value(PARAM_ALPHA, 'Rule strategy (together/apart/balance/suited/nearest)'),
                     // Compared with what participants stored, never printed as it came: the ruleset bounds it.
                     'answer' => new external_value(PARAM_RAW, 'Suited rule: the value that needs the feature', VALUE_OPTIONAL),
                     'negate' => new external_value(PARAM_BOOL, 'Suited rule: any other value needs it', VALUE_OPTIONAL),
@@ -89,6 +90,11 @@ class get_preview extends external_api {
                     'feature' => new external_value(PARAM_INT, 'Suited rule: group custom field id', VALUE_OPTIONAL),
                     'without' => new external_value(PARAM_BOOL, 'Suited rule: groups without the feature', VALUE_OPTIONAL),
                     'must' => new external_value(PARAM_BOOL, 'Suited rule: never an unsuited group', VALUE_OPTIONAL),
+                    'tolerance' => new external_value(PARAM_INT, 'Nearest rule: km that count as equally near', VALUE_OPTIONAL),
+                    'far' => new external_value(PARAM_INT, 'Nearest rule: km past which one is a visitor', VALUE_OPTIONAL),
+                    // Located, and printed only through plaintext::format(): the ruleset bounds them too.
+                    'arrivalcity' => new external_value(PARAM_RAW, 'Nearest rule: where another city arrives', VALUE_OPTIONAL),
+                    'arrivalstate' => new external_value(PARAM_RAW, 'Nearest rule: where another state arrives', VALUE_OPTIONAL),
                 ]),
                 'Affinity rules in priority order',
                 VALUE_DEFAULT,
@@ -276,6 +282,12 @@ class get_preview extends external_api {
                         $facts['needed'] > 0 => get_string('rulestatussuited', 'local_groupdist', $facts['needed']),
                         default => '',
                     };
+                } else if ($rule['mode'] === options::AFFINITY_NEAREST) {
+                    // It never fails inside a group: how far its members come is all there is to say.
+                    $ok = true;
+                    $facts = $distribution->allocation->nearest[$i][$group['id']] ?? null;
+                    $average = $facts ? nearesttext::average($facts) : '';
+                    $text = ($average === '') ? '' : get_string('rulestatusnearest', 'local_groupdist', $average);
                 } else if ($rule['mode'] === options::AFFINITY_TOGETHER) {
                     $counts = $newcounts + $keptcounts;
                     $ok = count($counts) <= 1;
@@ -379,12 +391,13 @@ class get_preview extends external_api {
             'noopmessage' => new external_value(PARAM_TEXT, 'Localised explanation of that ("" when the run would write)'),
             'rulereport' => new external_multiple_structure(new external_single_structure([
                 'index' => new external_value(PARAM_INT, '1-based rule priority'),
-                'label' => new external_value(PARAM_TEXT, 'Rule source label; the whole rule in words when it is a suited one'),
+                'label' => new external_value(PARAM_TEXT, 'Rule source label; the whole rule in words for a suited or nearest one'),
                 'mode' => new external_value(PARAM_TEXT, 'Localised short mode name'),
                 'apart' => new external_value(PARAM_BOOL, 'Whether the rule is keep-apart'),
                 'balance' => new external_value(PARAM_BOOL, 'Whether the rule balances across groups'),
                 'numeric' => new external_value(PARAM_BOOL, 'Whether the rule balances a grade (its table is "grade")'),
                 'suited' => new external_value(PARAM_BOOL, 'Whether the rule is a suited one (its table is "offer")'),
+                'nearest' => new external_value(PARAM_BOOL, 'Whether the rule goes by distance (its table is "distance")'),
                 'entries' => new external_multiple_structure(new external_single_structure([
                     'value' => new external_value(PARAM_TEXT, 'Display value'),
                     'count' => new external_value(PARAM_INT, 'Holders of the value, placed or kept'),
@@ -442,6 +455,18 @@ class get_preview extends external_api {
                     'verdict' => new external_value(PARAM_TEXT, 'One-line verdict ("" for any other rule)'),
                     'verdictok' => new external_value(PARAM_BOOL, 'Whether everybody the rule speaks of is served'),
                 ], 'Offer table (empty unless the rule is a suited one)'),
+                'distance' => new external_single_structure([
+                    'rows' => new external_multiple_structure(new external_single_structure([
+                        'name' => new external_value(PARAM_TEXT, 'Group name'),
+                        'measured' => new external_value(PARAM_INT, 'New members whose distance to the group is known'),
+                        'innearest' => new external_value(PARAM_INT, 'Those of them no destination group is nearer to'),
+                        'average' => new external_value(PARAM_TEXT, 'Their average distance, localised ("" when it is not told)'),
+                        'longest' => new external_value(PARAM_TEXT, 'The longest of them, localised ("" when it is not told)'),
+                        'note' => new external_value(PARAM_TEXT, 'Why the two are not told, localised ("" when they are)'),
+                    ])),
+                    'more' => new external_value(PARAM_INT, 'Groups beyond the table cap'),
+                    'verdict' => new external_value(PARAM_TEXT, 'The run in one line ("" for any other rule)'),
+                ], 'Distance table (empty unless the rule goes by distance)'),
             ])),
             'groups' => new external_multiple_structure(new external_single_structure([
                 'id' => new external_value(PARAM_INT, 'Group id'),
@@ -609,7 +634,8 @@ class get_preview extends external_api {
      * clustered where, which were split, which keep-apart values had to repeat.
      * Values held by fewer than two participants are skipped; entries
      * beyond REPORT_VALUE_CAP are reported as a remainder count ('more'). A
-     * balance rule and a suited one carry a table instead of value entries.
+     * balance rule, a suited one and a nearest one carry a table instead of
+     * value entries.
      *
      * @param distribution $distribution The distribution.
      * @param array $valuemaps Per-rule display maps from build_value_maps().
@@ -639,11 +665,14 @@ class get_preview extends external_api {
 
         $violations = [];
         $novalue = [];
+        $notmeasured = [];
         foreach ($distribution->warnings as $warning) {
             if ($warning['type'] === allocator::WARNING_APART) {
                 $violations[$warning['rule']][$warning['value']] = $warning['count'];
             } else if (in_array($warning['type'], [allocator::WARNING_NOVALUE, allocator::WARNING_ASSUMED], true)) {
                 $novalue[$warning['rule']] = $warning['count'];
+            } else if (in_array($warning['type'], [distribution::WARNING_NOLOCATION, distribution::WARNING_NOARRIVAL], true)) {
+                $notmeasured[$warning['rule']] = ($notmeasured[$warning['rule']] ?? 0) + $warning['count'];
             }
         }
 
@@ -662,6 +691,7 @@ class get_preview extends external_api {
             'verdict' => '',
         ];
         $emptyoffer = ['feature' => '', 'rows' => [], 'more' => 0, 'verdict' => '', 'verdictok' => true];
+        $emptydistance = ['rows' => [], 'more' => 0, 'verdict' => ''];
         $keptbygroup = self::kept_candidates($distribution);
         $kept = array_unique(array_merge(...array_values($keptbygroup)));
         $kepttext = match (count($kept)) {
@@ -682,6 +712,7 @@ class get_preview extends external_api {
                     'balance' => false,
                     'numeric' => false,
                     'suited' => true,
+                    'nearest' => false,
                     'entries' => [],
                     'more' => 0,
                     'novalue' => $unanswered,
@@ -690,6 +721,34 @@ class get_preview extends external_api {
                     'table' => $emptytable,
                     'grade' => $emptygrade,
                     'offer' => self::build_offer_table($distribution, $i, $rule, $suitednames[$i]['feature'], $groupnames),
+                    'distance' => $emptydistance,
+                ];
+                continue;
+            }
+            if ($rule['mode'] === options::AFFINITY_NEAREST) {
+                $unmeasured = $notmeasured[$i] ?? 0;
+                $report[] = [
+                    'index' => $i + 1,
+                    'label' => nearesttext::describe($rule, profilefields::get_label($rule['source'], $context), $context),
+                    'mode' => options::mode_label($rule['mode']),
+                    'apart' => false,
+                    'balance' => false,
+                    'numeric' => false,
+                    'suited' => false,
+                    'nearest' => true,
+                    'entries' => [],
+                    'more' => 0,
+                    'novalue' => $unmeasured,
+                    'novaluetext' => match ($unmeasured) {
+                        0 => '',
+                        1 => get_string('rulereportnotmeasuredone', 'local_groupdist'),
+                        default => get_string('rulereportnotmeasured', 'local_groupdist', $unmeasured),
+                    },
+                    'kepttext' => '',
+                    'table' => $emptytable,
+                    'grade' => $emptygrade,
+                    'offer' => $emptyoffer,
+                    'distance' => self::build_distance_table($distribution, $i, $groupnames),
                 ];
                 continue;
             }
@@ -707,6 +766,7 @@ class get_preview extends external_api {
                     'balance' => true,
                     'numeric' => $numeric,
                     'suited' => false,
+                    'nearest' => false,
                     'entries' => [],
                     'more' => 0,
                     'novalue' => $missing,
@@ -717,6 +777,7 @@ class get_preview extends external_api {
                         : self::build_balance_table($balancestats[$i], $groupnames, $valuemaps, $i, $context),
                     'grade' => $numeric ? self::build_grade_table($gradestats[$i], $groupnames) : $emptygrade,
                     'offer' => $emptyoffer,
+                    'distance' => $emptydistance,
                 ];
                 continue;
             }
@@ -768,6 +829,7 @@ class get_preview extends external_api {
                 'balance' => false,
                 'numeric' => false,
                 'suited' => false,
+                'nearest' => false,
                 'entries' => $entries,
                 'more' => max(0, count($buckets) - self::REPORT_VALUE_CAP),
                 'novalue' => $missing,
@@ -776,6 +838,7 @@ class get_preview extends external_api {
                 'table' => $emptytable,
                 'grade' => $emptygrade,
                 'offer' => $emptyoffer,
+                'distance' => $emptydistance,
             ];
         }
         return $report;
@@ -828,6 +891,46 @@ class get_preview extends external_api {
                 ? get_string('suitedverdictnobody', 'local_groupdist', $a)
                 : get_string('suitedverdict', 'local_groupdist', $a),
             'verdictok' => ($missed === 0),
+        ];
+    }
+
+    /**
+     * The distance table of one nearest rule: how far the new members of each group come.
+     *
+     * A group with fewer than {@see nearesttext::MIN_MEASURED} measured members
+     * gives its counts and a note instead of its distances, for every reader:
+     * the average of one person is that person's distance. The verdict counts
+     * the whole run ({@see nearesttext::verdict()}); the rows stop at GROUP_CAP
+     * groups.
+     *
+     * @param distribution $distribution The distribution.
+     * @param int $ruleindex Position of the rule in the ruleset.
+     * @param array $groupnames Display names by group id, in distribution order.
+     * @return array The table context (rows, more, verdict).
+     */
+    private static function build_distance_table(distribution $distribution, int $ruleindex, array $groupnames): array {
+        $facts = $distribution->allocation->nearest[$ruleindex] ?? [];
+        $rows = [];
+        foreach (array_slice($groupnames, 0, self::GROUP_CAP, true) as $groupid => $name) {
+            $group = $facts[$groupid] ?? ['measured' => 0, 'metres' => 0, 'longest' => 0, 'nearest' => 0];
+            $average = nearesttext::average($group);
+            $rows[] = [
+                'name' => $name,
+                'measured' => $group['measured'],
+                'innearest' => $group['nearest'],
+                'average' => $average,
+                'longest' => nearesttext::longest($group),
+                'note' => match (true) {
+                    empty($distribution->located[$ruleindex][$groupid]) => get_string('nearestnoaddress', 'local_groupdist'),
+                    $average === '' => get_string('nearestfew', 'local_groupdist', nearesttext::MIN_MEASURED),
+                    default => '',
+                },
+            ];
+        }
+        return [
+            'rows' => $rows,
+            'more' => max(0, count($groupnames) - self::GROUP_CAP),
+            'verdict' => nearesttext::verdict($facts),
         ];
     }
 
@@ -1251,6 +1354,11 @@ class get_preview extends external_api {
                     $names = $suitednames[$warning['rule']];
                     $groups = suitedtext::groups($rules[$warning['rule']], $names['feature']);
                     $message = suitedtext::warning($warning['type'], $count, $names['field'], $groups);
+                    break;
+                case distribution::WARNING_NOLOCATION:
+                case distribution::WARNING_NOARRIVAL:
+                case distribution::WARNING_NOGROUPLOCATION:
+                    $message = nearesttext::warning($warning['type'], $count, $rules[$warning['rule']], $rulelabel($warning));
                     break;
                 case allocator::WARNING_CONTRADICTION:
                     $message = get_string('warningcontradiction', 'local_groupdist', (object) [

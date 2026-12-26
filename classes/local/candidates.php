@@ -134,6 +134,10 @@ class candidates {
                 continue;
             }
             $affinityselects[] = 'NULL AS affinity' . $i;
+            if ($rule['mode'] === options::AFFINITY_NEAREST) {
+                // An address is measured from and never read as a value: it would reach the preview and the log.
+                continue;
+            }
             $lookuprules[$i] = $rule['source'];
         }
         $affinitysql = $affinityselects ? (', ' . implode(', ', $affinityselects)) : '';

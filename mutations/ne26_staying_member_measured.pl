@@ -1,0 +1,1 @@
+s/\$staying \+= \$group\['existing'\];//;

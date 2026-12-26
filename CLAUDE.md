@@ -112,6 +112,9 @@ classes/
   local/features.php         Group custom fields a suited rule can ask for, what each
                              group has of them, and the presets the plugin can create
   local/suitedtext.php       The words of a suited rule, for the preview and the log
+  local/proximity.php        The one door to the optional address plugins: whether they are there, who
+                             may measure from an address and how exactly, distances and coverage
+  local/nearesttext.php      The words of a nearest rule, for the preview and the log
   local/profilefields.php    Affinity source enumeration and authorization —
                              fields, cohorts and course groups (visibility-filtered)
   local/plaintext.php        The one helper behind every plain-text sink for
@@ -126,6 +129,9 @@ classes/
                              never enumerated; menu <= 10, search beyond)
   external/search_groups.php Course group search for the rule builder (groups
                              ARE enumerated; menu <= 25, search beyond)
+  external/get_address_coverage.php / locate_addresses.php How many participants and groups a
+                             nearest rule could measure (counts), and the renewal of the expired
+                             locations; both enter through address_ws::resolve()
   external/save_group_fields.php Chunked bulk-edit save (dirty cells only,
                              MAX_CHANGES=200 per call; client chunks at 100);
                              cells named core_<field> or cf_<shortname>;
@@ -142,6 +148,7 @@ classes/
   form/group_settings_form.php Dynamic-form modal carrying every element of
                              core's group edit form (see the gotcha below)
   task/apply_distribution.php Adhoc apply with stored progress
+  event/locations_requested.php "Locate now" queued something (a count, nobody's id)
   event/distribution_applied.php One event per applied run (objecttable the run,
                              with restore mappings)
 amd/src/index_button.js      Injected formaction submit button on group/index
@@ -505,8 +512,8 @@ reviews).
   `get_preview::build_grade_stats()` and `auditreader::collect_peers()`; change
   both together, with the same difference in whom they count.
 - **A suited rule compares a participant with a group, not with the others** (owner's decisions P16 to
-  P20, 2026-12-25; the study is `moodle-dev/docs/designs/groupdist-proximity.md`, section 8). It is the
-  one rule with parameters (`ruleset::SUITED_KEYS`, envelope version 2; version 1 is still read), the one
+  P20, 2026-12-25; the study is `moodle-dev/docs/designs/groupdist-proximity.md`, section 8). It is one
+  of the two rules with parameters (`ruleset::SUITED_KEYS`, envelope version 2; version 1 is still read), the one
   mode a source may repeat in, and with `must` the only constraint besides capacity that refuses a group.
   - `ruleset::needs()` is the only reading of its condition: the allocator, the supply count, the preview's
     verdict and the log all ask it. Free text matches without case or accents, and a value stored as a
@@ -529,6 +536,33 @@ reviews).
     and Location: a feature field the administrator deletes stays deleted.
   - `rules.js` redraws no row for a change on the second line: the menus keep their own choice, and the
     typed answer its caret. A half-filled suited row **is** posted, so that validation can name it.
+- **A nearest rule needs three plugins that this one never requires** (contract: `moodle-dev/docs/designs/`
+  `groupdist-proximity.md` 7.4 and `local-address.md`). Only `proximity` names them, as strings; without them the
+  mode is not offered, not accepted and not mentioned in a course.
+  - **An address is no value.** `candidates` skips the rule's lookup, so `affinityN` is null and the preview,
+    the log and the fingerprint's user part hold nothing of it. The allocator gets whole metres
+    (`$distances`, `[rule][user][group]`), which are hashed into the fingerprint and kept nowhere; `located`
+    (a bool per group) is all the log records. New code that wants a distance per person is a privacy decision.
+  - Who may use the source is `proximity::get_precision()`: EXACT for a reader of the field, CELL for a holder of
+    `local/address:usedistance`, whose homes go through `location::snap()` **before** any distance is taken.
+    Rounding a number shown would not do: moving a group and reading again finds the home. `may_rule_on()`
+    refuses an address for every other mode; `is_allowed()` still accepts it for recorded runs.
+  - The cost is the square of the distance in steps of the tolerance, in integers. `improve_nearest()` moves only who
+    holds nothing on any other rule and exchanges only those alike on all of them, so it breaks no other rule;
+    a cluster is weighed whole, not by the part a group takes. A grade rule's pass counts the distances as one of the
+    values two people must share. `COST_UNKNOWN` must stay above the square of the farthest distance in steps of
+    100 metres (4 x 10^10).
+  - `fields::ensure_fields_exist()` provisions *Address* only while its type is installed **and enabled**.
+  - **No figure is the distance of one or two people** (`nearesttext::MIN_MEASURED`): `average()`, `longest()` and
+    `verdict()` are the only code that turns the allocation's metres into text, for every reader. A figure added to
+    the preview is checked against the ones beside it: the difference of two is a figure too.
+  - `address_ws` counts who a run would *place*: members of the destination groups are left out whatever the form says,
+    since a run never measures them. It never tells apart who removed their location.
+  - In `rules.js` the address field sets the mode (`fitMode()`), an arrival box that is hidden is posted empty, and the
+    coverage is asked again only when its question changes (`coveragekey`), not on a redraw.
+  - The tests of the rule with the plugins share `tests/fixtures/address_course.php` and skip without them; the
+    arithmetic is held without them by `allocator_nearest_test`, `nearesttext_test` and
+    `proximity_test` (`tests/fixtures/fake_address_api.php` through `proximity::replace_library()`).
 - **One rule for "may this user preview or apply these options"**:
   `local/access.php`. `refused_option()` (rules through `may_use_rule()`, the
   role against `get_roles()`, the cohort through `cohort_get_cohort()`) is what

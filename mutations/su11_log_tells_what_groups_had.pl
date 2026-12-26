@@ -1,1 +1,1 @@
-s/\|\| \(\$suited && !access::may_read_group_fields\(\$context\)\)//;
+s/\(\$suited \|\| \$nearest\) && !access/\$nearest && !access/;

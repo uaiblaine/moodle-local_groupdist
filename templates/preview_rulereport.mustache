@@ -26,18 +26,21 @@
     have a grade, their average and range, an overall row and how far the
     group averages are from the overall one. A suited rule shows what each group
     had of the field it asks for, who should go there and who is not served.
+    A nearest rule shows how far the new members of each group come, and a note
+    in place of the distances where they are too few to tell them.
     Rendered by the preview AMD module from the web service payload.
 
     Context variables required for this template:
-    * rules - array of entries: index, label, mode, apart, balance, numeric and
-      suited flags, entries (value, count, groups, flagtext), more, novalue,
+    * rules - array of entries: index, label, mode, apart, balance, numeric,
+      suited and nearest flags, entries (value, count, groups, flagtext), more, novalue,
       novaluetext (the localised count without a value, or without a grade), kepttext
       (the localised count of participants the groups keep, who are in the
       rule's figures; empty when there are none), table
       (columns: value, ideal; rows: name, cells: count, off; overall: count,
       share; more; verdict; verdictok), grade (rows: name, counted, average,
       range; overall: counted, average, range; more; verdict), offer (feature;
-      rows: name, offer, needed, unsuited; more; verdict; verdictok)
+      rows: name, offer, needed, unsuited; more; verdict; verdictok), distance (rows:
+      name, measured, innearest, average, longest, note; more; verdict)
 
     Example context (json):
     {
@@ -133,6 +136,29 @@
                     "verdict": "12 of 13 participants who should go to groups with Parking spaces are there.",
                     "verdictok": false
                 }
+            },
+            {
+                "index": 5,
+                "label": "Home address → nearest group, in steps of 2 km",
+                "mode": "Nearest group",
+                "apart": false,
+                "balance": false,
+                "numeric": false,
+                "suited": false,
+                "nearest": true,
+                "entries": [],
+                "more": 0,
+                "novalue": 2,
+                "novaluetext": "2 participants not measured",
+                "distance": {
+                    "rows": [
+                        {"name": "Group 01", "measured": 13, "innearest": 12, "average": "9 km", "longest": "31 km", "note": ""},
+                        {"name": "Group 02", "measured": 1, "innearest": 1, "average": "", "longest": "",
+                         "note": "fewer than 3 participants"}
+                    ],
+                    "more": 0,
+                    "verdict": "9 km on average, 31 km the longest; 13 of 14 in their nearest group."
+                }
             }
         ]
     }
@@ -141,7 +167,7 @@
 {{#rules}}
 <details class="card mb-2 local-groupdist-rulereport">
     <summary class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
-        <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{#suited}}text-bg-primary{{/suited}}{{^apart}}{{^balance}}{{^suited}}text-bg-success{{/suited}}{{/balance}}{{/apart}}">{{index}}</span>
+        <span class="badge rounded-pill {{#apart}}text-bg-warning{{/apart}}{{#balance}}text-bg-info{{/balance}}{{#suited}}text-bg-primary{{/suited}}{{#nearest}}text-bg-secondary{{/nearest}}{{^apart}}{{^balance}}{{^suited}}{{^nearest}}text-bg-success{{/nearest}}{{/suited}}{{/balance}}{{/apart}}">{{index}}</span>
         <span class="fw-bold">{{mode}}: {{label}}</span>
         {{#novalue}}
         <span class="small text-muted ms-auto">{{novaluetext}}</span>
@@ -182,6 +208,46 @@
         {{/more}}
         {{/offer}}
         {{/suited}}
+        {{#nearest}}
+        {{#distance}}
+        <p class="small mb-2 local-groupdist-rulestatus">
+            <i class="fa fa-info-circle text-info" aria-hidden="true"></i>
+            {{verdict}}
+        </p>
+        <div class="local-groupdist-balancetable small">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">{{#str}} group, group {{/str}}</th>
+                        <th scope="col" class="text-end">{{#str}} nearestmeasured, local_groupdist {{/str}}</th>
+                        <th scope="col" class="text-end">{{#str}} nearestinnearest, local_groupdist {{/str}}</th>
+                        <th scope="col" class="text-end">{{#str}} balanceaverage, local_groupdist {{/str}}</th>
+                        <th scope="col" class="text-end">{{#str}} nearestlongest, local_groupdist {{/str}}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{#rows}}
+                    <tr>
+                        <th scope="row" class="fw-normal">{{name}}</th>
+                        <td class="text-end">{{measured}}</td>
+                        <td class="text-end">{{innearest}}</td>
+                        {{#note}}
+                        <td class="text-end text-muted" colspan="2">{{.}}</td>
+                        {{/note}}
+                        {{^note}}
+                        <td class="text-end">{{average}}</td>
+                        <td class="text-end">{{longest}}</td>
+                        {{/note}}
+                    </tr>
+                    {{/rows}}
+                </tbody>
+            </table>
+        </div>
+        {{#more}}
+        <p class="small text-muted mt-1 mb-0">{{moretext}}</p>
+        {{/more}}
+        {{/distance}}
+        {{/nearest}}
         {{#numeric}}
         {{#grade}}
         {{#verdict}}

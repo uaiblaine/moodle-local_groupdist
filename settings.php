@@ -40,6 +40,15 @@ if ($hassiteconfig) {
     });
     $settings->add($features);
 
+    if (!\local_groupdist\local\proximity::is_available()) {
+        // The one place that mentions the optional plugins.
+        $settings->add(new admin_setting_description(
+            'local_groupdist/nearestneeds',
+            new lang_string('modenearest', 'local_groupdist'),
+            new lang_string('nearestneeds', 'local_groupdist')
+        ));
+    }
+
     $settings->add(new admin_setting_configcheckbox(
         'local_groupdist/cleanupfieldsonuninstall',
         new lang_string('cleanupfieldsonuninstall', 'local_groupdist'),

@@ -21,8 +21,9 @@ no front-page or guest surface.
 
 ## Surfaces
 
-- Web services, all `ajax`, session-based: `get_preview`, `search_cohorts` and
-  `search_groups` (distribute), `get_audit_sections` and `get_audit_members`
+- Web services, all `ajax`, session-based: `get_preview`, `search_cohorts`,
+  `search_groups`, `get_address_coverage` and `locate_addresses` (distribute; the last one queues
+  tasks of the optional `local_address` and writes nothing here), `get_audit_sections` and `get_audit_members`
   (viewauditlog), `get_bulkedit_rows` and `save_group_fields` (managegroups). Contexts are derived server-side
   from course and group ids; a raw context id is never accepted.
 - Page scripts: `distribute.php`, `apply.php`, `status.php`, `audit.php`, `bulkedit.php`.

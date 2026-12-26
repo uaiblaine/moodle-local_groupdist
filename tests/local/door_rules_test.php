@@ -44,7 +44,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[CoversClass(access::class)]
 final class door_rules_test extends \advanced_testcase {
     /** @var string[] The doors that distribute. */
-    private const DISTRIBUTE_DOORS = ['distribute', 'status', 'apply', 'get_preview', 'search_groups', 'search_cohorts'];
+    private const DISTRIBUTE_DOORS = [
+        'distribute', 'status', 'apply', 'get_preview', 'search_groups', 'search_cohorts', 'get_address_coverage',
+        'locate_addresses',
+    ];
 
     /** @var string[] The doors that edit groups. */
     private const GROUP_DOORS = ['bulkedit', 'get_bulkedit_rows', 'save_group_fields', 'settings_modal'];
@@ -228,6 +231,7 @@ final class door_rules_test extends \advanced_testcase {
             ]),
             'search_groups' => $this->call_ws('local_groupdist_search_groups', ['courseid' => $courseid]),
             'search_cohorts' => $this->call_ws('local_groupdist_search_cohorts', ['courseid' => $courseid]),
+            'get_address_coverage', 'locate_addresses' => $this->call_address_ws($door, $courseid, $groupids),
             'get_bulkedit_rows' => $this->call_ws('local_groupdist_get_bulkedit_rows', [
                 'courseid' => $courseid,
                 'scope' => 'all',
@@ -285,5 +289,22 @@ final class door_rules_test extends \advanced_testcase {
         $_POST['sesskey'] = sesskey();
         $response = external_api::call_external_function($function, $args);
         return $response['error'] ? (string) ($response['exception']->errorcode ?? 'error') : null;
+    }
+
+    /**
+     * Enter one of the two services about addresses, on a site that may have no address field.
+     *
+     * @param string $door The service's name after the plugin's.
+     * @param int $courseid The course.
+     * @param string $groupids The groups.
+     * @return string|null The refusal's error code; null once past the door, where the source, no address field, is refused.
+     */
+    private function call_address_ws(string $door, int $courseid, string $groupids): ?string {
+        $code = $this->call_ws('local_groupdist_' . $door, [
+            'courseid' => $courseid,
+            'groupids' => $groupids,
+            'source' => 'profile_0',
+        ]);
+        return $code === 'invalidparameter' ? null : $code;
     }
 }

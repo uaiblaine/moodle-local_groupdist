@@ -46,6 +46,20 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'local/groupdist:distribute',
     ],
+    'local_groupdist_get_address_coverage' => [
+        'classname' => 'local_groupdist\external\get_address_coverage',
+        'description' => 'How many participants and groups a rule by distance could measure (counts only, nothing is written).',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'local/groupdist:distribute',
+    ],
+    'local_groupdist_locate_addresses' => [
+        'classname' => 'local_groupdist\external\locate_addresses',
+        'description' => 'Queue the renewal of the expired locations a rule by distance would measure from.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'local/groupdist:distribute',
+    ],
     'local_groupdist_search_cohorts' => [
         'classname' => 'local_groupdist\external\search_cohorts',
         'description' => 'Search the cohorts available as affinity rule sources (visibility rules applied).',

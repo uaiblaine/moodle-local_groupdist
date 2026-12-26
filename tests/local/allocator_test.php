@@ -29,7 +29,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[CoversClass(\local_groupdist\local\allocator::class)]
 final class allocator_test extends \basic_testcase {
     /** @var array allocator::VERSION => digest of the plans of test_a_changed_plan_comes_with_a_new_allocator_version(). */
-    private const PLAN_DIGESTS = [2 => 'd405ec049913c6309b1d12835e80000b23bcf67019d4e1b010a22a8e9f4558b5'];
+    private const PLAN_DIGESTS = [
+        2 => 'd405ec049913c6309b1d12835e80000b23bcf67019d4e1b010a22a8e9f4558b5',
+        // The nearest rule changed no plan without one.
+        3 => 'd405ec049913c6309b1d12835e80000b23bcf67019d4e1b010a22a8e9f4558b5',
+    ];
 
     /**
      * Build an options object for allocator input.

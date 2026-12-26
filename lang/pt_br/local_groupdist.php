@@ -25,14 +25,16 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['addrule'] = 'Adicionar regra';
+$string['affinityhelpnearest'] = '* **Grupo mais próximo**: cada participante vai para o grupo mais próximo de um endereço do perfil, em linha reta. Quem mais perderia ficando fora dele escolhe primeiro, e duas pessoas são trocadas quando isso encurta os trajetos. Um campo de endereço oferece só esta estratégia.';
+$string['affinityhelpnearestwhen'] = '* Um encontro presencial em vários locais de uma cidade, com tantos grupos em cada um quantos ele comporta: **Grupo mais próximo**, com as vagas e o endereço de cada grupo preenchidos.';
 $string['affinitynone'] = 'Não agrupar (padrão)';
 $string['affinitysection'] = 'Afinidade';
-$string['affinitysection_help'] = 'Regras que decidem quem vai para qual grupo, cada uma lendo um campo de perfil, uma coorte, um grupo do curso ou um item de nota do curso. Cada regra segue uma de quatro estratégias:
+$string['affinitysection_help'] = 'Regras que decidem quem vai para qual grupo, cada uma lendo um campo de perfil, uma coorte, um grupo do curso ou um item de nota do curso. Cada regra segue uma destas estratégias:
 
 * **Manter juntos**: participantes com o mesmo valor vão para o mesmo grupo, divididos só quando as vagas acabam.
 * **Manter separados**: participantes com o mesmo valor vão para grupos diferentes enquanto houver grupos suficientes; além disso o valor se repete e a pré-visualização avisa.
 * **Equilibrar entre os grupos**: cada valor é distribuído pelos grupos na mesma proporção, de modo que todo grupo recebe mais ou menos o mesmo número de participantes com ele. Com um item de nota, mantém a média de cada grupo próxima da média geral do curso.
-* **Grupo adequado**: participantes com certa resposta vão para grupos que têm, ou não têm, certo campo: uma caixa de seleção ou um número dos grupos. **Preferência** coloca todos e avisa; **Obrigatório** deixa sem grupo quem não encontra lugar.
+* **Grupo adequado**: participantes com certa resposta vão para grupos que têm, ou não têm, certo campo: uma caixa de seleção ou um número dos grupos. **Preferência** coloca todos e avisa; **Obrigatório** deixa sem grupo quem não encontra lugar.{$a->nearest}
 
 Quando usar cada uma:
 
@@ -41,7 +43,7 @@ Quando usar cada uma:
 * Uma mistura de cidades ou departamentos em todo grupo, ou alguns participantes que precisam de apoio de acessibilidade em cada um: **Equilibrar entre os grupos**.
 * Grupos de níveis misturados, pela nota de uma prova ou pelo total do curso: **Equilibrar entre os grupos** com esse item de nota.
 * Quem vai de carro, nos locais com estacionamento, e quem vem de outro estado, no local reservado a eles: **Grupo adequado**, *Preferência*.
-* Quem precisa de acesso sem degraus: **Grupo adequado**, *Obrigatório*.
+* Quem precisa de acesso sem degraus: **Grupo adequado**, *Obrigatório*.{$a->nearestwhen}
 
 **Exemplo**: 30 participantes de Fortaleza e 8 grupos, quatro deles já com 4 membros. **Manter separados** coloca um em cada grupo e depois manda o restante para os grupos mais vazios, que terminam com 6 cada contra 1 ou 2 nos outros; **Equilibrar entre os grupos** coloca 4 em seis grupos e 3 nos outros dois.
 
@@ -106,6 +108,7 @@ $string['auditwhyapartsame'] = 'Regra {$a->index} · Manter separados · {$a->la
 $string['auditwhybalance'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: valor "{$a->value}" — {$a->count} neste grupo, ideal {$a->ideal}.';
 $string['auditwhybalancegrade'] = 'Regra {$a->index} · Equilibrar entre os grupos · {$a->label}: nota {$a->value} — média do grupo {$a->average}, média geral {$a->overall}.';
 $string['auditwhymasked'] = 'Regra {$a->index} · {$a->label}: valor oculto para você.';
+$string['auditwhynearest'] = 'Regra {$a->index} · Grupo mais próximo · {$a->label}: aloca pela distância quem pôde ser localizado. O registro não guarda a distância de cada participante.';
 $string['auditwhynone'] = 'Nenhuma regra restringiu este participante.';
 $string['auditwhysuited'] = 'Regra {$a->index} ({$a->label}): vai para {$a->groups}, e este é um deles.';
 $string['auditwhysuitedmust'] = 'Regra {$a->index} ({$a->label}): precisa ir para {$a->groups}, e nenhum grupo permitido pelas regras tinha lugar.';
@@ -137,7 +140,7 @@ $string['chipsclearall'] = 'Limpar tudo';
 $string['chipsearch'] = 'Nome: {$a}';
 $string['chosenoptions'] = 'Opções escolhidas';
 $string['cleanupfieldsonuninstall'] = 'Remover campos de grupo ao desinstalar';
-$string['cleanupfieldsonuninstall_desc'] = 'Se habilitado, desinstalar o plugin exclui os campos personalizados de grupo provisionados por ele (vagas, local e as características de grupo) junto com os valores armazenados em cada grupo. Se desabilitado, os campos e seus dados são mantidos e podem ser gerenciados nos campos personalizados de grupo.';
+$string['cleanupfieldsonuninstall_desc'] = 'Se habilitado, desinstalar o plugin exclui os campos personalizados de grupo provisionados por ele (vagas, local, o endereço onde o site tem esse tipo de campo e as características de grupo) junto com os valores armazenados em cada grupo. Se desabilitado, os campos e seus dados são mantidos e podem ser gerenciados nos campos personalizados de grupo.';
 $string['clearselection'] = 'Limpar seleção';
 $string['cleartext'] = 'Limpar texto';
 $string['cohortsourcelabel'] = 'Coorte: {$a}';
@@ -168,6 +171,17 @@ $string['columnsetidentity'] = 'Identificação';
 $string['columnvisibility'] = 'Visibilidade';
 $string['countgroups'] = '{$a} grupos';
 $string['countgroupsone'] = '1 grupo';
+$string['coverageapproximate'] = 'As distâncias serão aproximadas: você pode medir a partir deste campo, mas não ler o que há nele, então cada casa conta como o centro de uma área de cerca de 1 km.';
+$string['coveragecity'] = '{$a} endereços informam só a cidade, o que não basta para medir.';
+$string['coveragecityone'] = '1 endereço informa só a cidade, o que não basta para medir.';
+$string['coverageexpired'] = '{$a} localizações venceram.';
+$string['coverageexpiredone'] = '1 localização venceu.';
+$string['coveragefailed'] = 'Não foi possível contar os endereços agora. A pré-visualização diz quantos participantes foram medidos.';
+$string['coveragenogroups'] = 'Os grupos precisam de um endereço: nenhum dos selecionados tem um endereço localizado, então esta regra não tem até onde medir.';
+$string['coveragenone'] = '{$a} participantes não têm um endereço que possa ser localizado.';
+$string['coveragenoneone'] = '1 participante não tem um endereço que possa ser localizado.';
+$string['coveragesummary'] = '{$a->located} de {$a->people} participantes localizados, {$a->groupslocated} de {$a->groups} grupos.';
+$string['coveragewait'] = 'Conferindo os endereços…';
 $string['defaultcolumns'] = 'Colunas padrão';
 $string['distributeparticipants'] = 'Distribuir participantes';
 $string['docklabel'] = 'Agir sobre os grupos selecionados';
@@ -183,6 +197,10 @@ $string['erroridnumberpending'] = 'Este número de identificação ainda pertenc
 $string['errorinvalidchoice'] = 'Escolha uma das opções oferecidas.';
 $string['errorlockedmembers'] = 'Bloqueado: o grupo tem membros.';
 $string['errornamepending'] = 'O nome "{$a}" ainda pertence a um grupo renomeado no mesmo salvamento. Salve aquele grupo primeiro ou dê a um deles um nome provisório.';
+$string['errornearestarrival'] = 'Regra {$a->index}: o lugar em "{$a->box}" não foi localizado. Digite o CEP de uma rua ou coordenadas, como -23.561, -46.656, ou deixe a caixa vazia.';
+$string['errornearestfar'] = 'Regra {$a->index}: a distância a partir da qual as pessoas são medidas de onde chegam precisa ser um número inteiro de quilômetros, de 0 a {$a->limit}.';
+$string['errornearesttolerance'] = 'Regra {$a->index}: a distância em que os grupos contam como igualmente próximos precisa ser um número inteiro de quilômetros, de 0 a {$a->limit}.';
+$string['errornearesttwice'] = 'Regra {$a}: outra regra já decide pela distância, e uma distribuição aceita só uma. Remova uma delas.';
 $string['errornogroups'] = 'Selecione ao menos um grupo existente para distribuir os participantes.';
 $string['errornogroupsedit'] = 'Selecione ao menos um grupo existente para editar.';
 $string['erroroverbookrange'] = 'O overbooking deve estar entre 0 e 99.';
@@ -193,6 +211,7 @@ $string['errorstale'] = 'Inscrições ou grupos mudaram, ou o plugin foi atualiz
 $string['errorsuitedincomplete'] = 'A regra {$a} está incompleta: escolha a resposta e o que os grupos precisam ter.';
 $string['errortaskpending'] = 'Já existe uma distribuição sendo aplicada neste curso. Aguarde a conclusão antes de iniciar outra.';
 $string['event_distribution_applied'] = 'Distribuição aplicada';
+$string['event_locations_requested'] = 'Localizações vencidas solicitadas';
 $string['facetany'] = 'Qualquer';
 $string['facetcapacity'] = 'Capacidade';
 $string['facetchanges'] = 'Alterações';
@@ -223,6 +242,7 @@ $string['featurestation'] = 'Estação por perto';
 $string['featurestepfree'] = 'Acesso sem degraus';
 $string['featuretwowheelers'] = 'Lugares para motos e bicicletas';
 $string['featurevisitors'] = 'Para visitantes';
+$string['fieldaddress'] = 'Endereço';
 $string['fieldcategory'] = 'Distribuição';
 $string['fieldlocation'] = 'Local';
 $string['fieldseats'] = 'Vagas';
@@ -272,6 +292,10 @@ $string['loadingfailed'] = 'Não foi possível carregar os grupos.';
 $string['loadingretry'] = 'Tentar novamente';
 $string['loadingrows'] = 'Carregando grupos...';
 $string['loadmoregroups'] = 'Mostrar mais grupos';
+$string['locatenone'] = 'Não há localização vencida a pedir agora.';
+$string['locatenow'] = 'Localizar agora';
+$string['locatequeued'] = '{$a} localizações serão pedidas de novo em segundo plano. Os números mudam quando elas chegarem: abra esta página de novo em alguns minutos.';
+$string['locatequeuedone'] = '1 localização será pedida de novo em segundo plano. Os números mudam quando ela chegar: abra esta página de novo em alguns minutos.';
 $string['lockbuttonparticipation'] = 'Por que a participação está bloqueada em {$a}';
 $string['lockbuttonvisibility'] = 'Por que a visibilidade está bloqueada em {$a}';
 $string['lockcurrent'] = 'Atual';
@@ -298,9 +322,28 @@ $string['membersnotshown'] = '+ {$a} participantes não exibidos na amostra';
 $string['messageprovider:applyresult'] = 'Resultado de uma distribuição de participantes em segundo plano';
 $string['modeapart'] = 'Manter separados';
 $string['modebalance'] = 'Equilibrar entre os grupos';
+$string['modenearest'] = 'Grupo mais próximo';
 $string['modesuited'] = 'Grupo adequado';
 $string['modesuitednofeature'] = 'Grupo adequado (os grupos não têm campo de caixa de seleção ou número)';
 $string['modetogether'] = 'Manter juntos';
+$string['nearestfarboth'] = 'quem mora a mais de {$a->far} km é medido a partir de "{$a->city}" (outra cidade) ou "{$a->state}" (outro estado)';
+$string['nearestfarcity'] = 'quem mora a mais de {$a->far} km é medido a partir de "{$a->city}" (outra cidade)';
+$string['nearestfarnone'] = 'quem mora a mais de {$a->far} km é alocado pelas outras regras';
+$string['nearestfarstate'] = 'quem mora a mais de {$a->far} km é medido a partir de "{$a->state}" (outro estado)';
+$string['nearestfew'] = 'menos de {$a} participantes';
+$string['nearestinnearest'] = 'No grupo mais próximo';
+$string['nearestkm'] = '{$a} km';
+$string['nearestlongest'] = 'Maior';
+$string['nearestmeasured'] = 'Medidos';
+$string['nearestneeds'] = 'Para distribuir participantes pela distância, instale os plugins de endereço: local_address, profilefield_address e customfield_address.';
+$string['nearestnoaddress'] = 'sem endereço localizado';
+$string['nearestrule'] = '{$a->field} → grupo mais próximo, em faixas de {$a->tolerance} km';
+$string['nearestruleexact'] = '{$a} → grupo mais próximo';
+$string['nearestunderone'] = 'menos de 1 km';
+$string['nearestverdict'] = '{$a->average} em média, {$a->longest} no trajeto mais longo; {$a->nearest} de {$a->measured} no grupo mais próximo.';
+$string['nearestverdictfew'] = '{$a->nearest} de {$a->measured} no grupo mais próximo. As distâncias são informadas a partir de {$a->min} participantes.';
+$string['nearestverdictnobody'] = 'Nenhum participante foi medido.';
+$string['nearestverdictpart'] = '{$a->average} em média, {$a->longest} no trajeto mais longo, sem os grupos com menos de {$a->min}; {$a->nearest} de {$a->measured} no grupo mais próximo.';
 $string['nomatch'] = 'Nenhum grupo corresponde à busca e aos filtros.';
 $string['noopallplaced'] = 'Todos os participantes que correspondem aos filtros já pertencem a um dos grupos selecionados, portanto não há nada a adicionar.';
 $string['noopheading'] = 'Esta execução não adicionaria ninguém';
@@ -368,8 +411,14 @@ $string['revealkeyshow'] = 'Mostrar código de inscrição';
 $string['revealname'] = 'Mostrar {$a->column} de {$a->group}';
 $string['revealshow'] = 'Mostrar {$a}';
 $string['rowtitle'] = '{$a->name} (#{$a->id})';
+$string['ruleaddressonlynearest'] = 'Um endereço só serve para medir a distância.';
+$string['ruleaddresstaken'] = '{$a} — outra regra já decide pela distância (indisponível)';
 $string['ruleanswer'] = 'Resposta';
 $string['ruleanswerlabel'] = 'Resposta da regra {$a}';
+$string['rulearrivalcity'] = 'De outra cidade';
+$string['rulearrivalcityhint'] = 'Onde chegam, como a rodoviária: um CEP, um endereço ou coordenadas.';
+$string['rulearrivalstate'] = 'De outro estado';
+$string['rulearrivalstatehint'] = 'Onde chegam, como o aeroporto: um CEP, um endereço ou coordenadas.';
 $string['rulechooseanswer'] = 'Escolha a resposta…';
 $string['rulechoosecohort'] = 'Escolha a coorte…';
 $string['rulechoosefeature'] = 'Escolha o campo do grupo…';
@@ -381,6 +430,8 @@ $string['rulecohortlabel'] = 'Coorte da regra {$a}';
 $string['rulecohortsearchlabel'] = 'Pesquisa de coorte da regra {$a}';
 $string['ruleconnector'] = 'e também';
 $string['ruledelete'] = 'Remover regra {$a}';
+$string['rulefarlabel'] = 'Regra {$a}: distância a partir da qual as pessoas contam como vindas de longe';
+$string['rulefarnever'] = '— (nunca)';
 $string['rulefeaturelabel'] = 'Campo de grupo da regra {$a}';
 $string['rulefieldlabel'] = 'Campo da regra {$a}';
 $string['rulegradelabel'] = 'Item de nota da regra {$a}';
@@ -396,6 +447,10 @@ $string['rulemovedown'] = 'Descer prioridade da regra {$a}';
 $string['rulemoveup'] = 'Subir prioridade da regra {$a}';
 $string['rulemust'] = 'Obrigatório';
 $string['rulemustlabel'] = 'Força da regra {$a}';
+$string['rulenearestaway'] = 'são medidas a partir de onde chegam';
+$string['rulenearestequal'] = 'uns dos outros contam como igualmente próximos';
+$string['rulenearestfar'] = 'Pessoas que moram a mais de';
+$string['rulenearestwithin'] = 'Grupos a até';
 $string['rulenegatelabel'] = 'Condição da regra {$a}';
 $string['rulenonmember'] = 'não faz parte';
 $string['ruleprefer'] = 'Preferência';
@@ -405,6 +460,8 @@ $string['rulereportkeptone'] = 'Inclui 1 participante que já está nestes grupo
 $string['rulereportmore'] = '… e mais {$a} valores';
 $string['rulereportnograde'] = '{$a} participantes sem nota';
 $string['rulereportnogradeone'] = '1 participante sem nota';
+$string['rulereportnotmeasured'] = '{$a} participantes não medidos';
+$string['rulereportnotmeasuredone'] = '1 participante não medido';
 $string['rulereportnovalue'] = '{$a} participantes sem valor';
 $string['rulereportnovalueone'] = '1 participante sem valor';
 $string['rulereportsplit'] = 'dividido entre {$a} grupos';
@@ -417,6 +474,7 @@ $string['rulesearchresults'] = 'Resultados da busca da regra {$a}';
 $string['rulesprioritynote'] = 'Todas as regras se aplicam ao mesmo tempo (E). A ordem define a prioridade: quando regras entram em conflito, ou quando um agrupamento precisa ser dividido por falta de vagas, a regra mais acima prevalece e a violação é contada na regra mais abaixo — sempre com aviso na pré-visualização.';
 $string['rulestatusaverage'] = 'média {$a->average} · geral {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
+$string['rulestatusnearest'] = '{$a} em média';
 $string['rulestatusrepeats'] = '{$a} repetições';
 $string['rulestatussuited'] = '{$a} atendidos';
 $string['rulestatusunsuited'] = '{$a} não atendidos';
@@ -425,6 +483,7 @@ $string['rulesuitedanswer'] = 'Quem tem como resposta';
 $string['rulesuitedgroups'] = 'vai para grupos';
 $string['rulesuitedmember'] = 'Quem';
 $string['rulesuitedunanswered'] = 'Sem resposta:';
+$string['ruletolerancelabel'] = 'Regra {$a}: distância em que os grupos são igualmente próximos';
 $string['ruletypecohort'] = 'Coorte';
 $string['ruletypefield'] = 'Campo de perfil';
 $string['ruletypegrade'] = 'Item de nota';
@@ -523,6 +582,15 @@ $string['warningapartone'] = '"{$a->value}" ({$a->field}) tem mais participantes
 $string['warningcommslow'] = 'O subsistema de comunicação está ativo: cada participação dispara uma sincronização de sala, então a aplicação pode demorar bem mais.';
 $string['warningcontradiction'] = 'Regras de manter juntos e manter separados atingiram os mesmos participantes; a regra mais prioritária, sobre "{$a->field}", prevaleceu em {$a->count} caso(s).';
 $string['warningcontradictionmasked'] = 'Regras de manter juntos e manter separados vincularam os mesmos participantes; a regra de maior prioridade, em "{$a}", prevaleceu.';
+$string['warningnearestnoarrival'] = '{$a->count} participantes moram a mais de {$a->far} km de todos os grupos, sem um ponto de chegada localizado de onde medir, e foram alocados pelas outras regras e pelo tamanho dos grupos.';
+$string['warningnearestnoarrivalmasked'] = 'Alguns participantes moram longe de todos os grupos na regra sobre "{$a}" e foram alocados pelas outras regras e pelo tamanho dos grupos.';
+$string['warningnearestnoarrivalone'] = '1 participante mora a mais de {$a->far} km de todos os grupos, sem um ponto de chegada localizado de onde medir, e foi alocado pelas outras regras e pelo tamanho dos grupos.';
+$string['warningnearestnogroup'] = '{$a->count} grupos selecionados não têm endereço localizado: pela regra sobre "{$a->field}", só são usados quando os outros estão cheios.';
+$string['warningnearestnogroupmasked'] = 'Alguns grupos selecionados não têm endereço localizado: pela regra sobre "{$a}", só são usados quando os outros estão cheios.';
+$string['warningnearestnogroupone'] = '1 grupo selecionado não tem endereço localizado: pela regra sobre "{$a->field}", só é usado quando os outros estão cheios.';
+$string['warningnearestnolocation'] = '{$a->count} participantes não têm localização conhecida em "{$a->field}" e foram alocados pelas outras regras e pelo tamanho dos grupos.';
+$string['warningnearestnolocationmasked'] = 'Alguns participantes não têm localização conhecida em "{$a}" e foram alocados pelas outras regras e pelo tamanho dos grupos.';
+$string['warningnearestnolocationone'] = '1 participante não tem localização conhecida em "{$a->field}" e foi alocado pelas outras regras e pelo tamanho dos grupos.';
 $string['warningnograde'] = '{$a->count} participantes não têm nota em "{$a->field}"; foram alocados por último e não entram nas médias.';
 $string['warningnogrademasked'] = 'Alguns participantes não têm nota em "{$a}"; foram alocados por último e não entram nas médias.';
 $string['warningnogradeone'] = '1 participante não tem nota em "{$a->field}"; foi alocado por último e não entra nas médias.';

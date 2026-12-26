@@ -1,1 +1,1 @@
-s/\? !profilefields::can_read_grades\(\$context\)/? false/;
+s/\$numeric => profilefields::can_read_grades\(\$context\)/\$numeric => true/;

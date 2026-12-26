@@ -34,6 +34,15 @@ class distribution {
     /** @var string Warning: communication subsystem makes each membership write expensive. */
     public const WARNING_COMMSLOW = 'commslow';
 
+    /** @var string Warning: participants of a nearest rule without a known location. */
+    public const WARNING_NOLOCATION = 'nearestnolocation';
+
+    /** @var string Warning: participants who live far from every group, with no located point where they arrive. */
+    public const WARNING_NOARRIVAL = 'nearestnoarrival';
+
+    /** @var string Warning: destination groups without a location, which a nearest rule uses last. */
+    public const WARNING_NOGROUPLOCATION = 'nearestnogroup';
+
     /** @var string No-op: every selected group has been deleted since the options were posted. */
     public const NOOP_NOGROUPS = 'nogroups';
 
@@ -60,6 +69,12 @@ class distribution {
      *   the suited rules ask for; {@see self::group_features()}).
      */
     public array $groups = [];
+
+    /**
+     * @var array Nearest rule index => group id => bool, whether the group has a location. No
+     *   distance and nobody's location is kept here: the allocation has the figures per group.
+     */
+    public array $located = [];
 
     /** @var allocation The computed assignment. */
     public allocation $allocation;
@@ -172,15 +187,74 @@ class distribution {
             }
         }
 
+        $measures = self::measure($distribution, $context);
+        $distances = array_map(fn(array $measure): array => $measure['metres'], $measures);
         $distribution->allocation = allocator::allocate(
             array_keys($distribution->users),
             $affinity,
             $distribution->groups,
-            $options
+            $options,
+            $distances
         );
-        $distribution->warnings = array_merge($distribution->warnings, $distribution->allocation->warnings);
-        $distribution->fingerprint = self::compute_fingerprint($distribution);
+        $distribution->warnings = array_merge(
+            $distribution->warnings,
+            self::distance_warnings($measures, $distribution->allocation),
+            $distribution->allocation->warnings
+        );
+        $distribution->fingerprint = self::compute_fingerprint($distribution, $distances);
         return $distribution;
+    }
+
+    /**
+     * What the nearest rule measures of the participants to place.
+     *
+     * A candidate who stays in a selected group is not placed, so not measured.
+     *
+     * @param self $distribution The distribution, with its users and groups.
+     * @param \core\context\course $context The course context.
+     * @return array Rule index => what {@see proximity::measure()} returns; [] without a nearest rule.
+     */
+    private static function measure(self $distribution, \core\context\course $context): array {
+        $measures = [];
+        foreach ($distribution->options->affinityrules->get_rules() as $i => $rule) {
+            if ($rule['mode'] !== options::AFFINITY_NEAREST) {
+                continue;
+            }
+            $staying = [];
+            foreach ($distribution->groups as $group) {
+                $staying += $group['existing'];
+            }
+            $userids = array_map('intval', array_keys(array_diff_key($distribution->users, $staying)));
+            $measures[$i] = proximity::measure($rule, $userids, array_column($distribution->groups, 'id'), $context);
+            $distribution->located[$i] = $measures[$i]['located'];
+        }
+        return $measures;
+    }
+
+    /**
+     * The warnings of the nearest rule: who and what could not be measured.
+     *
+     * Participants are counted among those who got a group, as every other
+     * count of people "allocated without" something is.
+     *
+     * @param array $measures The measures, by rule index.
+     * @param allocation $allocation The computed assignment.
+     * @return array The typed warnings.
+     */
+    private static function distance_warnings(array $measures, allocation $allocation): array {
+        $warnings = [];
+        $placed = array_merge([], ...array_values($allocation->assignments));
+        foreach ($measures as $i => $measure) {
+            $counts = [
+                self::WARNING_NOLOCATION => count(array_intersect($measure['nolocation'], $placed)),
+                self::WARNING_NOARRIVAL => count(array_intersect($measure['noarrival'], $placed)),
+                self::WARNING_NOGROUPLOCATION => count(array_keys($measure['located'], false, true)),
+            ];
+            foreach (array_filter($counts) as $type => $count) {
+                $warnings[] = ['type' => $type, 'rule' => $i, 'count' => $count];
+            }
+        }
+        return $warnings;
     }
 
     /**
@@ -423,7 +497,9 @@ class distribution {
      * including the seeded shuffle's input permutation) and one affinity value
      * per rule in rule order, plus each group's id, declared seats, current
      * member count, existing-member set and, with a suited rule, what it has
-     * left of each feature. Any concurrent
+     * left of each feature. A nearest rule adds every distance it measured, so
+     * a location that moves or runs out counts too; they are hashed with the
+     * rest and kept nowhere. Any concurrent
      * change to one of these shifts the fingerprint and the apply step refuses
      * to write a plan the teacher never saw.
      *
@@ -434,9 +510,10 @@ class distribution {
      * silently disable both the staleness check and resumable applies.
      *
      * @param self $distribution The fully built distribution to fingerprint.
+     * @param array $distances The distances given to the allocator, by rule index.
      * @return string The sha256 fingerprint.
      */
-    private static function compute_fingerprint(self $distribution): string {
+    private static function compute_fingerprint(self $distribution, array $distances): string {
         $rulecount = $distribution->options->affinityrules->count();
         $userparts = [];
         foreach ($distribution->users as $user) {
@@ -460,6 +537,9 @@ class distribution {
                 $part[] = $group['features'];
             }
             $groupparts[] = $part;
+        }
+        if ($distances) {
+            $groupparts[] = $distances;
         }
         return hash('sha256', json_encode([allocator::VERSION, $userparts, $groupparts]));
     }

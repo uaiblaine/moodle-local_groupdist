@@ -14,7 +14,8 @@ takes part (role, cohort, only active enrolments), how they are ordered
 users together, keep them apart or balance them across the groups by a profile
 field, a cohort or an existing course group, balance the groups' average
 grades by a grade item, or send whoever needs something (a parking space,
-step-free access) to the groups that have it (several rules, in priority order), respect each
+step-free access) to the groups that have it, or send everybody to the nearest group when the
+optional address plugins are installed (several rules, in priority order), respect each
 group's **Seats** capacity with optional overbooking — then inspect a preview
 (totals, warnings, sample members per group) before anything is written.
 
@@ -111,6 +112,14 @@ After installation the plugin provisions two group custom fields in a
 "Distribution" category: **Seats** (number) and **Location** (text). No
 further configuration is required; teachers fill the fields per group under
 the group settings.
+
+The plugin needs no other. Three optional ones, installed together, add the
+*Nearest group* rule (see below): `local_address`, `profilefield_address` (an
+address in the profile) and `customfield_address` (an address of a group).
+With them a third group field, **Address**, is provisioned beside the other
+two the next time a distribution or the bulk edit page is opened. Without them
+nothing in a course mentions the rule; the plugin's settings page says in one
+line what it needs.
 
 Usage
 -----
@@ -243,6 +252,46 @@ It reads *whoever's answer **is** (or **is not**) X goes to groups **with** (or
 
 The rule needs no other plugin and sends nothing to an outside service.
 
+### Nearest group: distributing by distance
+
+With the three optional address plugins installed, a **Nearest group** rule sends
+each participant to the group nearest to an address field of their profile. It
+measures in a straight line to the group's **Address** field, and one
+distribution takes one such rule.
+
+- **Seats** are the only hard limit. Whoever would lose most by missing the
+  nearest group is placed first, and participants are then moved and exchanged
+  between groups while that shortens the trips. A very long trip weighs more
+  than several short ones. Without seats everybody goes to the nearest group and
+  sizes can be very uneven.
+- **Tolerance** (0 to 50 km, 2 by default) is the step in which distances are
+  compared. Groups in the same step are equally near, and the rules below decide
+  between them.
+- **Visitors**: whoever lives more than a number of kilometres from every group
+  (0 to 2000, 100 by default, 0 for never) is measured from where they arrive.
+  There are two arrival points, one for people from another city and one for
+  people from another state or country: coordinates, a postcode or an address.
+  Without the point they need, they are placed by the other rules.
+- A participant without a known location is placed last, by the other rules and
+  by group size. A group without a located address is used only when the others
+  are full. The preview and the log say how many there are of each.
+- The rule is offered to whoever may read the address field, by its visibility,
+  and may see the groups' custom fields. A role with `local/address:usedistance`
+  (a capability of `local_address`, given to no role by default) may use the rule
+  without reading addresses: every home then counts as the centre of a cell of
+  about one kilometre. No other rule mode reads an address.
+- Under the rule, the form says how many of the participants and groups are
+  located, for the role, the cohort and the enrolments chosen above. *Locate now*
+  appears when some locations have expired and the site can renew them; it queues
+  the renewal in the background.
+- The preview's *Rules report* shows for each group how many participants were
+  measured, how many are in their nearest group, and their average and longest
+  distance in whole kilometres. With fewer than three measured participants no
+  distance is shown, to anybody, so that no figure is one person's.
+- Nothing is sent to an outside service while a distribution is previewed or
+  applied. A location that changes or runs out after the preview makes the apply
+  ask for a new one.
+
 ### Distribution log
 
 *Distribution log*, under the course's *Reports*, lists every applied run (who ran
@@ -268,7 +317,7 @@ Settings
 --------
 
 - `cleanupfieldsonuninstall` (default off): when enabled, uninstalling the
-  plugin removes the provisioned group custom fields together with the values
+  plugin removes the provisioned group custom fields (*Address* among them) together with the values
   stored for every group.
 - `auditretentiondays` (default 365): audit runs older than this are deleted by
   the daily *Clean up expired distribution audit runs* task; 0 keeps the log
@@ -295,6 +344,9 @@ Capabilities
   to offer, preview, apply or read a grade item rule, since its values are every
   participant's final grade, hidden ones included. Editing teachers hold both by
   default; a role without `moodle/grade:viewhidden` sees no grade items.
+- `local/address:usedistance` (of the optional `local_address`) — lets a role
+  use a nearest group rule on an address field it may not read, with homes
+  measured from cells of about one kilometre.
 - `moodle/site:accessallgroups` (core) — also needed for a grade item rule in a
   course whose group mode is separate groups, as in core's grader report, which
   shows a reader without it only their own groups' participants. Editing
@@ -311,14 +363,16 @@ The plugin keeps personal data in two tables, the audit log:
   of the field asked for and how many participants it served, the warnings, the outcome and the time. A
   warning can name a rule value (a value keep apart could not spread, a keep
   together cluster that was split), and a suited group rule names the answer it
-  looks for; the log keeps such a value while a participant of the run still has
+  looks for. A nearest group rule keeps its tolerance, the distance past which somebody
+  is a visitor, its two arrival points and whether each group had a location, and no
+  participant's address, location or distance. The log keeps an answer or a value while a participant of the run still has
   it, and erases it with the last one who did. An answer no participant of the
   run had is nobody's value and stays with the run. A distribution applied in
   the background also carries its options in core's task queue until it ends
   (up to four weeks, core's default, when it keeps failing).
 - `local_groupdist_run_user`, one row per participant of a run: the user, their
   value for each rule at apply time (profile field values, cohort and group
-  membership flags, the final grade of a grade item rule), the planned group and whether the membership was written.
+  membership flags, the final grade of a grade item rule; always empty for a nearest group rule), the planned group and whether the membership was written.
 
 Rows are kept for `auditretentiondays` days (365 by default; 0 keeps them
 forever), removed with the course, and pseudonymised when a user is deleted. The plugin also writes the group

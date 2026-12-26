@@ -75,7 +75,10 @@ final class bulkedit_columns {
 
     /** @var array Set key => its columns, core keys and custom field shortnames ('cf:' prefixed). */
     public const SETS = [
-        'distribution' => ['members', 'cf:' . fields::SHORTNAME_SEATS, 'freeseats', 'cf:' . fields::SHORTNAME_LOCATION],
+        'distribution' => [
+            'members', 'cf:' . fields::SHORTNAME_SEATS, 'freeseats', 'cf:' . fields::SHORTNAME_LOCATION,
+            'cf:' . fields::SHORTNAME_ADDRESS,
+        ],
         'access' => ['visibility', 'participation', 'enrolmentkey', 'messaging'],
         'identity' => ['name', 'idnumber', 'description', 'picture'],
     ];

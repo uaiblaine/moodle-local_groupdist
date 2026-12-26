@@ -344,6 +344,7 @@ class audit_detail implements \renderable, \templatable {
                 'apart' => $info['apart'],
                 'balance' => $info['balance'],
                 'suited' => $info['suited'],
+                'nearest' => $info['nearest'],
                 'mode' => options::mode_label($info['mode']),
                 'masked' => $info['masked'],
             ];

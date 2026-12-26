@@ -16,6 +16,7 @@
 
 namespace local_groupdist\output;
 
+use local_groupdist\local\nearesttext;
 use local_groupdist\local\options;
 use local_groupdist\local\plaintext;
 use local_groupdist\local\profilefields;
@@ -110,9 +111,15 @@ class preview_page implements \renderable, \templatable {
             $affinitychips[] = ['text' => get_string('recaprule', 'local_groupdist', (object) [
                 'index' => $i + 1,
                 'mode' => options::mode_label($rule['mode']),
-                'label' => ($rule['mode'] === options::AFFINITY_SUITED)
-                    ? suitedtext::describe($rule, suitedtext::names($rule, $this->context))
-                    : profilefields::get_label($rule['source'], $this->context),
+                'label' => match ($rule['mode']) {
+                    options::AFFINITY_SUITED => suitedtext::describe($rule, suitedtext::names($rule, $this->context)),
+                    options::AFFINITY_NEAREST => nearesttext::describe(
+                        $rule,
+                        profilefields::get_label($rule['source'], $this->context),
+                        $this->context
+                    ),
+                    default => profilefields::get_label($rule['source'], $this->context),
+                },
             ])];
         }
         if (!$affinitychips) {

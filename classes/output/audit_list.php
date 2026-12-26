@@ -99,6 +99,7 @@ class audit_list implements \renderable, \templatable {
                     'apart' => ($rule['mode'] ?? '') === options::AFFINITY_APART,
                     'balance' => ($rule['mode'] ?? '') === options::AFFINITY_BALANCE,
                     'suited' => ($rule['mode'] ?? '') === options::AFFINITY_SUITED,
+                    'nearest' => ($rule['mode'] ?? '') === options::AFFINITY_NEAREST,
                 ];
             }
             /* A pseudonymised run has userid 0, an id with no account leaves the

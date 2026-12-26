@@ -25,14 +25,16 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['addrule'] = 'Add rule';
+$string['affinityhelpnearest'] = '* **Nearest group**: each participant goes to the group nearest to an address of their profile, in a straight line. Whoever would lose most by missing it chooses first, and two people are exchanged when that shortens the trips. An address field offers only this strategy.';
+$string['affinityhelpnearestwhen'] = '* A face-to-face meeting in several places of a city, with as many groups in each as it can hold: **Nearest group**, with the seats and the address of each group filled in.';
 $string['affinitynone'] = 'Do not group (default)';
 $string['affinitysection'] = 'Affinity';
-$string['affinitysection_help'] = 'Rules that decide who goes to which group, each reading a profile field, a cohort, a course group or a grade item of the course. Each rule follows one of four strategies:
+$string['affinitysection_help'] = 'Rules that decide who goes to which group, each reading a profile field, a cohort, a course group or a grade item of the course. Each rule follows one of these strategies:
 
 * **Keep together**: participants with the same value go to the same group, split only when the seats run out.
 * **Keep apart**: participants with the same value go to different groups while there are groups enough; past that the value repeats and the preview warns.
 * **Balance across groups**: each value is spread over the groups in proportion, so every group gets about the same number of its holders. With a grade item it keeps the groups\' average grades close to the course\'s overall average instead.
-* **Suited group**: participants with a certain answer go to groups that have, or do not have, a certain field: a check box or a number of the groups. **Prefer** places everybody and warns; **Must** leaves without a group whoever finds no place.
+* **Suited group**: participants with a certain answer go to groups that have, or do not have, a certain field: a check box or a number of the groups. **Prefer** places everybody and warns; **Must** leaves without a group whoever finds no place.{$a->nearest}
 
 When to use each one:
 
@@ -41,7 +43,7 @@ When to use each one:
 * A mix of cities or departments in every group, or a few participants who need accessibility support in each: **Balance across groups**.
 * Groups of mixed level, by the grade of a test or the course total: **Balance across groups** with that grade item.
 * Participants who drive, in the places with parking, and people from another state in the place meant for them: **Suited group**, *Prefer*.
-* Participants who need step-free access: **Suited group**, *Must*.
+* Participants who need step-free access: **Suited group**, *Must*.{$a->nearestwhen}
 
 **Example**: 30 participants from Fortaleza and 8 groups, four of them already holding 4 members. **Keep apart** gives one to each group and then sends the rest to the emptiest groups, which end with 6 each against 1 or 2 in the others; **Balance across groups** gives 4 to six groups and 3 to the other two.
 
@@ -106,6 +108,7 @@ $string['auditwhyapartsame'] = 'Rule {$a->index} · Keep apart · {$a->label}: s
 $string['auditwhybalance'] = 'Rule {$a->index} · Balance across groups · {$a->label}: value "{$a->value}" — {$a->count} in this group, ideal {$a->ideal}.';
 $string['auditwhybalancegrade'] = 'Rule {$a->index} · Balance across groups · {$a->label}: grade {$a->value} — group average {$a->average}, overall average {$a->overall}.';
 $string['auditwhymasked'] = 'Rule {$a->index} · {$a->label}: value hidden from you.';
+$string['auditwhynearest'] = 'Rule {$a->index} · Nearest group · {$a->label}: places by distance whoever could be located. The log does not keep the distance of each participant.';
 $string['auditwhynone'] = 'No rule constrained this participant.';
 $string['auditwhysuited'] = 'Rule {$a->index} ({$a->label}): goes to {$a->groups}, and this is one of them.';
 $string['auditwhysuitedmust'] = 'Rule {$a->index} ({$a->label}): must go to {$a->groups}, and no group the rules allow had a place left.';
@@ -137,7 +140,7 @@ $string['chipsclearall'] = 'Clear all';
 $string['chipsearch'] = 'Name: {$a}';
 $string['chosenoptions'] = 'Chosen options';
 $string['cleanupfieldsonuninstall'] = 'Remove group fields on uninstall';
-$string['cleanupfieldsonuninstall_desc'] = 'If enabled, uninstalling the plugin deletes the group custom fields it provisioned (seats capacity, location and the group features) together with the values stored in them for every group. If disabled, the fields and their data are kept and can be managed under group custom fields.';
+$string['cleanupfieldsonuninstall_desc'] = 'If enabled, uninstalling the plugin deletes the group custom fields it provisioned (seats capacity, location, the address where the site has that field type, and the group features) together with the values stored in them for every group. If disabled, the fields and their data are kept and can be managed under group custom fields.';
 $string['clearselection'] = 'Clear selection';
 $string['cleartext'] = 'Clear text';
 $string['cohortsourcelabel'] = 'Cohort: {$a}';
@@ -168,6 +171,17 @@ $string['columnsetidentity'] = 'Identity';
 $string['columnvisibility'] = 'Visibility';
 $string['countgroups'] = '{$a} groups';
 $string['countgroupsone'] = '1 group';
+$string['coverageapproximate'] = 'The distances will be approximate: you may measure from this field but not read it, so each home counts as the centre of an area of about 1 km.';
+$string['coveragecity'] = '{$a} addresses tell only the city, which is not enough to measure.';
+$string['coveragecityone'] = '1 address tells only the city, which is not enough to measure.';
+$string['coverageexpired'] = '{$a} locations have expired.';
+$string['coverageexpiredone'] = '1 location has expired.';
+$string['coveragefailed'] = 'The addresses could not be counted now. The preview says how many participants were measured.';
+$string['coveragenogroups'] = 'The groups need an address: none of the selected ones has a located one, so this rule has nothing to measure to.';
+$string['coveragenone'] = '{$a} participants have no address that can be located.';
+$string['coveragenoneone'] = '1 participant has no address that can be located.';
+$string['coveragesummary'] = '{$a->located} of {$a->people} participants located, {$a->groupslocated} of {$a->groups} groups.';
+$string['coveragewait'] = 'Checking the addresses…';
 $string['defaultcolumns'] = 'Default columns';
 $string['distributeparticipants'] = 'Distribute participants';
 $string['docklabel'] = 'Act on the selected groups';
@@ -183,6 +197,10 @@ $string['erroridnumberpending'] = 'This ID number still belongs to a group whose
 $string['errorinvalidchoice'] = 'Choose one of the options offered.';
 $string['errorlockedmembers'] = 'Locked: the group has members.';
 $string['errornamepending'] = 'The name "{$a}" still belongs to a group renamed in the same save. Save that group first, or give one of them a temporary name.';
+$string['errornearestarrival'] = 'Rule {$a->index}: the place in "{$a->box}" could not be located. Type the postcode of a street or coordinates, such as -23.561, -46.656, or leave the box empty.';
+$string['errornearestfar'] = 'Rule {$a->index}: the distance past which people are measured from where they arrive must be a whole number of kilometres from 0 to {$a->limit}.';
+$string['errornearesttolerance'] = 'Rule {$a->index}: the distance within which groups count as equally near must be a whole number of kilometres from 0 to {$a->limit}.';
+$string['errornearesttwice'] = 'Rule {$a}: another rule already goes by distance, and a distribution takes one. Remove one of them.';
 $string['errornogroups'] = 'Select at least one existing group to distribute participants into.';
 $string['errornogroupsedit'] = 'Select at least one existing group to edit.';
 $string['erroroverbookrange'] = 'Overbooking must be between 0 and 99.';
@@ -193,6 +211,7 @@ $string['errorstale'] = 'Enrolments or groups changed, or the plugin was updated
 $string['errorsuitedincomplete'] = 'Rule {$a} is incomplete: choose the answer and what the groups must have.';
 $string['errortaskpending'] = 'A distribution is already being applied for this course. Wait for it to finish before starting another one.';
 $string['event_distribution_applied'] = 'Distribution applied';
+$string['event_locations_requested'] = 'Expired locations requested';
 $string['facetany'] = 'Any';
 $string['facetcapacity'] = 'Capacity';
 $string['facetchanges'] = 'Changes';
@@ -223,6 +242,7 @@ $string['featurestation'] = 'Station nearby';
 $string['featurestepfree'] = 'Step-free access';
 $string['featuretwowheelers'] = 'Motorcycle and bicycle places';
 $string['featurevisitors'] = 'For visitors';
+$string['fieldaddress'] = 'Address';
 $string['fieldcategory'] = 'Distribution';
 $string['fieldlocation'] = 'Location';
 $string['fieldseats'] = 'Seats';
@@ -272,6 +292,10 @@ $string['loadingfailed'] = 'The groups could not be loaded.';
 $string['loadingretry'] = 'Try again';
 $string['loadingrows'] = 'Loading groups...';
 $string['loadmoregroups'] = 'Show more groups';
+$string['locatenone'] = 'There is no expired location to ask for now.';
+$string['locatenow'] = 'Locate now';
+$string['locatequeued'] = '{$a} locations will be asked for again in the background. The figures change once they arrive: open this page again in a few minutes.';
+$string['locatequeuedone'] = '1 location will be asked for again in the background. The figures change once it arrives: open this page again in a few minutes.';
 $string['lockbuttonparticipation'] = 'Why participation is locked for {$a}';
 $string['lockbuttonvisibility'] = 'Why visibility is locked for {$a}';
 $string['lockcurrent'] = 'Current';
@@ -298,9 +322,28 @@ $string['membersnotshown'] = '+ {$a} members not shown in the sample';
 $string['messageprovider:applyresult'] = 'Outcome of a background participant distribution';
 $string['modeapart'] = 'Keep apart';
 $string['modebalance'] = 'Balance across groups';
+$string['modenearest'] = 'Nearest group';
 $string['modesuited'] = 'Suited group';
 $string['modesuitednofeature'] = 'Suited group (the groups have no check box or number field)';
 $string['modetogether'] = 'Keep together';
+$string['nearestfarboth'] = 'who lives more than {$a->far} km away is measured from "{$a->city}" (another city) or "{$a->state}" (another state)';
+$string['nearestfarcity'] = 'who lives more than {$a->far} km away is measured from "{$a->city}" (another city)';
+$string['nearestfarnone'] = 'who lives more than {$a->far} km away is placed by the other rules';
+$string['nearestfarstate'] = 'who lives more than {$a->far} km away is measured from "{$a->state}" (another state)';
+$string['nearestfew'] = 'fewer than {$a} participants';
+$string['nearestinnearest'] = 'In their nearest group';
+$string['nearestkm'] = '{$a} km';
+$string['nearestlongest'] = 'Longest';
+$string['nearestmeasured'] = 'Measured';
+$string['nearestneeds'] = 'To distribute participants by distance, install the address plugins: local_address, profilefield_address and customfield_address.';
+$string['nearestnoaddress'] = 'no located address';
+$string['nearestrule'] = '{$a->field} → nearest group, in steps of {$a->tolerance} km';
+$string['nearestruleexact'] = '{$a} → nearest group';
+$string['nearestunderone'] = 'under 1 km';
+$string['nearestverdict'] = '{$a->average} on average, {$a->longest} the longest; {$a->nearest} of {$a->measured} in their nearest group.';
+$string['nearestverdictfew'] = '{$a->nearest} of {$a->measured} in their nearest group. Distances are told from {$a->min} participants on.';
+$string['nearestverdictnobody'] = 'No participant was measured.';
+$string['nearestverdictpart'] = '{$a->average} on average, {$a->longest} the longest, without the groups of fewer than {$a->min}; {$a->nearest} of {$a->measured} in their nearest group.';
 $string['nomatch'] = 'No groups match the search and filters.';
 $string['noopallplaced'] = 'Every participant who matches the filters already belongs to one of the selected groups, so there is nothing to add.';
 $string['noopheading'] = 'This run would not add anyone';
@@ -368,8 +411,14 @@ $string['revealkeyshow'] = 'Show enrolment key';
 $string['revealname'] = 'Show {$a->column} of {$a->group}';
 $string['revealshow'] = 'Show {$a}';
 $string['rowtitle'] = '{$a->name} (#{$a->id})';
+$string['ruleaddressonlynearest'] = 'An address is only used to measure a distance.';
+$string['ruleaddresstaken'] = '{$a} — another rule already goes by distance (unavailable)';
 $string['ruleanswer'] = 'Answer';
 $string['ruleanswerlabel'] = 'Rule {$a} answer';
+$string['rulearrivalcity'] = 'From another city';
+$string['rulearrivalcityhint'] = 'Where they arrive, such as the coach station: a postcode, an address or coordinates.';
+$string['rulearrivalstate'] = 'From another state';
+$string['rulearrivalstatehint'] = 'Where they arrive, such as the airport: a postcode, an address or coordinates.';
 $string['rulechooseanswer'] = 'Choose the answer…';
 $string['rulechoosecohort'] = 'Choose the cohort…';
 $string['rulechoosefeature'] = 'Choose the group field…';
@@ -381,6 +430,8 @@ $string['rulecohortlabel'] = 'Rule {$a} cohort';
 $string['rulecohortsearchlabel'] = 'Rule {$a} cohort search';
 $string['ruleconnector'] = 'and also';
 $string['ruledelete'] = 'Remove rule {$a}';
+$string['rulefarlabel'] = 'Rule {$a}: distance from which people count as coming from far';
+$string['rulefarnever'] = '— (never)';
 $string['rulefeaturelabel'] = 'Rule {$a} group field';
 $string['rulefieldlabel'] = 'Rule {$a} field';
 $string['rulegradelabel'] = 'Rule {$a} grade item';
@@ -396,6 +447,10 @@ $string['rulemovedown'] = 'Move rule {$a} down';
 $string['rulemoveup'] = 'Move rule {$a} up';
 $string['rulemust'] = 'Must';
 $string['rulemustlabel'] = 'Rule {$a} strength';
+$string['rulenearestaway'] = 'away are measured from where they arrive';
+$string['rulenearestequal'] = 'of one another count as equally near';
+$string['rulenearestfar'] = 'People who live more than';
+$string['rulenearestwithin'] = 'Groups within';
 $string['rulenegatelabel'] = 'Rule {$a} condition';
 $string['rulenonmember'] = 'does not belong to it';
 $string['ruleprefer'] = 'Prefer';
@@ -405,6 +460,8 @@ $string['rulereportkeptone'] = 'Includes 1 participant already in these groups.'
 $string['rulereportmore'] = '… and {$a} more values';
 $string['rulereportnograde'] = '{$a} participants without a grade';
 $string['rulereportnogradeone'] = '1 participant without a grade';
+$string['rulereportnotmeasured'] = '{$a} participants not measured';
+$string['rulereportnotmeasuredone'] = '1 participant not measured';
 $string['rulereportnovalue'] = '{$a} participants without a value';
 $string['rulereportnovalueone'] = '1 participant without a value';
 $string['rulereportsplit'] = 'split across {$a} groups';
@@ -417,6 +474,7 @@ $string['rulesearchresults'] = 'Search results for rule {$a}';
 $string['rulesprioritynote'] = 'Every rule applies at the same time (AND). The order sets the priority: when rules conflict, or a cluster must be split for lack of seats, the rule higher up prevails and the violation is counted against the one further down — always with a warning in the preview.';
 $string['rulestatusaverage'] = 'average {$a->average} · overall {$a->overall}';
 $string['rulestatusbalance'] = '{$a->value} {$a->count} · ideal {$a->ideal}';
+$string['rulestatusnearest'] = '{$a} on average';
 $string['rulestatusrepeats'] = '{$a} repeated';
 $string['rulestatussuited'] = '{$a} served';
 $string['rulestatusunsuited'] = '{$a} not served';
@@ -425,6 +483,7 @@ $string['rulesuitedanswer'] = 'Whoever\'s answer';
 $string['rulesuitedgroups'] = 'goes to groups';
 $string['rulesuitedmember'] = 'Whoever';
 $string['rulesuitedunanswered'] = 'No answer:';
+$string['ruletolerancelabel'] = 'Rule {$a}: distance within which groups are equally near';
 $string['ruletypecohort'] = 'Cohort';
 $string['ruletypefield'] = 'Profile field';
 $string['ruletypegrade'] = 'Grade item';
@@ -523,6 +582,15 @@ $string['warningapartone'] = '"{$a->value}" ({$a->field}) has more participants 
 $string['warningcommslow'] = 'The communication subsystem is enabled: every membership triggers a room sync, so applying may take considerably longer.';
 $string['warningcontradiction'] = 'Keep-together and keep-apart rules bound the same participants; the higher-priority rule, on "{$a->field}", prevailed in {$a->count} case(s).';
 $string['warningcontradictionmasked'] = 'Keep-together and keep-apart rules bound the same participants; the higher-priority rule, on "{$a}", prevailed.';
+$string['warningnearestnoarrival'] = '{$a->count} participants live more than {$a->far} km from every group, with no located arrival point to measure from, and were allocated by the other rules and by group size.';
+$string['warningnearestnoarrivalmasked'] = 'Some participants live far from every group in the rule on "{$a}" and were allocated by the other rules and by group size.';
+$string['warningnearestnoarrivalone'] = '1 participant lives more than {$a->far} km from every group, with no located arrival point to measure from, and was allocated by the other rules and by group size.';
+$string['warningnearestnogroup'] = '{$a->count} selected groups have no located address: by the rule on "{$a->field}" they are used only when the others are full.';
+$string['warningnearestnogroupmasked'] = 'Some selected groups have no located address: by the rule on "{$a}" they are used only when the others are full.';
+$string['warningnearestnogroupone'] = '1 selected group has no located address: by the rule on "{$a->field}" it is used only when the others are full.';
+$string['warningnearestnolocation'] = '{$a->count} participants have no known location in "{$a->field}" and were allocated by the other rules and by group size.';
+$string['warningnearestnolocationmasked'] = 'Some participants have no known location in "{$a}" and were allocated by the other rules and by group size.';
+$string['warningnearestnolocationone'] = '1 participant has no known location in "{$a->field}" and was allocated by the other rules and by group size.';
 $string['warningnograde'] = '{$a->count} participants have no grade in "{$a->field}"; they were placed last and are not counted in the averages.';
 $string['warningnogrademasked'] = 'Some participants have no grade in "{$a}"; they were placed last and are not counted in the averages.';
 $string['warningnogradeone'] = '1 participant has no grade in "{$a->field}"; this participant was placed last and is not counted in the averages.';

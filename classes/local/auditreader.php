@@ -91,11 +91,18 @@ class auditreader {
     /** @var array The suited rules a reader can be told about, by position: the validated rule plus its 'groups' phrase. */
     protected array $suited = [];
 
-    /** @var array The nearest rules a reader can be told about, by position: the validated rule. */
+    /** @var array The nearest rules a reader can be told about, by position: the validated rule plus 'exact', whether
+     * they may read the address and so be told how far each participant is. */
     protected array $nearest = [];
+
+    /** @var array Position in the recorded snapshot => group id, of the groups the reader may see. */
+    protected array $positions = [];
 
     /** @var array Snapshot group entries the reader may see, in snapshot order. */
     protected array $snapshotgroups;
+
+    /** @var bool[] Id of a group the reader may see => whether it had no place left. */
+    protected array $fullgroups = [];
 
     /** @var array Ids of the snapshot groups hidden from the reader, keyed by id. */
     protected array $hiddengroupids;
@@ -157,10 +164,15 @@ class auditreader {
         }, array_values((array) (json_decode((string) $run->rulesjson, true)['rules'] ?? [])));
 
         $snapshot = json_decode((string) $run->groupsjson, true);
-        $snapshot = array_values(array_filter(is_array($snapshot) ? $snapshot : [], function ($group): bool {
+        $snapshot = array_filter(is_array($snapshot) ? $snapshot : [], function ($group): bool {
             return is_array($group) && isset($group['id']);
-        }));
+        });
         $this->hiddengroupids = $this->hidden_group_ids($snapshot);
+        // Before anything is left out: a nearest rule's records name groups by their recorded position.
+        $this->positions = array_filter(
+            array_map(fn(array $group): int => (int) $group['id'], $snapshot),
+            fn(int $groupid): bool => !isset($this->hiddengroupids[$groupid])
+        );
         // A snapshot naming one id twice (an edited backup) lists the group once, from its first
         // entry; its visibility was decided over every entry ({@see hidden_group_ids()}).
         $this->snapshotgroups = [];
@@ -188,7 +200,8 @@ class auditreader {
            where they were or were not known to be, which is masked from a
            reader who may not see the groups' custom fields. Whoever may measure
            from an address without reading it reads a nearest rule, which holds
-           no address. */
+           no address, and is told which groups were nearer to somebody but not
+           how far any was ({@see nearesttext::why()}). */
         $this->ruleinfo = [];
         foreach ($this->rules as $i => $rule) {
             $source = is_string($rule['source'] ?? null) ? $rule['source'] : '';
@@ -238,6 +251,7 @@ class auditreader {
             $this->groupnames[$groupid] = plaintext::format($raw, $context);
             // Filters may rewrite the name, so the search accepts either form.
             $this->searchnames[$groupid] = [$raw, $this->groupnames[$groupid]];
+            $this->fullgroups[$groupid] = !empty($group['full']);
         }
     }
 
@@ -290,7 +304,8 @@ class auditreader {
     protected function read_nearest_rule(int $ruleindex, array $rule, string $label): string {
         $entry = array_intersect_key($rule, array_flip(array_merge(['source', 'mode'], ruleset::NEAREST_KEYS)));
         try {
-            $this->nearest[$ruleindex] = ruleset::from_array([$entry])->get_rules()[0];
+            $this->nearest[$ruleindex] = ruleset::from_array([$entry])->get_rules()[0]
+                + ['exact' => proximity::get_precision($entry['source'], $this->context) === proximity::EXACT];
         } catch (\moodle_exception $exception) {
             return '';
         }
@@ -663,6 +678,7 @@ class auditreader {
     public function get_warnings(): array {
         $stored = json_decode((string) $this->run->warningsjson, true);
         $formatted = [];
+        $unmeasured = [];
         foreach ((is_array($stored) ? $stored : []) as $warning) {
             if (!is_array($warning)) {
                 continue;
@@ -767,6 +783,16 @@ class auditreader {
                     if (!isset($this->nearest[$ruleindex])) {
                         continue 2;
                     }
+                    if ($type !== distribution::WARNING_NOGROUPLOCATION && !$this->nearest[$ruleindex]['exact']) {
+                        /* One count for both reasons: "Why here?" leaves this reader
+                           to notice who was not measured, and a reason counted
+                           apart from the other would be the reason of each of them. */
+                        $unmeasured[$ruleindex] = ($unmeasured[$ruleindex] ?? 0) + $count;
+                        $formatted['unmeasured' . $ruleindex] = [
+                            'message' => nearesttext::unmeasured($unmeasured[$ruleindex], $info['label']),
+                        ];
+                        continue 2;
+                    }
                     if ($type === distribution::WARNING_NOGROUPLOCATION && $this->hiddengroupids) {
                         // Counted again over the groups the reader may see.
                         $count = count(array_filter($this->snapshotgroups, function (array $group): bool {
@@ -798,7 +824,7 @@ class auditreader {
             }
             $formatted[] = ['message' => $message];
         }
-        return $formatted;
+        return array_values($formatted);
     }
 
     /**
@@ -1133,9 +1159,9 @@ class auditreader {
                 continue;
             }
             if ($info['nearest']) {
-                // Says that the rule had its part, not how: the run records nobody's distance.
+                // A participant left without a group was not placed by any rule.
                 if ($groupid !== 0) {
-                    $plan[] = ['type' => 'nearest', 'rule' => $i];
+                    $plan[] = ['type' => 'nearest', 'rule' => $i, 'record' => $this->nearest_record($i, $row)];
                 }
                 continue;
             }
@@ -1253,6 +1279,20 @@ class auditreader {
     }
 
     /**
+     * What the run recorded of a participant under one nearest rule, as this reader may be told of it.
+     *
+     * @param int $ruleindex The rule's position.
+     * @param \stdClass $row The member's run_user row.
+     * @return array|null What {@see nearestrecord::read()} returns; null also when the rule does not read.
+     */
+    protected function nearest_record(int $ruleindex, \stdClass $row): ?array {
+        $values = json_decode((string) $row->valuesjson, true);
+        return isset($this->nearest[$ruleindex])
+            ? nearestrecord::read(is_array($values) ? ($values[$ruleindex] ?? null) : null, $this->positions)
+            : null;
+    }
+
+    /**
      * The line of one suited rule for a participant it sends to certain groups.
      *
      * From what the run recorded of the group: how many it had to serve, how
@@ -1319,10 +1359,13 @@ class auditreader {
                     ]), 'muted' => true, 'warn' => false];
                     break;
                 case 'nearest':
-                    $why[] = ['text' => get_string('auditwhynearest', 'local_groupdist', (object) [
-                        'index' => $info['index'],
-                        'label' => $info['label'],
-                    ]), 'muted' => true, 'warn' => false];
+                    $why[] = nearesttext::why(
+                        $entry['record'],
+                        ['index' => $info['index'], 'label' => $info['label']],
+                        $this->groupnames,
+                        $this->fullgroups,
+                        $this->nearest[$entry['rule']]['exact'] ?? false
+                    ) + ['warn' => false];
                     break;
                 case 'suited':
                 case 'suitedpartly':

@@ -23,6 +23,7 @@ namespace local_groupdist\local;
  * distribution log, which words a recorded one. The return values are plain
  * text: every sink escapes for itself. None of them holds a participant's or a
  * group's address; the arrival points are what the teacher wrote in the rule.
+ * One participant's distance is told by {@see self::why()} alone.
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -74,7 +75,120 @@ class nearesttext {
     public static function distance(int $metres): string {
         return $metres < 1000
             ? get_string('nearestunderone', 'local_groupdist')
-            : get_string('nearestkm', 'local_groupdist', (int) round($metres / 1000));
+            : get_string('nearestkm', 'local_groupdist', self::kilometres($metres));
+    }
+
+    /**
+     * A distance in the only precision the log keeps one person's in.
+     *
+     * @param int $metres The distance.
+     * @return int Whole kilometres, 0 for less than one.
+     */
+    public static function kilometres(int $metres): int {
+        return $metres < 1000 ? 0 : (int) round($metres / 1000);
+    }
+
+    /**
+     * Why a participant is in the group they are in, by distance.
+     *
+     * Two readers: whoever may read the address is told the kilometres, where
+     * they were measured from and why somebody was not measured; whoever may
+     * only use a distance is told which groups are nearer and, of somebody who
+     * was not measured, only that the log has no distance, which is also what a
+     * run without records says. The log has nobody's address for either.
+     *
+     * @param array|null $record What {@see nearestrecord::read()} returned.
+     * @param array $a The rule's 'index' and 'label', for the strings.
+     * @param string[] $names Group names by id, plain.
+     * @param bool[] $full Group id => whether it had no place left.
+     * @param bool $exact Whether the reader may read the address.
+     * @return array Keys 'text' and 'muted' (the line tells nothing of this participant).
+     */
+    public static function why(?array $record, array $a, array $names, array $full, bool $exact): array {
+        $measured = $record && !in_array($record['from'], [nearestrecord::FROM_NOWHERE, nearestrecord::FROM_NOARRIVAL], true);
+        if (!$measured) {
+            return ['muted' => true, 'text' => match ($exact ? ($record['from'] ?? '') : '') {
+                nearestrecord::FROM_NOWHERE => get_string('auditwhynearestnowhere', 'local_groupdist', (object) $a),
+                nearestrecord::FROM_NOARRIVAL => get_string('auditwhynearestnoarrival', 'local_groupdist', (object) $a),
+                default => get_string('auditwhynearest', 'local_groupdist', (object) $a),
+            }];
+        }
+        $a = (object) ($a + [
+            'place' => count($record['nearer']) + 1,
+            'distance' => $record['km'] === null ? '' : self::about($record['km']),
+            'from' => match ($record['from']) {
+                nearestrecord::FROM_CITY => get_string('nearestfromcity', 'local_groupdist'),
+                nearestrecord::FROM_STATE => get_string('nearestfromstate', 'local_groupdist'),
+                default => get_string('nearestfromhome', 'local_groupdist'),
+            },
+        ]);
+        $first = !$record['nearer'];
+        $text = match (true) {
+            $record['km'] === null => get_string('auditwhynearestnogroup', 'local_groupdist', $a),
+            $exact && $first => get_string('auditwhynearestfirst', 'local_groupdist', $a),
+            $exact => get_string('auditwhynearestplace', 'local_groupdist', $a),
+            $first => get_string('auditwhynearestfirstcoarse', 'local_groupdist', $a),
+            default => get_string('auditwhynearestplacecoarse', 'local_groupdist', $a),
+        };
+        return ['muted' => false, 'text' => $first ? $text : $text . ' ' . self::nearer($record['nearer'], $names, $full, $exact)];
+    }
+
+    /**
+     * What there was to say of the groups nearer than somebody's: with a place left, full, or as near for the rule.
+     *
+     * @param array $places The 'nearer' of a record, not empty.
+     * @param string[] $names Group names by id, plain.
+     * @param bool[] $full Group id => whether it had no place left.
+     * @param bool $exact Whether the reader may be told kilometres.
+     * @return string The sentence.
+     */
+    private static function nearer(array $places, array $names, array $full, bool $exact): string {
+        $closer = array_filter($places, fn(array $place): bool => !$place['equal']);
+        $open = [];
+        foreach ($closer as $place) {
+            $place['groups'] = array_values(array_filter($place['groups'], fn(int $groupid): bool => empty($full[$groupid])));
+            if ($place['groups']) {
+                $open[] = $place;
+            }
+        }
+        return match (true) {
+            $open !== [] => get_string('nearestwhyopen', 'local_groupdist', self::name_groups($open, $names, $exact)),
+            $closer !== [] => get_string('nearestwhyfull', 'local_groupdist', self::name_groups($closer, $names, $exact)),
+            default => get_string('nearestwhyequal', 'local_groupdist', self::name_groups($places, $names, $exact)),
+        };
+    }
+
+    /**
+     * The nearest of some groups by name, and how many more there are.
+     *
+     * @param array $places Entries of a record's 'nearer', nearest first.
+     * @param string[] $names Group names by id, plain.
+     * @param bool $exact Whether the reader may be told kilometres.
+     * @return string The phrase.
+     */
+    private static function name_groups(array $places, array $names, bool $exact): string {
+        $nearest = reset($places);
+        $text = $names[$nearest['groups'][0]] ?? '';
+        if ($exact && $nearest['km'] !== null) {
+            $text = get_string('nearestgroupkm', 'local_groupdist', (object) [
+                'group' => $text,
+                'distance' => self::about($nearest['km']),
+            ]);
+        }
+        $more = count(array_merge(...array_column($places, 'groups'))) - 1;
+        return $more === 0
+            ? $text
+            : get_string('nearestgroupmore', 'local_groupdist', (object) ['group' => $text, 'count' => $more]);
+    }
+
+    /**
+     * One person's distance as they are told it: "about 6 km", "under 1 km".
+     *
+     * @param int $km Whole kilometres, 0 for less than one.
+     * @return string The text.
+     */
+    private static function about(int $km): string {
+        return $km === 0 ? get_string('nearestunderone', 'local_groupdist') : get_string('nearestabout', 'local_groupdist', $km);
     }
 
     /**
@@ -99,6 +213,20 @@ class nearesttext {
                 ? get_string('warningnearestnolocationone', 'local_groupdist', $a)
                 : get_string('warningnearestnolocation', 'local_groupdist', $a),
         };
+    }
+
+    /**
+     * How many could not be measured, for a reader who may not be told why.
+     *
+     * @param int $count The participants.
+     * @param string $field The name of the rule's source, plain.
+     * @return string The sentence.
+     */
+    public static function unmeasured(int $count, string $field): string {
+        $a = (object) ['count' => $count, 'field' => $field];
+        return $count === 1
+            ? get_string('warningnearestunmeasuredone', 'local_groupdist', $a)
+            : get_string('warningnearestunmeasured', 'local_groupdist', $a);
     }
 
     /**

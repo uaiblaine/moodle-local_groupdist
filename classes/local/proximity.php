@@ -26,8 +26,9 @@ namespace local_groupdist\local;
  * available, which is all the rest of the plugin asks.
  *
  * The library answers any caller, so who may use an address is decided here
- * ({@see self::get_precision()}). An address, a coordinate or one person's
- * distance never leaves this class but as the metres the allocator is given.
+ * ({@see self::get_precision()}). An address or a coordinate never leaves this
+ * class. One person's distance leaves it as the metres the allocator is given,
+ * and the log keeps it in whole kilometres ({@see nearestrecord}).
  *
  * @package    local_groupdist
  * @copyright  2026 Anderson Blaine
@@ -239,6 +240,7 @@ class proximity {
      * @param array $groups Group id => the library's location of its address, or null.
      * @return array Keys 'metres' (user id => group id => whole metres, null for a group without a
      *   location; a participant who is not measured is absent), 'located' (group id => bool),
+     *   'arrivals' (user id => 'arrivalcity' or 'arrivalstate', for the visitors measured from there),
      *   'nolocation' (user ids of no known location) and 'noarrival' (ids of visitors without a
      *   located arrival point).
      */
@@ -248,6 +250,7 @@ class proximity {
         $result = [
             'metres' => [],
             'located' => array_map(fn(?object $group): bool => $group !== null && $group->is_located(), $groups),
+            'arrivals' => [],
             'nolocation' => [],
             'noarrival' => [],
         ];
@@ -277,6 +280,7 @@ class proximity {
                     $result['noarrival'][] = $userid;
                     continue;
                 }
+                $result['arrivals'][$userid] = $key;
             }
             // The order of the groups given, whatever order the library answers in.
             $result['metres'][$userid] = array_replace($nowhere, $metres);

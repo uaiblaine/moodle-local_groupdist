@@ -115,6 +115,7 @@ classes/
   local/proximity.php        The one door to the optional address plugins: whether they are there, who
                              may measure from an address and how exactly, distances and coverage
   local/nearesttext.php      The words of a nearest rule, for the preview and the log
+  local/nearestrecord.php    What the log keeps of one participant under a nearest rule
   local/profilefields.php    Affinity source enumeration and authorization —
                              fields, cohorts and course groups (visibility-filtered)
   local/plaintext.php        The one helper behind every plain-text sink for
@@ -540,9 +541,17 @@ reviews).
   `groupdist-proximity.md` 7.4 and `local-address.md`). Only `proximity` names them, as strings; without them the
   mode is not offered, not accepted and not mentioned in a course.
   - **An address is no value.** `candidates` skips the rule's lookup, so `affinityN` is null and the preview,
-    the log and the fingerprint's user part hold nothing of it. The allocator gets whole metres
-    (`$distances`, `[rule][user][group]`), which are hashed into the fingerprint and kept nowhere; `located`
-    (a bool per group) is all the log records. New code that wants a distance per person is a privacy decision.
+    and the fingerprint's user part hold nothing of it. The allocator gets whole metres
+    (`$distances`, `[rule][user][group]`), which are hashed into the fingerprint. New code that wants a
+    distance per person is a privacy decision.
+  - **`nearestrecord` is the only format of a person's distance**, written by `runlog::create()` in the place of the
+    rule's value in `valuesjson`, so that every erasure, export, backup and restore already covers it: whole
+    kilometres to their group and to the nearest one, and the nearer groups by their **position in `groupsjson`**
+    (a restore renumbers ids; `auditreader::$positions` is built before any entry is dropped). `row_values()` reads
+    it as '' on purpose. `distribution::$measures` is private: the preview must not reach it.
+  - `nearesttext::why()` words it for two readers: EXACT gets kilometres, where from and why not measured; CELL
+    gets the order of the groups, and one line for everybody who was not measured, whatever the reason. So
+    `auditreader::get_warnings()` adds the two reasons up for CELL: apart, they would name the reason of that line.
   - Who may use the source is `proximity::get_precision()`: EXACT for a reader of the field, CELL for a holder of
     `local/address:usedistance`, whose homes go through `location::snap()` **before** any distance is taken.
     Rounding a number shown would not do: moving a group and reading again finds the home. `may_rule_on()`
@@ -553,15 +562,15 @@ reviews).
     values two people must share. `COST_UNKNOWN` must stay above the square of the farthest distance in steps of
     100 metres (4 x 10^10).
   - `fields::ensure_fields_exist()` provisions *Address* only while its type is installed **and enabled**.
-  - **No figure is the distance of one or two people** (`nearesttext::MIN_MEASURED`): `average()`, `longest()` and
-    `verdict()` are the only code that turns the allocation's metres into text, for every reader. A figure added to
+  - **No figure of the preview is the distance of one or two people** (`nearesttext::MIN_MEASURED`): `average()`,
+    `longest()` and `verdict()` are the only code that turns the allocation's metres into text, for every reader. A figure added to
     the preview is checked against the ones beside it: the difference of two is a figure too.
   - `address_ws` counts who a run would *place*: members of the destination groups are left out whatever the form says,
     since a run never measures them. It never tells apart who removed their location.
   - In `rules.js` the address field sets the mode (`fitMode()`), an arrival box that is hidden is posted empty, and the
     coverage is asked again only when its question changes (`coveragekey`), not on a redraw.
   - The tests of the rule with the plugins share `tests/fixtures/address_course.php` and skip without them; the
-    arithmetic is held without them by `allocator_nearest_test`, `nearesttext_test` and
+    arithmetic is held without them by `allocator_nearest_test`, `nearesttext_test`, `nearestrecord_test` and
     `proximity_test` (`tests/fixtures/fake_address_api.php` through `proximity::replace_library()`).
 - **One rule for "may this user preview or apply these options"**:
   `local/access.php`. `refused_option()` (rules through `may_use_rule()`, the

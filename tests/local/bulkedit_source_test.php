@@ -47,7 +47,7 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
-     * The body of one top-level `const name = (...) => {...};` function.
+     * The body of one top-level `const name = ... {...};`, a function or an object.
      *
      * @param string $name The function name.
      * @return string The text from the declaration to the closing line.
@@ -462,7 +462,7 @@ final class bulkedit_source_test extends \basic_testcase {
             '/if \\(event\\.target\\.closest\\(SELECTORS\\.RESIZE\\)\\) \\{\\s*event\\.stopPropagation\\(\\);/',
             $this->source()
         );
-        $this->assertStringContainsString('resetWidths();', $this->function_body('onMenuItem'));
+        $this->assertStringContainsString('onResetWidths: resetWidths,', $this->function_body('BAR_CALLBACKS'));
         $this->assertStringContainsString('sizeGrid();', $this->function_body('drawColumns'));
     }
 
@@ -534,67 +534,83 @@ final class bulkedit_source_test extends \basic_testcase {
     }
 
     /**
-     * Escape folds the search field without erasing its text (the browser
-     * would), and a text in force while the field is folded is a chip, so the
-     * table is never filtered by something out of sight. The Filters button's
-     * name says how many filters are in force, since its badge is hidden from
-     * assistive technology.
+     * What is in force changes the bar at once and the table from its first page: the bar draws what it is given, so a
+     * press it is not told of would spring back.
      *
-     * Changes that must make it fail: let Escape's default run; draw no chip for a folded search;
-     * leave the Filters button's name without the count.
+     * Changes that must make it fail: draw the table without telling the bar; keep the page of the longer list; a
+     * press that puts filters in force by another way; an edit the bar's "Changes" counts do not follow.
      *
      * @return void
      */
-    public function test_a_folded_search_keeps_its_text_as_a_chip(): void {
+    public function test_what_is_in_force_reaches_the_bar_before_the_table(): void {
         $this->assertMatchesRegularExpression(
-            "/searchinput\.addEventListener\('keydown', \(event\) => \{\s*if \(event\.key === 'Escape'\) \{\s*"
-                . "(\/\/[^\n]*\n\s*)?event\.preventDefault\(\);\s*setSearchOpen\(false, true\)/",
-            $this->source()
+            '/state\.page = 0;\s*state\.total = .*?;\s*drawBar\(\);\s*return render\(\);/s',
+            $this->function_body('applyView')
         );
-        $chips = $this->function_body('drawChips');
         $this->assertMatchesRegularExpression(
-            "/if \(state\.search !== '' && !region\.querySelector\(SELECTORS\.SEARCHBOX\)\.classList\.contains\('is-open'\)\) \{"
-                . "\s*chips\.unshift\(await makeChip\(await getString\('chipsearch'/",
-            $chips
+            '/state\.filters = filters;\s*return applyView\(\);/',
+            $this->function_body('setFilters')
         );
-        $this->assertStringContainsString("getString('filtersbuttoncount', 'local_groupdist', entries.length)", $chips);
+        $this->assertStringContainsString('drawBar();', $this->function_body('onCellEdit'));
+        // Nothing but setFilters() writes the filters.
+        $this->assertSame(1, preg_match_all('/state\.filters = /', $this->source()));
     }
 
     /**
-     * The "/" shortcut waits for the Columns menu only, never for any menu of the page.
+     * The table is filtered by the bar's own rule, the one its counts are made with, and by nothing while the bar has
+     * not arrived; its counts are of the scope's rows, never zeros for a scope still loading.
      *
-     * Core's navbar dropdowns are role="menu" and hidden by CSS, not by the attribute, so a
-     * document-wide `[role="menu"]:not([hidden])` always matches and the shortcut never fires.
-     *
-     * Changes that must make it fail: ask the whole document for an open role="menu" again.
+     * Changes that must make it fail: a table that ignores the filters; a page that breaks without the bar's module;
+     * zeros counted over rows that are not there yet.
      *
      * @return void
      */
-    public function test_the_slash_shortcut_reads_only_the_columns_menu(): void {
-        $source = $this->source();
-        $this->assertStringNotContainsString('[role="menu"]', $source);
-        $this->assertMatchesRegularExpression(
-            "/event\.key === '\/'.*?&& document\.querySelector\(SELECTORS\.COLUMNMENU\)\.hidden\) \{/s",
-            $source
+    public function test_the_table_and_the_counts_ask_one_rule(): void {
+        $this->assertStringContainsString(
+            '!state.barmodule || state.barmodule.keeps(row, state.filters, facts)',
+            $this->function_body('filtered')
+        );
+        $draw = $this->function_body('drawBar');
+        $this->assertStringContainsString('const loaded = state.barmodule && state.scopes[state.scope];', $draw);
+        $this->assertStringContainsString(
+            'facets: loaded ? state.barmodule.counted(facets, searched(), state.filters, editFacts()) : facets,',
+            $draw
         );
     }
 
     /**
-     * The Filters panel and the Columns menu are fitted to the room under their anchor.
+     * Rows drawn as cards show every field, so the bar offers no columns at the width the stylesheet makes them cards.
      *
-     * Changes that must make it fail: leave a layer at 70vh whatever its place.
+     * Changes that must make it fail: a menu that changes nothing on a phone; a width of its own in either file.
      *
      * @return void
      */
-    public function test_the_layers_are_fitted_under_their_anchor(): void {
-        $source = $this->source();
-        $this->assertStringContainsString("setProperty('--lgd-layer-max'", $source);
-        $this->assertMatchesRegularExpression("/menu\.hidden = !open;.*?fitLayer\(menu\);/s", $source);
-        $this->assertMatchesRegularExpression("/panel\.hidden = false;\s*fitLayer\(panel\);/", $source);
-        $this->assertStringContainsString("window.addEventListener('resize', fitLayers);", $source);
-        $this->assertStringContainsString("window.addEventListener('scroll', fitLayers, true);", $source);
-        $css = file_get_contents(dirname(__DIR__, 2) . '/styles.css');
-        $this->assertSame(2, substr_count($css, 'max-height: var(--lgd-layer-max, 70vh);'));
+    public function test_cards_offer_no_columns(): void {
+        $this->assertSame(1, preg_match("/^const CARDS = '(.*)';$/m", $this->source(), $match));
+        $this->assertStringContainsString(
+            '@media ' . $match[1] . " {\n    .local-groupdist-bulkedit .local-groupdist-legend {",
+            file_get_contents(dirname(__DIR__, 2) . '/styles.css')
+        );
+        $this->assertMatchesRegularExpression(
+            '/if \(window\.matchMedia\(CARDS\)\.matches\) \{\s*state\.bar\.update\(\{columns: null\}\);\s*return;/',
+            $this->function_body('drawColumnMenu')
+        );
+        $this->assertStringContainsString("window.matchMedia(CARDS).addEventListener('change', drawColumnMenu);", $this->source());
+    }
+
+    /**
+     * The bar's module arrives on its own: one that does not costs the bar and never the table, and what changed
+     * meanwhile is in the bar's first drawing.
+     *
+     * Changes that must make it fail: a failure left to reject; a bar drawn from the data the page was served with.
+     *
+     * @return void
+     */
+    public function test_a_bar_that_cannot_be_fetched_costs_the_bar_alone(): void {
+        $source = file_get_contents(dirname(__DIR__, 2) . '/amd/src/bulkedit_bar.js');
+        $this->assertMatchesRegularExpression('/\.catch\(\(\) => \{\s*element\.hidden = true;\s*return null;\s*\}\)/', $source);
+        $this->assertStringContainsString('element.setAttribute(PROPS, JSON.stringify(current));', $source);
+        $this->assertMatchesRegularExpression('/update: \(changed\) => \{\s*current = \{\.\.\.current, \.\.\.changed\};/', $source);
     }
 
     /**
@@ -613,13 +629,12 @@ final class bulkedit_source_test extends \basic_testcase {
         $this->assertMatchesRegularExpression(
             '/await loadScope\(scope\);.*?\} catch \(error\) \{\s*if \(press === state\.scopepress\) \{\s*'
                 . 'Object\.assign\(state, before, \{loadfailed: !state\.scopes\[before\.scope\]\}\);'
-                . '\s*drawScope\(\);\s*await render\(\);\s*\}\s*throw error;/s',
+                . '\s*await render\(\);\s*\}\s*throw error;/s',
             $body
         );
-        $draw = $this->function_body('drawScope');
-        $this->assertStringContainsString("item.setAttribute('aria-checked', on ? 'true' : 'false');", $draw);
-        $this->assertStringContainsString('item.tabIndex = on ? 0 : -1;', $draw);
-        $this->assertStringContainsString('drawThumb();', $draw);
+        // The bar's cell in force is the state's, told with the count at every drawing.
+        $this->assertStringContainsString('scope: scope ? {...scope, value: state.scope} : null,', $this->function_body('drawBar'));
+        $this->assertStringContainsString('drawBar();', $this->function_body('drawCounts'));
     }
 
     /**

@@ -90,11 +90,11 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Columns" "button"
-    And I click on "Members" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Members" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     Then "th[data-colkey='members']" "css_element" should not be visible
     And "th[data-colkey='idnumber']" "css_element" should be visible
-    And "[data-region='columnmenu'] [data-colkey='members'][aria-checked='false']" "css_element" should be visible
-    And "[data-region='columnmenu'] [data-colkey='idnumber'][aria-checked='true']" "css_element" should be visible
+    And "//*[@role='menuitemcheckbox'][@aria-checked='false'][contains(., 'Members')]" "xpath_element" should be visible
+    And "//*[@role='menuitemcheckbox'][@aria-checked='true'][contains(., 'ID number')]" "xpath_element" should be visible
 
   Scenario: A column set and the default columns are kept across visits
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
@@ -103,14 +103,14 @@ Feature: Bulk edit group custom fields
     And I wait until the page is ready
     And "th[data-colkey='visibility']" "css_element" should not be visible
     And I click on "Columns" "button"
-    And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Access" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     Then "th[data-colkey='visibility']" "css_element" should be visible
     And "th[data-colkey='members']" "css_element" should not be visible
     And I reload the page
     And "th[data-colkey='visibility']" "css_element" should be visible
     And "th[data-colkey='members']" "css_element" should not be visible
     And I click on "Columns" "button"
-    And I click on "Default columns" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Default columns" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     And "th[data-colkey='members']" "css_element" should be visible
     And I reload the page
     And "th[data-colkey='members']" "css_element" should be visible
@@ -213,7 +213,7 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Columns" "button"
-    And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Identity" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     And I press the escape key
     And I set the field with xpath "//input[@aria-label='Group name, Group A']" to "Group Alpha"
     Then I should see "Was: Group A"
@@ -222,7 +222,7 @@ Feature: Bulk edit group custom fields
     Then I should see "Saved 1 changes."
     And I should not see "Was: Group A"
     When I click on "Columns" "button"
-    And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Access" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     # Showing the enrolment key reads the rows again, which then carry the keys.
     And I wait until the page is ready
     And I press the escape key
@@ -248,7 +248,7 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Columns" "button"
-    And I click on "Access" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Access" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     # Showing the enrolment key reads the rows again, which then carry the keys.
     And I wait until the page is ready
     And I press the escape key
@@ -266,7 +266,7 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Columns" "button"
-    And I click on "Identity" "text" in the "[data-region='columnmenu']" "css_element"
+    And I click on "Identity" "text" in the "[role='menu'][aria-label='Columns']" "css_element"
     And I press the escape key
     And I set the field with xpath "//input[@aria-label='Group name, Group A']" to "Group Alpha"
     And I click on "Edit" "button" in the "Group A" "table_row"
@@ -288,12 +288,12 @@ Feature: Bulk edit group custom fields
     And I wait until the page is ready
     Then "Group B" "table_row" should exist
     And "Group A" "table_row" should not exist
-    And I should see "1 group" in the "[data-region='count']" "css_element"
+    And I should see "1 group" in the "[data-region='local-groupdist-kit-total']" "css_element"
     # Escape folds the field and keeps the text, which shows as a chip.
     When I press the escape key
-    Then I should see "Name: gróup b" in the "[data-region='chips']" "css_element"
+    Then I should see "Search: gróup b" in the "[data-region='local-groupdist-kit-chips']" "css_element"
     And "Group A" "table_row" should not exist
-    When I click on "Remove filter Name: gróup b" "button"
+    When I click on "Remove filter Search: gróup b" "button"
     And I wait until the page is ready
     Then "Group A" "table_row" should exist
     When I click on "Search groups by name" "button"
@@ -318,27 +318,29 @@ Feature: Bulk edit group custom fields
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
     And I click on "Filters" "button"
-    And I click on "Empty" "button" in the "[data-region='filterpanel']" "css_element"
-    And I click on "[data-action='applyfilters']" "css_element"
+    And I click on "Empty" "button" in the "[role='dialog'][aria-label='Filters']" "css_element"
     And I wait until the page is ready
-    Then "Group B" "table_row" should exist
+    # The filter is in force as it is pressed: the panel is still open.
+    Then "Clear filters" "button" should be visible
+    And "Group B" "table_row" should exist
     And "Group A" "table_row" should not exist
-    And I should see "Members: Empty" in the "[data-region='chips']" "css_element"
+    And I should see "Members: Empty" in the "[data-region='local-groupdist-kit-chips']" "css_element"
     When I click on "Remove filter Members: Empty" "button"
     And I wait until the page is ready
     Then "Group A" "table_row" should exist
-    And "[data-region='chips']" "css_element" should not be visible
+    And "Remove filter Members: Empty" "button" should not exist
 
   Scenario: A heading sorts the table and a second press reverses it
     Given I am on the "Course 1" "groups" page logged in as "teacher1"
     When I set the field "Groups" to "Group A (0),Group B (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    Then "Group A" "text" should appear before "Group B" "text"
+    # Rows, not text: the closed column menu holds "Group Always shown", which contains "Group A".
+    Then "Group A" "table_row" should appear before "Group B" "table_row"
     And "th[data-sortkey='group'][aria-sort='ascending']" "css_element" should exist
     When I click on "[data-sortkey='group'] [data-action='sort']" "css_element"
     And I wait until the page is ready
-    Then "Group B" "text" should appear before "Group A" "text"
+    Then "Group B" "table_row" should appear before "Group A" "table_row"
     And "th[data-sortkey='group'][aria-sort='descending']" "css_element" should exist
 
   Scenario: The scope switches between the selected groups and every group
@@ -346,13 +348,13 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    Then I should see "1 group" in the "[data-region='count']" "css_element"
+    Then I should see "1 group" in the "[data-region='local-groupdist-kit-total']" "css_element"
     And "Group B" "table_row" should not exist
-    When I click on "[data-action='scope'][data-scope='all']" "css_element"
+    When I click on "All groups" "button" in the ".local-groupdist-kit-seg" "css_element"
     And I wait until the page is ready
-    Then I should see "2 groups" in the "[data-region='count']" "css_element"
+    Then I should see "2 groups" in the "[data-region='local-groupdist-kit-total']" "css_element"
     And "Group B" "table_row" should exist
-    When I click on "[data-action='scope'][data-scope='selected']" "css_element"
+    When I click on "Selected" "button" in the ".local-groupdist-kit-seg" "css_element"
     And I wait until the page is ready
     Then "Group B" "table_row" should not exist
 
@@ -423,7 +425,7 @@ Feature: Bulk edit group custom fields
     When I set the field "Groups" to "Group A (0)"
     And I click on "Bulk edit groups" "button"
     And I wait until the page is ready
-    And I click on "[data-action='scope'][data-scope='all']" "css_element"
+    And I click on "All groups" "button" in the ".local-groupdist-kit-seg" "css_element"
     And I wait until the page is ready
     Then I should see "1-50 of 62"
     And "Team 48" "table_row" should exist

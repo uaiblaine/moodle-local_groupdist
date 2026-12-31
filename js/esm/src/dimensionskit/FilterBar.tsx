@@ -42,6 +42,7 @@ import {Segmented} from './Segmented';
 import {fill, fillObject, num} from './str';
 import type {BarAssets, BarCount, Chip, FilterBarProps, SurfaceWords} from './types';
 import {useLayer} from './useLayer';
+import type {LayerName} from './useLayer';
 import {useSearch} from './useSearch';
 import {useTips} from './useTips';
 
@@ -136,6 +137,26 @@ const useNarrowScreen = (): boolean => {
 };
 
 /**
+ * Where the sheet is drawn. It leaves the bar, so no ancestor clips it or draws over it: for the dialogue the bar is in,
+ * or for the page.
+ *
+ * The bar's place is known once it is in the page and not while it is first drawn, so the sheet comes in the render that
+ * follows at once, before anything is painted: a sheet under the page's body would be behind a native dialogue.
+ *
+ * @param {object} root The bar.
+ * @param {boolean} sheet Whether the panel is a sheet now.
+ * @returns {object|null} The element, null until it is known and while there is no sheet.
+ */
+const useSheetHost = (root: RefObject<HTMLElement | null>, sheet: boolean): Element | null => {
+    const [host, setHost] = useState<Element | null>(null);
+    useLayoutEffect(() => {
+        setHost(sheet ? root.current?.closest('.modal, dialog') ?? document.body : null);
+    }, [root, sheet]);
+
+    return host;
+};
+
+/**
  * The count: "{n} {things}" or the surface's sentence, and at the narrow step the bare number, the sentence staying
  * for assistive technology.
  *
@@ -224,6 +245,22 @@ const searchChips = ({assets, search}: FilterBarProps): Chip[] => {
 };
 
 /**
+ * The layers that can be open now: those whose button is drawn and not held.
+ *
+ * @param {object} props The bar's props.
+ * @param {boolean} haspanel Whether the bar has a panel.
+ * @returns {object} True for each one that can.
+ */
+const offeredLayers = ({organise, columns, view, downloads = [], downloadsHeld}: FilterBarProps,
+        haspanel: boolean): Record<LayerName, boolean> => ({
+    filters: haspanel,
+    organise: Boolean(organise),
+    columns: Boolean(columns),
+    view: Boolean(view),
+    download: downloads.length > 0 && !downloadsHeld,
+});
+
+/**
  * The bar.
  *
  * @param {object} props See FilterBarProps.
@@ -236,7 +273,12 @@ export const FilterBar = (props: FilterBarProps): ReactElement => {
     const narrow = useNarrow(root, props.narrow);
     const narrowscreen = useNarrowScreen();
     const haspanel = facets.length > 0 || Boolean(props.panelNote);
-    const {layer, setLayer, closeLayer, restored} = useLayer(id, root, props.panelOpen && haspanel ? 'filters' : null);
+    const {layer, setLayer, closeLayer, restored} = useLayer(
+        id,
+        root,
+        offeredLayers(props, haspanel),
+        props.panelOpen && haspanel ? 'filters' : null,
+    );
     const panelopen = layer === 'filters';
     const tips = useTips();
     const {searching, openSearch, closeSearch, dropSearch, leaveSearch, keepSearch, escape, button, input} = useSearch(
@@ -257,6 +299,7 @@ export const FilterBar = (props: FilterBarProps): ReactElement => {
     // The open field says its own text; a chip beside it would say it twice.
     const chips = [...favouriteChips(props), ...inforce, ...(searching ? [] : searchChips(props))];
     const sheet = narrow && narrowscreen && panelopen;
+    const sheethost = useSheetHost(root, sheet);
     const panel = haspanel ? (
         <FilterPanel
             assets={assets}
@@ -329,9 +372,7 @@ export const FilterBar = (props: FilterBarProps): ReactElement => {
                         />
                     </div>
                 ) : null}
-                {/* The sheet leaves the bar, so no ancestor clips it or draws over it: for the dialogue the bar is
-                    in, or for the page. */}
-                {sheet ? createPortal(panel, root.current?.closest('.modal, dialog') ?? document.body) : panel}
+                {sheet ? sheethost && createPortal(panel, sheethost) : panel}
             </div>
             <Chips
                 assets={assets}

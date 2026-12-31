@@ -18,7 +18,8 @@
  *
  * A facet of up to eight options draws them: a radio group led by "Any" for one value, pressed toggles for several.
  * A longer one is a searched list of at most fifty rows, the chosen ones on top. An option that would list nothing
- * is left out unless it is chosen, and so is a facet with no option to draw.
+ * is left out unless it is chosen, and so is a facet with no option to draw; where that leaves no facet, the panel says
+ * that no option matches.
  *
  * Generated copy of local_dimensionskit: change it there and run mdl kit sync, never here.
  *
@@ -79,6 +80,16 @@ export const withFacet = (values: FacetValues, key: string, chosen: string[]): F
 
     return next;
 };
+
+/**
+ * The options of a facet to draw: those that would list something, and the chosen ones.
+ *
+ * @param {object} facet The facet.
+ * @param {string[]} chosen Its values in force.
+ * @returns {Array} The options.
+ */
+const optionsOf = (facet: Facet, chosen: string[]): FacetOption[] =>
+    facet.options.filter((option) => option.count !== 0 || chosen.includes(option.value));
 
 type GroupProps = {
     assets: BarAssets,
@@ -249,7 +260,7 @@ const Options = ({assets, facet, shown, chosen, headid, onChoose, onPreview}: Gr
  */
 const FacetGroup = ({assets, facet, chosen, onChoose, onPreview}: Omit<GroupProps, 'shown' | 'headid'>): ReactElement | null => {
     const headid = useId();
-    const shown = facet.options.filter((option) => option.count !== 0 || chosen.includes(option.value));
+    const shown = optionsOf(facet, chosen);
     const Body = facet.options.length > FEW ? SearchedList : Options;
 
     return shown.length === 0 ? null : (
@@ -282,6 +293,7 @@ export const FilterPanel = ({assets, id, open, sheet = false, restored = false, 
     const keepFocus = useKeptFocus();
     useRoom(panel, open && !sheet);
     const counted = facets.some((facet) => facet.options.some((option) => option.count !== undefined));
+    const nothing = facets.length > 0 && facets.every((facet) => optionsOf(facet, values[facet.key] ?? []).length === 0);
     useEffect(() => {
         if (open && !restored) {
             panel.current?.focus();
@@ -313,6 +325,7 @@ export const FilterPanel = ({assets, id, open, sheet = false, restored = false, 
                         onPreview={onPreview}
                     />
                 ))}
+                {nothing ? <p className="local-groupdist-kit-note">{strings.nomatch}</p> : null}
                 {note ? <div className="local-groupdist-kit-note">{note}</div> : null}
             </div>
             <div className="local-groupdist-kit-fpanel-foot">

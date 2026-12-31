@@ -74,7 +74,7 @@ export const Capsule = ({id, assets, favourites, organise, columns, view, downlo
                     {...button}
                     chevron={ismenu}
                     popup={ismenu ? 'menu' : 'dialog'}
-                    expanded={layer === name && !button.held}
+                    expanded={layer === name}
                     controls={`${id}-${name}`}
                     onClick={() => setLayer(layer === name ? null : name)}
                     onKeyDown={(event) => {
@@ -139,7 +139,6 @@ export const Capsule = ({id, assets, favourites, organise, columns, view, downlo
             {hasdownloads ? opener('download', {icon: 'download', label: strings.download, held: downloadsHeld}, (
                 <Menu
                     {...menu('download', strings.download)}
-                    open={layer === 'download' && !downloadsHeld}
                     sections={[{items: linkItems(downloads, 'download')}]}
                     onClose={closeLayer}
                 />

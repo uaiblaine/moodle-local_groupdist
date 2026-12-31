@@ -201,14 +201,38 @@ const toProps = ({scope, favourites, organise, columns, view, search, extraChips
 });
 
 /**
+ * The data an element carries. An element without it is a fault of the page's template, which no reader can act on, so
+ * it is an error the page's own script hears, and the element keeps what the template drew.
+ *
+ * @param {object} element The element.
+ * @returns {object} The data.
+ * @throws {Error} Naming the attribute, where it is missing or holds no object.
+ */
+const readData = (element: HTMLElement): BarData => {
+    let data: unknown = null;
+    let cause: unknown;
+    try {
+        data = JSON.parse(element.getAttribute(ATTRIBUTE) ?? '');
+    } catch (error) {
+        cause = error;
+    }
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error(`The filter bar cannot be drawn: ${ATTRIBUTE} does not hold its data.`, {cause});
+    }
+
+    return data as BarData;
+};
+
+/**
  * Draw a bar in place of an element's content.
  *
  * @param {object} element The element, with the data in its attribute.
  * @param {object} callbacks What the page does with each press.
  * @returns {object} The handle that redraws the bar and takes it away.
+ * @throws {Error} Where the element does not carry the data.
  */
 export const mount = (element: HTMLElement, callbacks: BarCallbacks): BarHandle => {
-    let data = JSON.parse(element.getAttribute(ATTRIBUTE) ?? '') as BarData;
+    let data = readData(element);
     const root = createRoot(element);
     /**
      * Draw the bar with the data as it is now.

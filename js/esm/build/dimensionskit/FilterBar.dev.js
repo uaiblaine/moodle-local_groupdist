@@ -76,6 +76,13 @@ const useNarrowScreen = /* @__PURE__ */ __name(() => {
   }, []);
   return narrow;
 }, "useNarrowScreen");
+const useSheetHost = /* @__PURE__ */ __name((root, sheet) => {
+  const [host, setHost] = useState(null);
+  useLayoutEffect(() => {
+    setHost(sheet ? root.current?.closest(".modal, dialog") ?? document.body : null);
+  }, [root, sheet]);
+  return host;
+}, "useSheetHost");
 const Count = /* @__PURE__ */ __name(({ assets, count, words, narrow }) => {
   const { total, text, spoken, silent } = count;
   const things = total === 1 && words.thingsOne ? words.thingsOne : words.things;
@@ -91,17 +98,17 @@ const Count = /* @__PURE__ */ __name(({ assets, count, words, narrow }) => {
       children: drawn === heard ? drawn : /* @__PURE__ */ jsxDEV(Fragment, { children: [
         /* @__PURE__ */ jsxDEV("span", { "aria-hidden": "true", children: drawn }, void 0, false, {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-          lineNumber: 161,
+          lineNumber: 182,
           columnNumber: 21
         }),
         /* @__PURE__ */ jsxDEV("span", { className: "visually-hidden", children: heard }, void 0, false, {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-          lineNumber: 162,
+          lineNumber: 183,
           columnNumber: 21
         })
       ] }, void 0, true, {
         fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-        lineNumber: 160,
+        lineNumber: 181,
         columnNumber: 17
       })
     },
@@ -109,7 +116,7 @@ const Count = /* @__PURE__ */ __name(({ assets, count, words, narrow }) => {
     false,
     {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-      lineNumber: 154,
+      lineNumber: 175,
       columnNumber: 9
     }
   );
@@ -145,6 +152,13 @@ const searchChips = /* @__PURE__ */ __name(({ assets, search }) => {
     onRemove: /* @__PURE__ */ __name(() => search.onChange(""), "onRemove")
   }] : [];
 }, "searchChips");
+const offeredLayers = /* @__PURE__ */ __name(({ organise, columns, view, downloads = [], downloadsHeld }, haspanel) => ({
+  filters: haspanel,
+  organise: Boolean(organise),
+  columns: Boolean(columns),
+  view: Boolean(view),
+  download: downloads.length > 0 && !downloadsHeld
+}), "offeredLayers");
 const FilterBar = /* @__PURE__ */ __name((props) => {
   const { id, assets, count, onFacets, onPanel, onPreview, scope, favourites, facets = [], search } = props;
   const root = useRef(null);
@@ -152,7 +166,12 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
   const narrow = useNarrow(root, props.narrow);
   const narrowscreen = useNarrowScreen();
   const haspanel = facets.length > 0 || Boolean(props.panelNote);
-  const { layer, setLayer, closeLayer, restored } = useLayer(id, root, props.panelOpen && haspanel ? "filters" : null);
+  const { layer, setLayer, closeLayer, restored } = useLayer(
+    id,
+    root,
+    offeredLayers(props, haspanel),
+    props.panelOpen && haspanel ? "filters" : null
+  );
   const panelopen = layer === "filters";
   const tips = useTips();
   const { searching, openSearch, closeSearch, dropSearch, leaveSearch, keepSearch, escape, button, input } = useSearch(
@@ -170,6 +189,7 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
   const inforce = filterChips(props);
   const chips = [...favouriteChips(props), ...inforce, ...searching ? [] : searchChips(props)];
   const sheet = narrow && narrowscreen && panelopen;
+  const sheethost = useSheetHost(root, sheet);
   const panel = haspanel ? /* @__PURE__ */ jsxDEV(
     FilterPanel,
     {
@@ -191,7 +211,7 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
     false,
     {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-      lineNumber: 261,
+      lineNumber: 304,
       columnNumber: 9
     }
   ) : null;
@@ -209,19 +229,19 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
       children: [
         scope ? /* @__PURE__ */ jsxDEV(Segmented, { ...scope, onPreview }, void 0, false, {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-          lineNumber: 291,
+          lineNumber: 334,
           columnNumber: 22
         }) : null,
         /* @__PURE__ */ jsxDEV("span", { className: "local-groupdist-kit-bar-spacer" }, void 0, false, {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-          lineNumber: 292,
+          lineNumber: 335,
           columnNumber: 13
         }),
         /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-bar-controls", children: [
           /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-bar-cluster", children: [
             /* @__PURE__ */ jsxDEV(Count, { assets, count, words: props.words, narrow }, void 0, false, {
               fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-              lineNumber: 295,
+              lineNumber: 338,
               columnNumber: 21
             }),
             /* @__PURE__ */ jsxDEV(
@@ -246,13 +266,13 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
               false,
               {
                 fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-                lineNumber: 296,
+                lineNumber: 339,
                 columnNumber: 21
               }
             )
           ] }, void 0, true, {
             fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-            lineNumber: 294,
+            lineNumber: 337,
             columnNumber: 17
           }),
           search ? /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-capsule local-groupdist-kit-search", children: /* @__PURE__ */ jsxDEV(
@@ -276,18 +296,18 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
             false,
             {
               fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-              lineNumber: 315,
+              lineNumber: 358,
               columnNumber: 25
             }
           ) }, void 0, false, {
             fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-            lineNumber: 314,
+            lineNumber: 357,
             columnNumber: 21
           }) : null,
-          sheet ? createPortal(panel, root.current?.closest(".modal, dialog") ?? document.body) : panel
+          sheet ? sheethost && createPortal(panel, sheethost) : panel
         ] }, void 0, true, {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-          lineNumber: 293,
+          lineNumber: 336,
           columnNumber: 13
         }),
         /* @__PURE__ */ jsxDEV(
@@ -303,7 +323,7 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
           false,
           {
             fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-            lineNumber: 336,
+            lineNumber: 377,
             columnNumber: 13
           }
         )
@@ -313,7 +333,7 @@ const FilterBar = /* @__PURE__ */ __name((props) => {
     true,
     {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/FilterBar.tsx",
-      lineNumber: 279,
+      lineNumber: 322,
       columnNumber: 9
     }
   );

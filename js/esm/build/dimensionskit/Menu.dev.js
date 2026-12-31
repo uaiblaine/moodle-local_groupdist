@@ -5,7 +5,8 @@ import { Fragment, jsxDEV } from "react/jsx-dev-runtime";
  * The menus a button of the bar opens: actions and groups of choices, or independent on/off choices.
  *
  * One item holds the tab stop, the chosen one until the arrows move it; an opened menu takes the focus on it. The
- * arrows go through every item of every section and wrap; an item with nothing to do is reached and does nothing.
+ * arrows go through every item of every section and wrap; an item with nothing to do is reached and does nothing. A
+ * link to anything but a page of the web is such an item: the addresses come from the surface's data.
  *
  * Generated copy of local_dimensionskit: change it there and run mdl kit sync, never here.
  *
@@ -33,24 +34,31 @@ const menuKeys = /* @__PURE__ */ __name((event) => {
     items[places[event.key]].focus();
   }
 }, "menuKeys");
+const isWebAddress = /* @__PURE__ */ __name((href) => {
+  try {
+    return ["http:", "https:"].includes(new URL(href, document.baseURI).protocol);
+  } catch {
+    return false;
+  }
+}, "isWebAddress");
 const Item = /* @__PURE__ */ __name(({ assets, item, kind, stop, reason, onFocus, onSelect }) => {
   const inside = /* @__PURE__ */ jsxDEV(Fragment, { children: [
     kind === "menuitemcheckbox" ? /* @__PURE__ */ jsxDEV("span", { className: "local-groupdist-kit-box", "aria-hidden": "true", children: /* @__PURE__ */ jsxDEV(Icon, { assets, name: "tick" }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 131,
+      lineNumber: 146,
       columnNumber: 78
     }) }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 131,
+      lineNumber: 146,
       columnNumber: 17
     }) : /* @__PURE__ */ jsxDEV(Icon, { assets, name: item.icon ?? "" }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 132,
+      lineNumber: 147,
       columnNumber: 17
     }),
     /* @__PURE__ */ jsxDEV("span", { className: "local-groupdist-kit-menu-label", children: item.label }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 133,
+      lineNumber: 148,
       columnNumber: 13
     }),
     item.hint ? /* @__PURE__ */ jsxDEV(Fragment, { children: [
@@ -65,29 +73,31 @@ const Item = /* @__PURE__ */ __name(({ assets, item, kind, stop, reason, onFocus
         false,
         {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-          lineNumber: 137,
+          lineNumber: 152,
           columnNumber: 21
         }
       )
     ] }, void 0, true, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 135,
+      lineNumber: 150,
       columnNumber: 17
     }) : null,
     kind === "menuitemradio" ? /* @__PURE__ */ jsxDEV(Icon, { assets, name: "tick", className: "local-groupdist-kit-tick" }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 144,
+      lineNumber: 159,
       columnNumber: 41
     }) : null
   ] }, void 0, true, {
     fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-    lineNumber: 129,
+    lineNumber: 144,
     columnNumber: 9
   });
   const shared = {
     className: "local-groupdist-kit-menu-item" + (item.destructive ? " local-groupdist-kit-menu-item--danger" : ""),
     role: kind,
     tabIndex: stop ? 0 : -1,
+    "aria-disabled": item.disabled ? true : void 0,
+    "aria-describedby": reason,
     onFocus,
     onClick: onSelect
   };
@@ -96,8 +106,6 @@ const Item = /* @__PURE__ */ __name(({ assets, item, kind, stop, reason, onFocus
     {
       type: "button",
       "aria-checked": kind === "menuitem" ? void 0 : Boolean(item.checked),
-      "aria-disabled": item.disabled ? true : void 0,
-      "aria-describedby": reason,
       ...shared,
       children: inside
     },
@@ -105,23 +113,24 @@ const Item = /* @__PURE__ */ __name(({ assets, item, kind, stop, reason, onFocus
     false,
     {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 156,
+      lineNumber: 173,
       columnNumber: 9
     }
   ) : (
     // Core underlines every link of a dark page but those of its own menus, which it knows by this class.
-    /* @__PURE__ */ jsxDEV("a", { href: item.href, ...shared, className: `${shared.className} dropdown-item`, children: inside }, void 0, false, {
+    /* @__PURE__ */ jsxDEV("a", { href: item.disabled ? void 0 : item.href, ...shared, className: `${shared.className} dropdown-item`, children: inside }, void 0, false, {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 167,
+      lineNumber: 182,
       columnNumber: 9
     })
   );
 }, "Item");
-const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections, onSelect }) => {
+const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections: given, onSelect }) => {
   const uid = useId();
   const layer = useRef(null);
   const [visited, setVisited] = useState(null);
   useRoom(layer, open);
+  const sections = given.map((section) => ({ ...section, items: section.items.map((item) => item.href === void 0 || isWebAddress(item.href) ? item : { ...item, disabled: true }) }));
   const items = sections.flatMap((section) => section.items);
   const usable = items.filter((item) => !item.disabled);
   const stop = (items.find((item) => item.key === visited) ?? usable.find((item) => item.checked) ?? usable[0] ?? items[0])?.key;
@@ -154,12 +163,12 @@ const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections, onSel
             children: [
               place > 0 ? /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-menu-sep", role: "separator" }, void 0, false, {
                 fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-                lineNumber: 216,
+                lineNumber: 234,
                 columnNumber: 38
               }) : null,
               section.label ? /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-menu-head", id: head, role: "presentation", children: section.label }, void 0, false, {
                 fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-                lineNumber: 218,
+                lineNumber: 236,
                 columnNumber: 31
               }) : null,
               section.items.map((item) => /* @__PURE__ */ jsxDEV(
@@ -181,13 +190,13 @@ const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections, onSel
                 false,
                 {
                   fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-                  lineNumber: 221,
+                  lineNumber: 239,
                   columnNumber: 29
                 }
               )),
               section.note ? /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-menu-note", id: note, role: "presentation", children: section.note }, void 0, false, {
                 fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-                lineNumber: 237,
+                lineNumber: 255,
                 columnNumber: 31
               }) : null
             ]
@@ -196,7 +205,7 @@ const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections, onSel
           true,
           {
             fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-            lineNumber: 210,
+            lineNumber: 228,
             columnNumber: 21
           }
         );
@@ -206,7 +215,7 @@ const Layer = /* @__PURE__ */ __name(({ assets, id, label, open, sections, onSel
     false,
     {
       fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-      lineNumber: 196,
+      lineNumber: 214,
       columnNumber: 9
     }
   );
@@ -225,7 +234,7 @@ const Menu = /* @__PURE__ */ __name(({ sections, onClose, ...rest }) => /* @__PU
   false,
   {
     fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-    lineNumber: 253,
+    lineNumber: 271,
     columnNumber: 5
   }
 ), "Menu");
@@ -243,7 +252,7 @@ const ChoiceMenu = /* @__PURE__ */ __name(({ groups, actions = [], ...rest }) =>
   false,
   {
     fileName: "public/local/groupdist/js/esm/src/dimensionskit/Menu.tsx",
-    lineNumber: 272,
+    lineNumber: 290,
     columnNumber: 5
   }
 ), "ChoiceMenu");

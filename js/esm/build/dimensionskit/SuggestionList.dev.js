@@ -123,36 +123,46 @@ const SuggestionList = /* @__PURE__ */ __name(({
       role: "listbox",
       "aria-label": label,
       onMouseDown: (event) => event.preventDefault(),
-      children: groups.map(({ name, head, from, list }) => /* @__PURE__ */ jsxDEV("div", { role: "group", "aria-labelledby": `${id}-${name}`, children: [
-        /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-menu-head", id: `${id}-${name}`, role: "presentation", children: head }, void 0, false, {
+      children: groups.map(({ name, head, from, list }) => /* @__PURE__ */ jsxDEV(
+        "div",
+        {
+          role: head ? "group" : "presentation",
+          "aria-labelledby": head ? `${id}-${name}` : void 0,
+          children: [
+            head ? /* @__PURE__ */ jsxDEV("div", { className: "local-groupdist-kit-menu-head", id: `${id}-${name}`, role: "presentation", children: head }, void 0, false, {
+              fileName: "public/local/groupdist/js/esm/src/dimensionskit/SuggestionList.tsx",
+              lineNumber: 152,
+              columnNumber: 27
+            }) : null,
+            list.map((suggestion, place) => /* @__PURE__ */ jsxDEV(
+              Option,
+              {
+                id: `${id}-${from + place}`,
+                suggestion,
+                typed,
+                active: from + place === active,
+                onChoose: () => onChoose(from + place),
+                criterion: criteria[from + place],
+                onPreview
+              },
+              suggestion.key,
+              false,
+              {
+                fileName: "public/local/groupdist/js/esm/src/dimensionskit/SuggestionList.tsx",
+                lineNumber: 155,
+                columnNumber: 25
+              }
+            ))
+          ]
+        },
+        name,
+        true,
+        {
           fileName: "public/local/groupdist/js/esm/src/dimensionskit/SuggestionList.tsx",
-          lineNumber: 147,
-          columnNumber: 21
-        }),
-        list.map((suggestion, place) => /* @__PURE__ */ jsxDEV(
-          Option,
-          {
-            id: `${id}-${from + place}`,
-            suggestion,
-            typed,
-            active: from + place === active,
-            onChoose: () => onChoose(from + place),
-            criterion: criteria[from + place],
-            onPreview
-          },
-          suggestion.key,
-          false,
-          {
-            fileName: "public/local/groupdist/js/esm/src/dimensionskit/SuggestionList.tsx",
-            lineNumber: 149,
-            columnNumber: 25
-          }
-        ))
-      ] }, name, true, {
-        fileName: "public/local/groupdist/js/esm/src/dimensionskit/SuggestionList.tsx",
-        lineNumber: 146,
-        columnNumber: 17
-      }))
+          lineNumber: 146,
+          columnNumber: 17
+        }
+      ))
     },
     void 0,
     false,

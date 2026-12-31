@@ -14,7 +14,8 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * The one open layer of a bar: which it is, and what closes it.
+ * The one open layer of a bar: which it is, and what closes it. A layer the bar no longer offers is closed, not hidden:
+ * it takes no key while it is away and does not open by itself when it is offered again.
  *
  * Generated copy of local_dimensionskit: change it there and run mdl kit sync, never here.
  *
@@ -23,7 +24,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useState} from 'react';
 import type {RefObject} from 'react';
 import {usePress} from './usePress';
 
@@ -45,12 +46,15 @@ export type OpenLayer = {
  *
  * @param {string} id The bar's id.
  * @param {object} root The bar.
+ * @param {object} offered The layers whose button the bar draws and that open for now.
  * @param {string|null} first The layer the bar is first drawn with.
  * @returns {object} The layer and what changes it.
  */
-export const useLayer = (id: string, root: RefObject<HTMLElement | null>, first: LayerName | null = null): OpenLayer => {
+export const useLayer = (id: string, root: RefObject<HTMLElement | null>, offered: Record<LayerName, boolean>,
+        first: LayerName | null = null): OpenLayer => {
     const [layer, setNow] = useState<LayerName | null>(first);
     const [restored, setRestored] = useState(first !== null);
+    const [withdrawn, setWithdrawn] = useState<LayerName | null>(null);
     const layerid = layer === null ? null : `${id}-${layer}`;
     const {afterPress} = usePress('local-groupdist-kit-layer');
 
@@ -64,6 +68,22 @@ export const useLayer = (id: string, root: RefObject<HTMLElement | null>, first:
         setRestored(false);
         setNow(next);
     }, []);
+
+    // While it renders, so the bar is never drawn, nor a key taken, with a layer that has gone.
+    if (layer !== null && !offered[layer]) {
+        setLayer(null);
+        setWithdrawn(layer);
+    }
+    // The keyboard was in it: its button takes it, where the bar still draws one.
+    useLayoutEffect(() => {
+        if (withdrawn !== null) {
+            const gone = `${id}-${withdrawn}`;
+            if (document.getElementById(gone)?.contains(document.activeElement)) {
+                root.current?.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(gone)}"]`)?.focus();
+            }
+            setWithdrawn(null);
+        }
+    }, [id, root, withdrawn]);
 
     /**
      * The open layer's button.

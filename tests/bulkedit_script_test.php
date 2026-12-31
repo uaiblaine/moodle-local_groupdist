@@ -85,12 +85,13 @@ final class bulkedit_script_test extends \advanced_testcase {
         $this->assertStringContainsString('data-scope="all"', $html);
         $this->assertSame([], $this->selected_ids($html));
         // A scope cell counting zero is not drawn, so without a selection there is no scope control.
-        $this->assertStringNotContainsString('data-action="scope"', $html);
-        // Control: with a selection both cells are drawn, each with its count.
+        $this->assertNull($this->bar($html)['scope']);
+        // Control: with a selection both cells are there, each with its count.
         $groups = groups_get_all_groups((int) $course->id);
         $html = $this->render_bulkedit((int) $course->id, [(int) array_key_first($groups)], ['scope' => 'all']);
-        $this->assertStringContainsString('data-action="scope" data-scope="selected"', $html);
-        $this->assertStringContainsString(get_string('scopeall', 'local_groupdist') . ' <small>2</small>', $html);
+        $scope = $this->bar($html)['scope'];
+        $this->assertSame('all', $scope['value']);
+        $this->assertSame(['selected' => 1, 'all' => 2], array_column($scope['cells'], 'count', 'value'));
 
         try {
             $this->render_bulkedit((int) $course->id, [], ['scope' => 'everything']);
@@ -98,6 +99,17 @@ final class bulkedit_script_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('redirecterrordetected', $e->errorcode);
         }
+    }
+
+    /**
+     * The filter bar's data the page shell hands the client.
+     *
+     * @param string $html The page HTML.
+     * @return array The data.
+     */
+    private function bar(string $html): array {
+        $this->assertSame(1, preg_match('/data-bar="([^"]*)"/', $html, $match));
+        return json_decode(html_entity_decode($match[1], ENT_QUOTES), true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**

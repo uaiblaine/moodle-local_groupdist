@@ -515,16 +515,11 @@ final class bulkedit_page_test extends \advanced_testcase {
             explode(',', $context['shown'])
         );
         $this->assertSame($context['defaultkeys'], $context['shown']);
-        $this->assertTrue($context['isdefault']);
         $this->assertFalse($context['idhidden']);
         $hidden = array_column($context['headings'], 'hidden', 'key');
         $this->assertTrue($hidden['picture']);
         $this->assertFalse($hidden[$keys['room'][1]]);
-        $this->assertSame([], array_keys(array_filter(array_column(
-            array_merge(...array_column($context['menugroups'], 'items')),
-            'isnew',
-            'key'
-        ))));
+        $this->assertSame([], array_keys(array_filter(array_column($this->bar($context)['columns']['catalogue'], 'isnew', 'key'))));
     }
 
     /**
@@ -552,7 +547,7 @@ final class bulkedit_page_test extends \advanced_testcase {
             ['group', 'members', $keys['seats'][1], $keys['room'][1], 'picture'],
             explode(',', $context['shown'])
         );
-        $this->assertFalse($context['isdefault']);
+        $this->assertNotSame($context['defaultkeys'], $context['shown']);
         $this->assertTrue($context['idhidden']);
         $this->assertFalse($context['membershidden']);
         $hidden = array_column($context['headings'], 'hidden', 'key');
@@ -572,7 +567,6 @@ final class bulkedit_page_test extends \advanced_testcase {
      * @return void
      */
     public function test_a_field_the_user_has_not_seen_arrives_shown_and_new(): void {
-        global $PAGE;
         $this->resetAfterTest();
         $this->setAdminUser();
         $course = $this->getDataGenerator()->create_course();
@@ -582,26 +576,27 @@ final class bulkedit_page_test extends \advanced_testcase {
 
         $context = $this->page_context($course, [$group]);
 
-        $items = array_column(array_column($context['menugroups'], 'items', 'id')['fields'], null, 'key');
+        $columns = $this->bar($context)['columns'];
+        $items = array_column($columns['catalogue'], null, 'key');
         $this->assertTrue($items[$keys['room'][1]]['isnew']);
-        $this->assertTrue($items[$keys['room'][1]]['checked']);
+        $this->assertContains($keys['room'][1], $columns['shown']);
         $this->assertFalse($items[$keys['location'][1]]['isnew']);
-        $this->assertFalse($items[$keys['location'][1]]['checked']);
+        $this->assertNotContains($keys['location'][1], $columns['shown']);
+        $this->assertSame($columns['shown'], explode(',', $context['shown']));
         $this->assertSame(
             implode(',', [$keys['seats'][0], $keys['location'][0], $keys['room'][0]]),
             $context['knownids']
         );
+    }
 
-        $PAGE->set_url('/local/groupdist/bulkedit.php');
-        $PAGE->set_context(\core\context\course::instance($course->id));
-        $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
-        $this->assertSame(1, preg_match(
-            '/<button[^>]*data-action="togglecol" data-colkey="' . $keys['room'][1] . '"[^>]*>.*?<\/button>/s',
-            $html,
-            $item
-        ));
-        $this->assertStringContainsString('aria-checked="true"', $item[0]);
-        $this->assertStringContainsString('local-groupdist-menu-hint-new', $item[0]);
+    /**
+     * The filter bar's data of a page's context.
+     *
+     * @param array $context The page's context.
+     * @return array The data.
+     */
+    private function bar(array $context): array {
+        return json_decode($context['bar'], true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -960,8 +955,7 @@ final class bulkedit_page_test extends \advanced_testcase {
 
         $context = (new bulkedit_page($course, [$ten, $two, $one]))->export_for_template($PAGE->get_renderer('core'));
         $this->assertSame(implode(',', [$one->id, $two->id, $ten->id]), $context['selectedids']);
-        $this->assertSame(3, $context['selectedcount']);
-        $this->assertSame(3, $context['allcount']);
+        $this->assertSame(['selected' => 3, 'all' => 3], array_column($this->bar($context)['scope']['cells'], 'count', 'value'));
         $this->assertSame('selected', $context['scope']);
 
         $PAGE->set_url('/local/groupdist/bulkedit.php');
@@ -986,12 +980,12 @@ final class bulkedit_page_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
 
-        $keys = array_column($this->page_context($course, [$group])['facets'], 'key');
+        $keys = array_column($this->bar($this->page_context($course, [$group]))['facets'], 'key');
         $this->assertNotContains('grouping', $keys);
         $this->assertContains('picture', $keys);
 
         $this->getDataGenerator()->create_grouping(['courseid' => $course->id]);
-        $this->assertContains('grouping', array_column($this->page_context($course, [$group])['facets'], 'key'));
+        $this->assertContains('grouping', array_column($this->bar($this->page_context($course, [$group]))['facets'], 'key'));
     }
 
     /**
@@ -1015,19 +1009,19 @@ final class bulkedit_page_test extends \advanced_testcase {
         $lab = bulkedit_columns::field_key((int) $this->create_group_field('checkbox', 'lab')->get('id'));
 
         $context = $this->page_context($course, [$group]);
-        $facets = array_column($context['facets'], null, 'key');
+        $facets = array_column($this->bar($context)['facets'], null, 'key');
         $this->assertSame(
             ['seats', 'capacity', 'members', 'visibility', 'grouping', 'picture', 'changes'],
             array_slice(array_keys($facets), 0, 7)
         );
         $this->assertContains('A & B', array_column($facets['grouping']['options'], 'label'));
-        $this->assertTrue($facets['visibility']['multi']);
-        // Groupings are searched however few they are; a short facet is a row of chips.
-        $this->assertCount(3, $facets['grouping']['options']);
-        $this->assertTrue($facets['grouping']['searchable']);
-        $this->assertFalse($facets['members']['searchable']);
-        $this->assertSame(['', '0', '1', '2'], array_column($facets[$shift]['options'], 'value'));
-        $this->assertSame(['', '1', '0'], array_column($facets[$lab]['options'], 'value'));
+        $this->assertSame('multi', $facets['visibility']['kind']);
+        $this->assertSame('single', $facets['grouping']['kind']);
+        // The bar searches them past eight; the number is its own to fill.
+        $this->assertCount(2, $facets['grouping']['options']);
+        $this->assertSame('Search {$a} groupings', $facets['grouping']['find']['label']);
+        $this->assertSame(['0', '1', '2'], array_column($facets[$shift]['options'], 'value'));
+        $this->assertSame(['1', '0'], array_column($facets[$lab]['options'], 'value'));
         // A text field is no facet.
         $this->assertArrayNotHasKey($keys['room'][1], $facets);
         $sortable = array_column($context['headings'], 'sortable', 'key');
@@ -1041,11 +1035,12 @@ final class bulkedit_page_test extends \advanced_testcase {
         $PAGE->set_url('/local/groupdist/bulkedit.php');
         $PAGE->set_context(\core\context\course::instance($course->id));
         $html = $PAGE->get_renderer('core')->render_from_template('local_groupdist/bulkedit', $context);
-        $this->assertStringContainsString('data-region="optionlabel">A &amp; B</span>', $html);
+        // The attribute gives the data back whole: a name plain in it, escaped once on the page.
+        $this->assertSame(1, preg_match('/data-bar="([^"]*)"/', $html, $match));
+        $this->assertSame($context['bar'], html_entity_decode($match[1], ENT_QUOTES));
+        $this->assertStringContainsString('A &amp; B', $match[1]);
         // Columns draws the columns glyph, not the table icon of a View button (D186).
-        $this->assertMatchesRegularExpression('~id="local-groupdist-columnsbutton".*?fa-table-columns~s', $html);
-        $this->assertStringNotContainsString('&amp;amp;', $html);
-        $this->assertStringContainsString('data-region="facetsearch"', $html);
+        $this->assertStringContainsString('fa-table-columns', $this->bar($context)['assets']['icons']['columns']);
     }
 
     /**
@@ -1106,17 +1101,15 @@ final class bulkedit_page_test extends \advanced_testcase {
     /**
      * The shell gives every heading's width: the stored one where the user
      * gave one, else the default, with each column's default and minimum; the
-     * row action keeps its width and carries no minimum. "Reset column widths"
-     * is disabled with nothing stored and offered once a width is (control).
-     * The rendered page escapes the widths and each handle's name once.
+     * row action keeps its width and carries no minimum. The rendered page
+     * escapes the widths and each handle's name once.
      *
      * Changes that must make it fail: reading the stored widths without the
-     * catalogue or without each column's minimum, ignoring them, or a reset
-     * offered with nothing to reset.
+     * catalogue or without each column's minimum, or ignoring them.
      *
      * @return void
      */
-    public function test_the_shell_carries_the_widths_and_the_reset(): void {
+    public function test_the_shell_carries_the_widths(): void {
         global $PAGE;
         $this->resetAfterTest();
         $this->setAdminUser();
@@ -1134,20 +1127,17 @@ final class bulkedit_page_test extends \advanced_testcase {
         $room = $keys['room'][1];
 
         $before = $this->page_context($course, [$group]);
-        $this->assertTrue($before['resetwidthsdisabled']);
         $widths = json_decode($before['widths'], true);
         $this->assertSame(['width' => 280, 'default' => 280, 'min' => 200], $widths['group']);
         $this->assertSame(['width' => 110, 'default' => 110], $widths['actions']);
 
-        // A stored value naming no column of the catalogue leaves nothing to reset.
+        // A stored value naming no column of the catalogue changes no width.
         set_user_preference(bulkedit_widths::PREFERENCE, 'cf999999:200,nosuch:300');
         $forged = $this->page_context($course, [$group]);
-        $this->assertTrue($forged['resetwidthsdisabled']);
         $this->assertSame($before['widths'], $forged['widths']);
 
         set_user_preference(bulkedit_widths::PREFERENCE, "group:90,{$room}:333,cf999999:200");
         $after = $this->page_context($course, [$group]);
-        $this->assertFalse($after['resetwidthsdisabled']);
         $widths = json_decode($after['widths'], true);
         $this->assertSame(['width' => 200, 'default' => 280, 'min' => 200], $widths['group']);
         $this->assertSame(['width' => 333, 'default' => 200, 'min' => 80], $widths[$room]);
@@ -1169,6 +1159,5 @@ final class bulkedit_page_test extends \advanced_testcase {
         $this->assertStringContainsString('aria-label="Resize the Vagas &amp; Lugares column"', $html);
         $this->assertStringNotContainsString('&amp;amp;', $html);
         $this->assertStringContainsString('aria-label="Resize the Group column"', $html);
-        $this->assertMatchesRegularExpression('/data-action="resetwidths"\s+aria-disabled="false"/', $html);
     }
 }

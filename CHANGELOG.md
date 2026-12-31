@@ -225,6 +225,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The bar above the bulk edit table is the family's filter bar, a copy of `local_dimensionskit` written by `mdl kit
+  sync`, in place of the plugin's own. A filter applies as it is pressed, with its count beside it, and *Show N* only
+  closes the panel, which is a sheet on a phone. Every filter in force and the search show as chips, and *Clear all*
+  releases them together. Groupings are searched in a list when there are more than eight. In the *Columns* menu the
+  sets come before the columns. The table still opens, filters, sorts and saves as before, and is there even if the
+  bar cannot be loaded. No database changes (2026100541).
 - Bulk edit: the bar above the table follows the fleet Design System. The scope is a segmented
   control (*Selected* and *All groups*, each with its count, drawn only while groups are selected)
   whose chosen cell sits on a sliding thumb; the result count reads *{n} groups*; *Filters* and

@@ -53,27 +53,19 @@ import Tooltip from 'theme_boost/bootstrap/tooltip';
 import {add as addToast} from 'core/toast';
 import {getString} from 'core/str';
 import {setUserPreference} from 'core_user/repository';
-
-// The gap kept between a floating layer and the viewport's bottom edge, in pixels.
-const LAYERMARGIN = 8;
+import {create as createBar} from 'local_groupdist/bulkedit_bar';
 
 const SELECTORS = {
     REGION: '[data-region="local-groupdist-bulkedit"]',
+    BAR: '[data-region="bar"]',
     TBODY: '[data-region="rows"]',
     GRIDFRAME: '[data-region="gridframe"]',
     ROWS: 'tbody tr[data-groupid]',
     CELL: 'td[data-field]',
     MEMCELL: '[data-region="memcell"]',
     OVERBADGE: '[data-region="overbadge"]',
-    MENUBUTTON: '[data-action="columnsmenu"]',
-    MENUITEM: '.local-groupdist-menu-item',
-    TOGGLECOL: '[data-action="togglecol"]',
-    COLUMNSET: '[data-action="columnset"]',
-    DEFAULTCOLUMNS: '[data-action="defaultcolumns"]',
-    RESETWIDTHS: '[data-action="resetwidths"]',
     TABLE: '[data-region="bulktable"]',
     RESIZE: '.local-groupdist-resize',
-    NEWHINT: '.local-groupdist-menu-hint-new',
     TABLECELLS: 'th[data-colkey], td[data-colkey]',
     EDITGROUP: '[data-action="editgroup"]',
     SAVE: '[data-action="save"]',
@@ -81,7 +73,6 @@ const SELECTORS = {
     DIRTYCOUNT: '[data-region="dirtycount"]',
     TOOLTIPS: '[data-bs-toggle="tooltip"]',
     CELLERROR: '[data-region="cellerror"]',
-    COLUMNMENU: '[data-region="columnmenu"]',
     GNAME: '.local-groupdist-gname',
     WAS: '[data-region="was"]',
     REVEAL: '[data-action="reveal"]',
@@ -89,20 +80,6 @@ const SELECTORS = {
     LOCKPOPOVER: '[data-region="lockpopover"]',
     CLOSELOCK: '[data-action="closelock"]',
     UNAVAILABLE: '[data-region="unavailable"]',
-    SCOPE: '[data-action="scope"]',
-    SEG: '[data-region="scope"]',
-    COUNT: '[data-region="count"]',
-    SEARCHBOX: '[data-region="searchbox"]',
-    SEARCHFIELD: '[data-region="searchfield"]',
-    OPENSEARCH: '[data-action="opensearch"]',
-    SEARCH: '[data-region="search"]',
-    CLEARSEARCH: '[data-action="clearsearch"]',
-    FILTERSBUTTON: '[data-action="filters"]',
-    FILTERCOUNTER: '[data-region="filtercounter"]',
-    PANEL: '[data-region="filterpanel"]',
-    FACET: '.local-groupdist-fpanel-group',
-    FACETOPTION: '[data-action="facetoption"]',
-    CHIPS: '[data-region="chips"]',
     SORTHEADS: 'th[data-sortkey]',
     TABLENOTE: '[data-region="tablenote"]',
     RETRYLOAD: '[data-action="retryload"]',
@@ -159,8 +136,10 @@ const WIDTH_MAX = 800;
 // One press of an arrow key on a resize handle, and how long the keys rest before the width is stored.
 const WIDTH_STEP = 16;
 const WIDTH_SAVE_DELAY = 600;
-// A facet's options listed at once; a longer list is searched.
-const FACET_LIST_MAX = 50;
+// The width under which styles.css draws the rows as cards. A card shows every field, whatever columns were chosen.
+const CARDS = '(max-width: 720px)';
+// How long the search waits for the next letter, in milliseconds.
+const SEARCH_DELAY = 200;
 
 // The tooltips this module created, by element. Bootstrap 4 (Moodle 4.5) has
 // no Tooltip.getInstance(), so this is how one is found again to dispose of it.
@@ -177,8 +156,6 @@ const addTooltip = (element) => {
 
 const state = {
     courseid: 0,
-    // Whether the Filters panel is counting its draft before it shows.
-    panelopening: false,
     // The seats field's cell name, "cf_" and its shortname.
     seatsfield: '',
     /* Keys of the secret columns (the enrolment key, password fields), and of those whose values the rows
@@ -211,15 +188,23 @@ const state = {
     // Whether the rows of the scope on screen failed to load, so the table offers to try again.
     loadfailed: false,
     selectedids: [],
-    // The view: search text, applied filters (facet => value, or a list for a multi facet) and their draft.
+    // The view: the search in force, the text as it is typed, and the filters (facet => list of values).
     search: '',
+    typed: '',
     filters: {},
-    draft: {},
     sort: {key: 'group', type: 'text', dir: 1},
     page: 0,
     pagesize: 50,
-    // The facets of the Filters panel, read from its markup: key => {label, multi, options: Map value => label}.
-    facets: new Map(),
+    // The bar ({@see createBar}), what the server gave it, and its module once it has arrived: the filters' rules are there.
+    bar: null,
+    bardata: null,
+    barmodule: null,
+    // How many groups the search and the filters keep; null while the scope has no rows.
+    total: null,
+    // Keys of the custom fields the user has not seen before this page, until they choose columns.
+    newcolumns: new Set(),
+    // Whether the bar was told there is a width to reset.
+    haswidths: false,
     // The column key of a save field name, for the status line's hidden-column count.
     fieldcols: new Map(),
     collator: null,
@@ -587,6 +572,8 @@ const onCellEdit = async(cell) => {
         syncAvailability(row);
     }
     await refreshChrome();
+    // The bar's "Changes" counts follow the edit; the list keeps its rows until it is filtered again.
+    drawBar();
 };
 
 /**
@@ -640,92 +627,50 @@ const applyRowState = (row) => {
 const matchesSearch = (row) => state.search === '' || fold(row.name).includes(fold(state.search));
 
 /**
- * Whether a row's saved seats meet a Capacity choice; a row without seats meets none.
+ * The groups with unsaved edits and with refused ones, as the bar's facets read them.
  *
- * @param {Object} row The row context.
- * @param {String} chosen "over", "full" or "free".
- * @returns {Boolean} True when it does.
+ * @returns {Object} {dirty, refused}, two sets of ids.
  */
-const matchesCapacity = (row, chosen) => {
-    if (row.seats === '') {
-        return false;
-    }
-    const seats = parseInt(row.seats, 10);
-    if (chosen === 'over') {
-        return row.members > seats;
-    }
-    return chosen === 'full' ? row.members === seats : row.members < seats;
-};
+const editFacts = () => ({dirty: dirtyGroups(), refused: refusedGroups()});
 
 /**
- * Whether a row's saved value of a custom select or check box field is the
- * chosen one ("0" when not set, "1" for a ticked box).
+ * The model rows of the current scope that the search keeps.
  *
- * @param {Object} row The row context.
- * @param {String} key The column key, cf<id>.
- * @param {String} chosen The chosen value.
- * @returns {Boolean} True when it is.
- */
-const matchesField = (row, key, chosen) => {
-    const cell = row.cells.find((item) => item.key === key);
-    if (!cell) {
-        return false;
-    }
-    if (cell.ischeckbox) {
-        return (cell.checked ? '1' : '0') === chosen;
-    }
-    return (cell.value || '0') === chosen;
-};
-
-/**
- * Whether a row passes one facet, on its saved values.
- *
- * @param {Object} row The row context.
- * @param {String} key The facet key.
- * @param {String|Array} chosen The chosen value, or values for a multi facet.
- * @param {Object} facts The groups with unsaved and refused cells: {dirty, refused}.
- * @returns {Boolean} True when it passes.
- */
-const matchesFacet = (row, key, chosen, facts) => {
-    if (chosen === '' || (Array.isArray(chosen) && chosen.length === 0)) {
-        return true;
-    }
-    const id = String(row.groupid);
-    switch (key) {
-        case 'seats':
-            return chosen === 'set' ? row.seats !== '' : row.seats === '';
-        case 'capacity':
-            return matchesCapacity(row, chosen);
-        case 'members':
-            return chosen === 'empty' ? row.members === 0 : row.members > 0;
-        case 'visibility':
-            return chosen.includes(String(row.visibility));
-        case 'grouping':
-            return chosen === 'none' ? row.groupingids.length === 0 : row.groupingids.map(String).includes(chosen);
-        case 'picture':
-            return chosen === 'with' ? row.pictureurl !== '' : row.pictureurl === '';
-        case 'changes':
-            return chosen === 'unsaved' ? facts.dirty.has(id) : facts.refused.has(id);
-        default:
-            return matchesField(row, key, chosen);
-    }
-};
-
-/**
- * The model rows of the current scope that the search and some filters keep.
- *
- * @param {Object} filters The filters, facet => value.
- * @param {String|null} except A facet to leave out (to count its own options).
  * @returns {Array} The row contexts, in the scope's order.
  */
-const filtered = (filters = state.filters, except = null) => {
-    const facts = {dirty: dirtyGroups(), refused: refusedGroups()};
-    const entries = Object.entries(filters).filter(([key]) => key !== except);
-    return (state.scopes[state.scope] || [])
-        .map((id) => state.rows.get(id))
-        .filter((row) => row && matchesSearch(row)
-            && entries.every(([key, chosen]) => matchesFacet(row, key, chosen, facts)));
+const searched = () => (state.scopes[state.scope] || [])
+    .map((id) => state.rows.get(id))
+    .filter((row) => row && matchesSearch(row));
+
+/**
+ * The rows the search and the filters keep. Without the bar's module nothing can be filtered by.
+ *
+ * @returns {Array} The row contexts, in the scope's order.
+ */
+const filtered = () => {
+    const facts = editFacts();
+    return searched().filter((row) => !state.barmodule || state.barmodule.keeps(row, state.filters, facts));
 };
+
+/**
+ * Tell the bar the scope, what is in force, the count and what each filter would keep. While the scope has no rows
+ * its filters carry no counts, which is not a count of zero.
+ */
+const drawBar = () => {
+    const {scope, facets} = state.bardata;
+    const loaded = state.barmodule && state.scopes[state.scope];
+    state.bar.update({
+        scope: scope ? {...scope, value: state.scope} : null,
+        count: {total: state.total},
+        values: state.filters,
+        facets: loaded ? state.barmodule.counted(facets, searched(), state.filters, editFacts()) : facets,
+    });
+};
+
+/**
+ * Tell the bar the text of its search, as it is typed.
+ */
+const drawSearch = () => state.bar.update({search: {...state.bardata.search, value: state.typed}});
 
 /**
  * The saved value a row sorts by in one column.
@@ -895,7 +840,7 @@ const drawSort = () => {
 };
 
 /**
- * Draw the count, the pager and the table's note.
+ * Draw the count, on the bar, the pager and the table's note.
  *
  * @param {Number} total How many rows the search and filters keep.
  * @param {Number} first The index of the page's first row.
@@ -905,8 +850,8 @@ const drawSort = () => {
  */
 const drawCounts = async(total, first, shown, loading) => {
     const region = document.querySelector(SELECTORS.REGION);
-    region.querySelector(SELECTORS.COUNT).textContent = loading ? ''
-        : await getString(total === 1 ? 'countgroupsone' : 'countgroups', 'local_groupdist', total);
+    state.total = loading ? null : total;
+    drawBar();
     const note = region.querySelector(SELECTORS.TABLENOTE);
     note.hidden = !loading && total > 0;
     const failed = loading && state.loadfailed;
@@ -1120,7 +1065,6 @@ const render = async() => {
         restoreFocus(tbody, memo);
         await Promise.all([
             drawCounts(rows.length, first, page.length, !state.scopes[state.scope]),
-            drawChips(),
             refreshChrome(),
             drawSelection(),
         ]);
@@ -1165,7 +1109,30 @@ const sameKeys = (a, b) => {
 };
 
 /**
- * Draw the table's columns and the menu's states from the shown set.
+ * Tell the bar the columns: the catalogue with the shown ones, the sets, and what there is to reset. A field new to
+ * the user says so in place of its own hint. Rows drawn as cards have no columns to choose, so there is no menu then.
+ */
+const drawColumnMenu = () => {
+    const {catalogue, sets} = state.bardata.columns;
+    state.haswidths = state.widths.size > 0;
+    if (window.matchMedia(CARDS).matches) {
+        state.bar.update({columns: null});
+        return;
+    }
+    state.bar.update({columns: {
+        catalogue: catalogue.map((column) => {
+            const isnew = state.newcolumns.has(column.key);
+            return {...column, isnew, hint: isnew ? undefined : column.hint};
+        }),
+        shown: [...state.shown],
+        sets: sets.map((set) => ({name: set.name, label: set.label, active: sameKeys(set.keys, state.shown)})),
+        isDefault: sameKeys(state.defaultkeys, state.shown),
+        hasWidths: state.haswidths,
+    }});
+};
+
+/**
+ * Draw the table's columns, and the Columns menu's states, from the shown set.
  */
 const drawColumns = () => {
     const region = document.querySelector(SELECTORS.REGION);
@@ -1175,16 +1142,7 @@ const drawColumns = () => {
         const chosen = key === 'actions' || key === 'group' || columnShown(key);
         cell.classList.toggle('local-groupdist-colhidden', !chosen);
     });
-    region.querySelectorAll(SELECTORS.TOGGLECOL).forEach((item) => {
-        item.setAttribute('aria-checked', state.shown.has(item.dataset.colkey) ? 'true' : 'false');
-    });
-    region.querySelectorAll(SELECTORS.COLUMNSET).forEach((item) => {
-        item.setAttribute('aria-checked', sameKeys(item.dataset.keys.split(','), state.shown) ? 'true' : 'false');
-    });
-    const reset = region.querySelector(SELECTORS.DEFAULTCOLUMNS);
-    if (reset) {
-        reset.setAttribute('aria-disabled', sameKeys(state.defaultkeys, state.shown) ? 'true' : 'false');
-    }
+    drawColumnMenu();
     // "Group name" adds no column: it swaps the first column's name for its editor.
     region.classList.toggle('local-groupdist-nameedit', columnShown('name'));
     sizeGrid();
@@ -1267,12 +1225,11 @@ const paintWidth = (key) => {
 };
 
 /**
- * "Reset column widths" is offered while a width is the user's.
+ * "Reset column widths" is offered while a width is the user's. A drag comes here at each move: the bar hears of a change only.
  */
 const drawResetWidths = () => {
-    const reset = document.querySelector(SELECTORS.RESETWIDTHS);
-    if (reset) {
-        reset.setAttribute('aria-disabled', state.widths.size ? 'false' : 'true');
+    if (state.haswidths !== state.widths.size > 0) {
+        drawColumnMenu();
     }
 };
 
@@ -1476,9 +1433,9 @@ const readWidths = (table) => {
  */
 const chooseColumns = (keys, isdefault) => {
     state.shown = new Set(keys);
+    state.newcolumns.clear();
     drawColumns();
     refreshChrome().catch(Notification.exception);
-    document.querySelectorAll(SELECTORS.NEWHINT).forEach((hint) => hint.remove());
     const stored = setUserPreference(PREFERENCE, encodeChoice(isdefault));
     // A hidden secret column is forgotten: rows read again meanwhile (after a save) come back without its values.
     [...state.loadedkeys].filter((key) => !state.shown.has(key)).forEach((key) => state.loadedkeys.delete(key));
@@ -1497,148 +1454,15 @@ const chooseColumns = (keys, isdefault) => {
 };
 
 /**
- * Fit a floating layer into the space under its anchor: the room between the layer's own top edge
- * and the viewport's bottom, less a margin, becomes --lgd-layer-max (the stylesheet's max-height
- * reads it). Below a floor the layer keeps that floor and the page scrolls instead.
+ * Draw the table again after what is in force changed: from its first page, the bar told before the rows are drawn.
  *
- * @param {HTMLElement} layer The open panel or menu.
+ * @returns {Promise<void>}
  */
-const fitLayer = (layer) => {
-    if (layer.hidden) {
-        return;
-    }
-    const floor = 16 * parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
-    const room = window.innerHeight - layer.getBoundingClientRect().top - LAYERMARGIN;
-    layer.style.setProperty('--lgd-layer-max', Math.max(room, floor) + 'px');
-};
-
-/**
- * Fit the open Filters panel and Columns menu again, after a resize or a scroll.
- */
-const fitLayers = () => {
-    document.querySelectorAll(SELECTORS.PANEL + ', ' + SELECTORS.COLUMNMENU).forEach(fitLayer);
-};
-
-/**
- * Open or close the Columns menu.
- *
- * @param {Boolean} open Whether to open it.
- * @param {Boolean} refocus Whether a closed menu gives the focus back to its button.
- */
-const setMenuOpen = (open, refocus) => {
-    const button = document.querySelector(SELECTORS.MENUBUTTON);
-    const menu = document.querySelector(SELECTORS.COLUMNMENU);
-    if (!button || !menu || menu.hidden === !open) {
-        return;
-    }
-    menu.hidden = !open;
-    button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) {
-        fitLayer(menu);
-        const first = menu.querySelector(SELECTORS.MENUITEM);
-        if (first) {
-            first.focus();
-        }
-    } else if (refocus) {
-        button.focus();
-    }
-};
-
-/**
- * Keyboard inside the open menu: arrows, Home and End move between the items
- * (disabled ones included, as the Design System's menu does); Escape closes and
- * returns to the button; Tab closes and lets the focus move on.
- *
- * @param {KeyboardEvent} event The key event.
- */
-const onMenuKey = (event) => {
-    const menu = document.querySelector(SELECTORS.COLUMNMENU);
-    const items = [...menu.querySelectorAll(SELECTORS.MENUITEM)];
-    const index = items.indexOf(document.activeElement);
-    let next = null;
-    if (event.key === 'ArrowDown') {
-        next = items[(index + 1) % items.length];
-    } else if (event.key === 'ArrowUp') {
-        next = items[(index - 1 + items.length) % items.length];
-    } else if (event.key === 'Home') {
-        next = items[0];
-    } else if (event.key === 'End') {
-        next = items[items.length - 1];
-    } else if (event.key === 'Escape') {
-        event.preventDefault();
-        setMenuOpen(false, true);
-        return;
-    } else if (event.key === 'Tab') {
-        setMenuOpen(false, false);
-        return;
-    }
-    if (next) {
-        event.preventDefault();
-        next.focus();
-    }
-};
-
-/**
- * Act on a pressed menu item; the menu stays open, as a choice menu does.
- *
- * @param {Element} item The menu item.
- */
-const onMenuItem = (item) => {
-    if (item.getAttribute('aria-disabled') === 'true') {
-        return;
-    }
-    if (item.matches(SELECTORS.TOGGLECOL)) {
-        const keys = new Set(state.shown);
-        if (keys.has(item.dataset.colkey)) {
-            keys.delete(item.dataset.colkey);
-        } else {
-            keys.add(item.dataset.colkey);
-        }
-        chooseColumns([...keys], false);
-    } else if (item.matches(SELECTORS.COLUMNSET)) {
-        chooseColumns(item.dataset.keys.split(','), false);
-    } else if (item.matches(SELECTORS.DEFAULTCOLUMNS)) {
-        chooseColumns(state.defaultkeys, true);
-    } else if (item.matches(SELECTORS.RESETWIDTHS)) {
-        resetWidths();
-    }
-};
-
-/**
- * Slide the scope control's thumb under its chosen cell (D174, D184): one
- * surface that moves by transform, measured from the cells as drawn, so it
- * follows the language and the font. The position is physical (offsetLeft)
- * and set inline, where the stylesheet's RTL pass cannot flip half of it.
- * Without a thumb (no script) the chosen cell carries its own surface.
- */
-const drawThumb = () => {
-    const seg = document.querySelector(SELECTORS.REGION + ' ' + SELECTORS.SEG);
-    const chosen = seg ? seg.querySelector(SELECTORS.SCOPE + '[aria-checked="true"]') : null;
-    if (!chosen) {
-        return;
-    }
-    const thumb = seg.querySelector('.local-groupdist-seg-thumb');
-    // A control that is not laid out (hidden, or not yet sized) measures zero: the cell keeps its own ground then.
-    if (chosen.offsetWidth === 0) {
-        seg.classList.remove('has-thumb');
-        return;
-    }
-    thumb.style.left = '0';
-    thumb.style.width = chosen.offsetWidth + 'px';
-    thumb.style.transform = 'translateX(' + chosen.offsetLeft + 'px)';
-    seg.classList.add('has-thumb');
-};
-
-/**
- * Draw the scope control's choice.
- */
-const drawScope = () => {
-    document.querySelectorAll(SELECTORS.REGION + ' ' + SELECTORS.SCOPE).forEach((item) => {
-        const on = item.dataset.scope === state.scope;
-        item.setAttribute('aria-checked', on ? 'true' : 'false');
-        item.tabIndex = on ? 0 : -1;
-    });
-    drawThumb();
+const applyView = () => {
+    state.page = 0;
+    state.total = state.scopes[state.scope] ? filtered().length : null;
+    drawBar();
+    return render();
 };
 
 /**
@@ -1647,18 +1471,16 @@ const drawScope = () => {
  * When they do not arrive, the control and the table go back to the scope
  * they were on, unless another press chose one meanwhile.
  *
- * @param {Element} button The segment pressed.
+ * @param {String} scope The scope chosen.
  * @returns {Promise<void>}
  */
-const setScope = async(button) => {
-    const scope = button.dataset.scope;
+const setScope = async(scope) => {
     if (scope === state.scope) {
         return;
     }
     const before = {scope: state.scope, page: state.page};
     const press = ++state.scopepress;
     Object.assign(state, {scope, page: 0, loadfailed: false});
-    drawScope();
     if (!state.scopes[scope]) {
         try {
             await drawCounts(0, 0, 0, true);
@@ -1666,13 +1488,12 @@ const setScope = async(button) => {
         } catch (error) {
             if (press === state.scopepress) {
                 Object.assign(state, before, {loadfailed: !state.scopes[before.scope]});
-                drawScope();
                 await render();
             }
             throw error;
         }
     }
-    await render();
+    await applyView();
 };
 
 /**
@@ -1716,78 +1537,6 @@ const retryLoad = () => loadView().finally(() => {
 });
 
 /**
- * Keyboard on a radio group of the page (the scope, a facet of the Filters
- * panel): the arrows move and choose, as a radio group does.
- *
- * @param {KeyboardEvent} event The key event.
- * @param {String} selector The group's radios.
- * @returns {Element|null} The radio chosen, or null when the key was not an arrow.
- */
-const moveRadio = (event, selector) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        return null;
-    }
-    const group = event.target.closest('[role="radiogroup"]');
-    const items = group ? [...group.querySelectorAll(selector)].filter((item) => !item.hidden) : [];
-    const index = items.indexOf(document.activeElement);
-    if (index < 0) {
-        return null;
-    }
-    // The arrows follow the reading direction, as a radio group's do.
-    const rtl = document.dir === 'rtl' && ['ArrowLeft', 'ArrowRight'].includes(event.key);
-    const step = (['ArrowLeft', 'ArrowUp'].includes(event.key) !== rtl) ? -1 : 1;
-    const next = items[(index + step + items.length) % items.length];
-    event.preventDefault();
-    next.focus();
-    return next;
-};
-
-/**
- * Keyboard on the scope control.
- *
- * @param {KeyboardEvent} event The key event.
- */
-const onScopeKey = (event) => {
-    const next = moveRadio(event, SELECTORS.SCOPE);
-    if (next) {
-        setScope(next).catch(Notification.exception);
-    }
-};
-
-/**
- * Open or fold the search field in place (D44). Folding keeps the text: while
- * it is in force it shows as a chip.
- *
- * @param {Boolean} open Whether to open it.
- * @param {Boolean} focus Whether the focus moves: into the field when it opens, to its button when it folds.
- * @returns {Promise<void>}
- */
-const setSearchOpen = (open, focus) => {
-    const region = document.querySelector(SELECTORS.REGION);
-    const box = region.querySelector(SELECTORS.SEARCHBOX);
-    if (box.classList.contains('is-open') !== open) {
-        const field = box.querySelector(SELECTORS.SEARCHFIELD);
-        box.classList.toggle('is-open', open);
-        field.hidden = !open;
-        // Only the user's opening plays the animation: the field the server draws open and the script folds never does.
-        field.classList.toggle('is-opening', open);
-    }
-    if (focus) {
-        box.querySelector(open ? SELECTORS.SEARCH : SELECTORS.OPENSEARCH).focus();
-    }
-    return drawChips();
-};
-
-/**
- * Whether a key press belongs to a field, so a page shortcut leaves it alone.
- *
- * @param {Element} target The element the key was pressed in.
- * @returns {Boolean} True inside a field, an editable element or a dialogue.
- */
-const typingIn = (target) => target.isContentEditable
-    || Boolean(target.closest('input, textarea, select, [role="dialog"], .modal'));
-
-/**
  * Sort by a heading's column; pressing the sorted one again reverses it.
  *
  * @param {Element} head The th element.
@@ -1804,277 +1553,60 @@ const sortBy = (head) => {
 };
 
 /**
- * The active entries of some filters, one per chosen value.
- *
- * @param {Object} filters The filters.
- * @returns {Array} Entries {key, value}.
+ * The text of the search changed: the field says it at once, the table follows when the typing rests.
  */
-const activeEntries = (filters) => Object.entries(filters).flatMap(([key, chosen]) => {
-    const values = Array.isArray(chosen) ? chosen : [chosen];
-    return values.filter((value) => value !== '').map((value) => ({key, value}));
-});
+const onSearch = (() => {
+    let timer = null;
+    let pending = null;
+    return (text) => {
+        state.typed = text;
+        drawSearch();
+        clearTimeout(timer);
+        pending = pending || new Pending('local_groupdist/bulkedit:search');
+        timer = setTimeout(() => {
+            const waiting = pending;
+            pending = null;
+            state.search = state.typed.trim();
+            applyView().catch(Notification.exception).finally(() => waiting.resolve());
+        }, SEARCH_DELAY);
+    };
+})();
 
 /**
- * One chip of the chips row: its text and the button that removes it.
+ * Put some filters in force, in place of the ones there are.
  *
- * @param {String} label The chip's text.
- * @param {String} action The remove button's action.
- * @param {Object} data The remove button's other data attributes.
- * @returns {Promise<Element>} The chip.
+ * @param {Object} filters Facet => list of values.
+ * @returns {Promise<void>}
  */
-const makeChip = async(label, action, data) => {
-    const chip = document.createElement('span');
-    chip.className = 'local-groupdist-chip';
-    const text = document.createElement('span');
-    text.textContent = label;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'local-groupdist-chip-remove';
-    remove.dataset.action = action;
-    Object.assign(remove.dataset, data);
-    remove.setAttribute('aria-label', await getString('chipremove', 'local_groupdist', label));
-    remove.textContent = '×';
-    chip.append(text, remove);
-    return chip;
+const setFilters = (filters) => {
+    state.filters = filters;
+    return applyView();
 };
 
 /**
- * Draw the chips of the applied filters, the search text in force while its
- * field is folded, and the Filters button's badge and name.
+ * Release every filter and the search.
  *
  * @returns {Promise<void>}
  */
-const drawChips = async() => {
-    const region = document.querySelector(SELECTORS.REGION);
-    const holder = region.querySelector(SELECTORS.CHIPS);
-    const entries = activeEntries(state.filters);
-    const counter = region.querySelector(SELECTORS.FILTERCOUNTER);
-    counter.hidden = entries.length === 0;
-    counter.textContent = String(entries.length);
-    // The badge is aria-hidden: the button's name says how many filters are in force.
-    region.querySelector(SELECTORS.FILTERSBUTTON).setAttribute('aria-label', entries.length
-        ? await getString('filtersbuttoncount', 'local_groupdist', entries.length)
-        : await getString('filtersbutton', 'local_groupdist'));
-    const chips = await Promise.all(entries.map(async({key, value}) => {
-        const facet = state.facets.get(key);
-        const label = await getString('chiplabel', 'local_groupdist', {
-            facet: facet ? facet.label : key,
-            value: facet && facet.options.has(value) ? facet.options.get(value) : value,
-        });
-        return makeChip(label, 'removefilter', {facet: key, value});
-    }));
-    if (state.search !== '' && !region.querySelector(SELECTORS.SEARCHBOX).classList.contains('is-open')) {
-        chips.unshift(await makeChip(await getString('chipsearch', 'local_groupdist', state.search), 'removesearch', {}));
-    }
-    if (entries.length >= 2) {
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.className = 'local-groupdist-linkbutton';
-        clear.dataset.action = 'clearallfilters';
-        clear.textContent = await getString('chipsclearall', 'local_groupdist');
-        chips.push(clear);
-    }
-    holder.replaceChildren(...chips);
-    holder.hidden = chips.length === 0;
+const clearAll = () => {
+    state.typed = '';
+    state.search = '';
+    drawSearch();
+    return setFilters({});
 };
 
 /**
- * Take one value out of the applied filters.
- *
- * @param {String} key The facet.
- * @param {String} value The value.
- * @returns {Promise<void>}
+ * What the page does with each press on the bar.
  */
-const removeFilter = (key, value) => {
-    const chosen = state.filters[key];
-    if (Array.isArray(chosen)) {
-        state.filters[key] = chosen.filter((item) => item !== value);
-    } else {
-        delete state.filters[key];
-    }
-    state.page = 0;
-    return render();
-};
-
-/**
- * Whether a panel option is chosen: a radio chip is checked, a toggle or a list row pressed.
- *
- * @param {Element} option The option button.
- * @returns {Boolean} Whether it is chosen.
- */
-const optionOn = (option) => option.getAttribute(option.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed')
-    === 'true';
-
-/**
- * Set the panel's options from the draft.
- */
-const drawDraft = () => {
-    document.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((group) => {
-        const chosen = state.draft[group.dataset.facet];
-        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
-            const value = option.dataset.value;
-            const on = Array.isArray(chosen) ? chosen.includes(value) : (chosen || '') === value;
-            if (option.getAttribute('role') === 'radio') {
-                option.setAttribute('aria-checked', on ? 'true' : 'false');
-                option.tabIndex = on ? 0 : -1;
-            } else {
-                option.setAttribute('aria-pressed', on ? 'true' : 'false');
-            }
-        });
-    });
-};
-
-/**
- * Count, for every option of the panel, how many groups the draft would keep
- * with that option chosen; hide an option that keeps none unless it is chosen,
- * and a list row the facet's search leaves out or that is past the list's
- * length, which the list's note then says. The apply button says how many
- * groups the whole draft keeps.
- *
- * @returns {Promise<void>}
- */
-const countDraft = async() => {
-    const panel = document.querySelector(SELECTORS.PANEL);
-    const facts = {dirty: dirtyGroups(), refused: refusedGroups()};
-    const notes = [];
-    panel.querySelectorAll(SELECTORS.FACET).forEach((group) => {
-        const key = group.dataset.facet;
-        const others = filtered(state.draft, key);
-        const search = group.querySelector('[data-region="facetsearch"]');
-        const query = search ? fold(search.value.trim()) : '';
-        let listed = 0;
-        let left = 0;
-        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
-            const value = option.dataset.value;
-            const count = value === '' ? others.length
-                : others.filter((row) => matchesFacet(row, key, group.dataset.multi === '1' ? [value] : value, facts)).length;
-            const counter = option.querySelector('[data-region="facetcount"]');
-            if (counter) {
-                counter.textContent = String(count);
-            }
-            const label = option.querySelector('[data-region="optionlabel"]').textContent;
-            const searched = value === '' || query === '' || fold(label).includes(query);
-            const on = optionOn(option);
-            const wanted = value === '' || (count > 0 && searched);
-            const show = on || (wanted && listed < FACET_LIST_MAX);
-            option.hidden = !show;
-            if (show && value !== '') {
-                listed++;
-            } else if (!show && wanted) {
-                left++;
-            }
-        });
-        const note = group.querySelector('[data-region="facetnote"]');
-        if (note) {
-            notes.push({note, left, empty: listed === 0 && query !== ''});
-        }
-    });
-    await Promise.all(notes.map(async({note, left, empty}) => {
-        note.hidden = !left && !empty;
-        if (left) {
-            note.textContent = await getString('facetmore', 'local_groupdist', left);
-        } else if (empty) {
-            note.textContent = await getString('facetnomatch', 'local_groupdist');
-        }
-    }));
-    panel.querySelector('[data-region="applyfilters"]').textContent =
-        await getString('filtersshow', 'local_groupdist', filtered(state.draft).length);
-};
-
-/**
- * Open or close the Filters panel. Opening starts a draft from the applied
- * filters and puts the focus on its first option; closing without "Show"
- * discards the draft.
- *
- * @param {Boolean} open Whether to open it.
- * @param {Boolean} refocus Whether a closed panel gives the focus back to its button.
- * @returns {Promise<void>}
- */
-const setPanelOpen = async(open, refocus) => {
-    const region = document.querySelector(SELECTORS.REGION);
-    const panel = region.querySelector(SELECTORS.PANEL);
-    const button = region.querySelector(SELECTORS.FILTERSBUTTON);
-    if (panel.hidden === !open || (open && state.panelopening)) {
-        return;
-    }
-    button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (!open) {
-        panel.hidden = true;
-        if (refocus) {
-            button.focus();
-        }
-        return;
-    }
-    setMenuOpen(false, false);
-    state.draft = JSON.parse(JSON.stringify(state.filters));
-    panel.querySelectorAll('[data-region="facetsearch"]').forEach((search) => {
-        search.value = '';
-    });
-    drawDraft();
-    // The panel stays hidden while it counts: a second press would start a second draft.
-    state.panelopening = true;
-    try {
-        await countDraft();
-    } finally {
-        state.panelopening = false;
-    }
-    panel.hidden = false;
-    fitLayer(panel);
-    const first = [...panel.querySelectorAll('button, input')].find((control) => control.tabIndex >= 0
-        && !control.closest('[hidden]'));
-    if (first) {
-        first.focus();
-    }
-};
-
-/**
- * Record a pressed panel option in the draft. A multi-value facet toggles the
- * value; a single-value one chooses it, and pressing the chosen row of a
- * searched list releases it (the list has no "Any" row).
- *
- * @param {Element} option The option button.
- * @returns {Promise<void>}
- */
-const onDraftOption = (option) => {
-    const group = option.closest(SELECTORS.FACET);
-    const key = group.dataset.facet;
-    const value = option.dataset.value;
-    if (group.dataset.multi === '1') {
-        const values = new Set(state.draft[key] || []);
-        if (values.has(value)) {
-            values.delete(value);
-        } else {
-            values.add(value);
-        }
-        state.draft[key] = [...values];
-    } else if (optionOn(option) && option.getAttribute('role') !== 'radio') {
-        state.draft[key] = '';
-    } else {
-        state.draft[key] = value;
-    }
-    if (!activeEntries({[key]: state.draft[key]}).length) {
-        delete state.draft[key];
-    }
-    drawDraft();
-    return countDraft();
-};
-
-/**
- * Keyboard inside the Filters panel: Escape closes it and returns to its
- * button; the arrows move and choose in a single-value facet.
- *
- * @param {KeyboardEvent} event The key event.
- */
-const onPanelKey = (event) => {
-    if (event.key === 'Escape') {
-        event.preventDefault();
-        setPanelOpen(false, true).catch(Notification.exception);
-        return;
-    }
-    const next = moveRadio(event, SELECTORS.FACETOPTION);
-    if (next) {
-        onDraftOption(next).catch(Notification.exception);
-    }
+const BAR_CALLBACKS = {
+    onScope: (scope) => setScope(scope).catch(Notification.exception),
+    onFacets: (filters) => setFilters(filters).catch(Notification.exception),
+    onClearAll: () => clearAll().catch(Notification.exception),
+    onSearch,
+    onColumns: (keys) => chooseColumns(keys, false),
+    onColumnSet: (name) => chooseColumns(state.bardata.columns.sets.find((set) => set.name === name).keys, false),
+    onDefaultColumns: () => chooseColumns(state.defaultkeys, true),
+    onResetWidths: resetWidths,
 };
 
 /**
@@ -2914,25 +2446,6 @@ const openSettings = async(button) => {
 };
 
 /**
- * Read the Filters panel's facets from its markup: labels for the chips.
- *
- * @param {Element} region The page region.
- */
-const readFacets = (region) => {
-    region.querySelectorAll(SELECTORS.PANEL + ' ' + SELECTORS.FACET).forEach((group) => {
-        const options = new Map();
-        group.querySelectorAll(SELECTORS.FACETOPTION).forEach((option) => {
-            options.set(option.dataset.value, option.querySelector('[data-region="optionlabel"]').textContent.trim());
-        });
-        state.facets.set(group.dataset.facet, {
-            label: group.querySelector('[data-region="facetlabel"]').textContent.trim(),
-            multi: group.dataset.multi === '1',
-            options,
-        });
-    });
-};
-
-/**
  * Act on a press inside the page.
  *
  * @param {Event} event The click event.
@@ -2942,10 +2455,6 @@ const onClick = (event) => {
     const button = target.closest(SELECTORS.EDITGROUP);
     if (button) {
         openSettings(button).catch(Notification.exception);
-    }
-    const item = target.closest(SELECTORS.MENUITEM);
-    if (item) {
-        onMenuItem(item);
     }
     const reveal = target.closest(SELECTORS.REVEAL);
     if (reveal) {
@@ -2959,8 +2468,8 @@ const onClick = (event) => {
     if (!action) {
         return;
     }
-    if (!onViewAction(action) && !onBulkAction(action)) {
-        onFilterAction(action);
+    if (!onViewAction(action)) {
+        onBulkAction(action);
     }
 };
 
@@ -2994,38 +2503,19 @@ const onBulkAction = (action) => {
 };
 
 /**
- * Act on a pressed control of the view: scope, sort, search, pages, status line.
+ * Act on a pressed control of the view: sort, pages, status line.
  *
  * @param {Element} action The pressed element with a data-action.
  * @returns {Boolean} Whether it was one of them.
  */
 const onViewAction = (action) => {
-    const region = document.querySelector(SELECTORS.REGION);
     switch (action.dataset.action) {
-        case 'scope':
-            setScope(action).catch(Notification.exception);
-            return true;
         case 'retryload':
             track('retryload', retryLoad).catch(Notification.exception);
             return true;
         case 'sort':
             sortBy(action.closest('th')).catch(Notification.exception);
             return true;
-        case 'opensearch':
-            setSearchOpen(true, true).catch(Notification.exception);
-            return true;
-        case 'clearsearch':
-        case 'removesearch': {
-            const search = region.querySelector(SELECTORS.SEARCH);
-            search.value = '';
-            region.querySelector(SELECTORS.CLEARSEARCH).hidden = true;
-            state.search = '';
-            state.page = 0;
-            render().catch(Notification.exception);
-            // The eraser keeps the field open; the chip's text is gone with it, so the focus goes to the search button.
-            region.querySelector(action.dataset.action === 'clearsearch' ? SELECTORS.SEARCH : SELECTORS.OPENSEARCH).focus();
-            return true;
-        }
         case 'prevpage':
         case 'nextpage':
             state.page = Math.max(state.page + (action.dataset.action === 'nextpage' ? 1 : -1), 0);
@@ -3036,48 +2526,13 @@ const onViewAction = (action) => {
             drawColumns();
             refreshChrome().catch(Notification.exception);
             return true;
+        case 'showunsaved':
+            // The filter's rule is in the bar's module: a press before it arrives waits for it.
+            track('showunsaved', () => state.bar.ready.then(() => setFilters({...state.filters, changes: ['unsaved']})))
+                .catch(Notification.exception);
+            return true;
     }
     return false;
-};
-
-/**
- * Act on a pressed control of the filters: the panel, its draft, the chips.
- *
- * @param {Element} action The pressed element with a data-action.
- */
-const onFilterAction = (action) => {
-    const region = document.querySelector(SELECTORS.REGION);
-    switch (action.dataset.action) {
-        case 'filters':
-            setPanelOpen(region.querySelector(SELECTORS.PANEL).hidden, true).catch(Notification.exception);
-            break;
-        case 'facetoption':
-            onDraftOption(action).catch(Notification.exception);
-            break;
-        case 'clearfilters':
-            state.draft = {};
-            drawDraft();
-            countDraft().catch(Notification.exception);
-            break;
-        case 'applyfilters':
-            state.filters = state.draft;
-            state.page = 0;
-            setPanelOpen(false, true).then(render).catch(Notification.exception);
-            break;
-        case 'removefilter':
-            removeFilter(action.dataset.facet, action.dataset.value).catch(Notification.exception);
-            break;
-        case 'clearallfilters':
-            state.filters = {};
-            state.page = 0;
-            render().catch(Notification.exception);
-            break;
-        case 'showunsaved':
-            state.filters = {...state.filters, changes: 'unsaved'};
-            state.page = 0;
-            render().catch(Notification.exception);
-            break;
-    }
 };
 
 /**
@@ -3104,92 +2559,20 @@ export const init = async() => {
     state.pagesize = parseInt(region.dataset.pagesize, 10);
     state.collator = makeCollator();
     region.querySelectorAll('th[data-field]').forEach((head) => state.fieldcols.set(head.dataset.field, head.dataset.colkey));
-    readFacets(region);
+    const barelement = region.querySelector(SELECTORS.BAR);
+    state.bardata = JSON.parse(barelement.dataset.bar);
+    state.newcolumns = new Set(state.bardata.columns.catalogue.filter((column) => column.isnew).map((column) => column.key));
+    state.bar = createBar(barelement, state.bardata, BAR_CALLBACKS);
+    state.bar.ready.then((module) => {
+        state.barmodule = module;
+        return drawBar();
+    }).catch(Notification.exception);
+    window.matchMedia(CARDS).addEventListener('change', drawColumnMenu);
 
-    const columnmenu = region.querySelector(SELECTORS.COLUMNMENU);
-    columnmenu.addEventListener('keydown', onMenuKey);
-    region.querySelector(SELECTORS.MENUBUTTON).addEventListener('click', () => setMenuOpen(columnmenu.hidden, false));
-    const panel = region.querySelector(SELECTORS.PANEL);
-    // A press outside a menu, the panel or the popover and its opener closes it.
+    // A press outside the lock popover and its opener closes it.
     document.addEventListener('click', (event) => {
-        if (!event.target.closest(SELECTORS.COLUMNMENU + ', ' + SELECTORS.MENUBUTTON)) {
-            setMenuOpen(false, false);
-        }
-        if (!panel.hidden && event.target.isConnected
-                && !event.target.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
-            setPanelOpen(false, false).then(() => {
-                // A press on nothing that takes the focus leaves it nowhere: give it back to Filters.
-                const active = document.activeElement;
-                if (!active || active === document.body || panel.contains(active)) {
-                    region.querySelector(SELECTORS.FILTERSBUTTON).focus({preventScroll: true});
-                }
-                return undefined;
-            }).catch(Notification.exception);
-        }
         if (state.lock && !event.target.closest(SELECTORS.LOCKPOPOVER + ', ' + SELECTORS.LOCK)) {
             closeLockPopover(false);
-        }
-    });
-    panel.addEventListener('keydown', onPanelKey);
-    // Tabbing out of the panel and its button, to something else on the page, closes it where the focus went.
-    const onPanelFocusOut = (event) => {
-        const next = event.relatedTarget;
-        if (panel.hidden || !next || !document.hasFocus()
-                || next.closest(SELECTORS.PANEL + ', ' + SELECTORS.FILTERSBUTTON)) {
-            return;
-        }
-        setPanelOpen(false, false).catch(Notification.exception);
-    };
-    panel.addEventListener('focusout', onPanelFocusOut);
-    region.querySelector(SELECTORS.FILTERSBUTTON).addEventListener('focusout', onPanelFocusOut);
-    const seg = region.querySelector(SELECTORS.SEG);
-    if (seg) {
-        seg.addEventListener('keydown', onScopeKey);
-        drawThumb();
-        // The platter is measured again whenever it is laid out at another size, not only when the window resizes.
-        if (window.ResizeObserver) {
-            new ResizeObserver(drawThumb).observe(seg);
-        } else {
-            window.addEventListener('resize', drawThumb);
-        }
-        // The cells widen when the theme's font arrives: measure again then.
-        if (document.fonts) {
-            document.fonts.ready.then(drawThumb).catch(Notification.exception);
-        }
-    }
-
-    // The server draws the search field open, so it works without the script; folded here unless it holds a text (D44).
-    const searchbox = region.querySelector(SELECTORS.SEARCHBOX);
-    const searchinput = searchbox.querySelector(SELECTORS.SEARCH);
-    state.search = searchinput.value.trim();
-    searchbox.querySelector(SELECTORS.CLEARSEARCH).hidden = searchinput.value === '';
-    if (state.search === '') {
-        setSearchOpen(false, false).catch(Notification.exception);
-    }
-    searchinput.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-            // The text stays in force, as a chip; the browser would erase it on Escape.
-            event.preventDefault();
-            setSearchOpen(false, true).catch(Notification.exception);
-        }
-    });
-    searchbox.querySelector(SELECTORS.SEARCHFIELD).addEventListener('animationend', (event) => {
-        event.currentTarget.classList.remove('is-opening');
-    });
-    searchbox.addEventListener('focusout', (event) => {
-        // A window that lost the focus (alt-tab, another tab) reports no related target: nothing else took it.
-        if (!document.hasFocus()) {
-            return;
-        }
-        if (searchinput.value === '' && !searchbox.contains(event.relatedTarget)) {
-            setSearchOpen(false, false).catch(Notification.exception);
-        }
-    });
-    document.addEventListener('keydown', (event) => {
-        if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !typingIn(event.target)
-                && document.querySelector(SELECTORS.COLUMNMENU).hidden) {
-            event.preventDefault();
-            setSearchOpen(true, true).catch(Notification.exception);
         }
     });
 
@@ -3212,9 +2595,6 @@ export const init = async() => {
     });
     measureFooter();
     window.addEventListener('resize', measureFooter);
-    // A layer that hangs from the bar is fitted again whenever the room under it changes.
-    window.addEventListener('resize', fitLayers);
-    window.addEventListener('scroll', fitLayers, true);
     watchFrame(region.querySelector(SELECTORS.GRIDFRAME));
 
     const table = region.querySelector(SELECTORS.TABLE);
@@ -3228,8 +2608,6 @@ export const init = async() => {
         }
     });
 
-    let searchtimer = null;
-    let searchpending = null;
     region.addEventListener('input', (event) => {
         if (event.target.closest(SELECTORS.SETDIALOG)) {
             state.setchosen = true;
@@ -3238,21 +2616,6 @@ export const init = async() => {
         const cell = event.target.closest(SELECTORS.CELL);
         if (cell && event.target.matches('input[data-fieldtype]')) {
             onCellEdit(cell).catch(Notification.exception);
-        }
-        if (event.target.matches(SELECTORS.SEARCH)) {
-            region.querySelector(SELECTORS.CLEARSEARCH).hidden = event.target.value === '';
-            clearTimeout(searchtimer);
-            searchpending = searchpending || new Pending('local_groupdist/bulkedit:search');
-            searchtimer = setTimeout(() => {
-                state.search = event.target.value.trim();
-                state.page = 0;
-                const waiting = searchpending;
-                searchpending = null;
-                render().catch(Notification.exception).finally(() => waiting.resolve());
-            }, 200);
-        }
-        if (event.target.matches('[data-region="facetsearch"]')) {
-            countDraft().catch(Notification.exception);
         }
     });
     region.addEventListener('change', (event) => {

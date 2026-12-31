@@ -130,7 +130,8 @@ Select groups under *Participants → Groups* and press **Bulk edit groups**:
 a table of the selected groups (picture, name, ids, member count and every
 group custom field) with inline editing and a dynamic red indicator when a
 group's member count exceeds its seats. The bar above the table switches between the selected groups and all
-groups of the course, searches them by name, and opens a *Filters* panel
+groups of the course, searches them by name, and opens a *Filters* panel, each option with its count and applied as
+it is pressed
 (seats, capacity, members, visibility, grouping, picture, unsaved changes and
 each custom select or check box field); the headings sort the table, which is
 paged 30, 50 or 100 groups at a time, and unsaved edits survive all of it. The

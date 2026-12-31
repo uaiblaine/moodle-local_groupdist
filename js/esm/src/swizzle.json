@@ -1,0 +1,50 @@
+{
+  "dimensionskit/Capsule": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/Chips": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/Counter": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/FilterBar": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/FilterPanel": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/Icon": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/IconButton": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/Menu": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/mount": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/SearchField": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/Segmented": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  },
+  "dimensionskit/SuggestionList": {
+    "eject": "prohibited",
+    "wrap": "prohibited"
+  }
+}

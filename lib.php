@@ -85,9 +85,7 @@ function local_groupdist_restore_group_member(restore_groups_members_structure_s
  * @return array Icon name => Font Awesome classes.
  */
 function local_groupdist_get_fontawesome_icon_map(): array {
-    return [
-        'local_groupdist:columns' => 'fa-table-columns',
-    ];
+    return \local_groupdist\local\dimensionskit\assets::icon_map();
 }
 
 /**

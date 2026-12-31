@@ -86,7 +86,7 @@ audit.php                    Distribution log course report: run list + run
                              detail from the snapshot, both paged, with the
                              two searches and a pinned-group view (gate:
                              auditaccess::require_read)
-bulkedit.php                 Bulk edit page shell (bar, Filters panel, headings,
+bulkedit.php                 Bulk edit page shell (the bar's place and data, headings,
                              pager); ?scope=all needs no selection
                              (gate: access::require_manage_groups)
 lib.php                      local_groupdist_user_preferences() (column prefs)
@@ -153,6 +153,9 @@ classes/
   event/distribution_applied.php One event per applied run (objecttable the run,
                              with restore mappings)
 amd/src/index_button.js      Injected formaction submit button on group/index
+amd/src/bulkedit.js          The bulk edit table: model, editors, saving, dock
+amd/src/bulkedit_bar.js      Fetches and mounts the filter bar on that page
+js/esm/src/bulkeditbar.ts    The bar's entry point and the filters' rule (Jest: js/esm/tests)
 amd/src/preview.js           Preview hydration + lazy load (pages of 5, cap 25)
 amd/src/audit.js             Audit report: debounced live search (the last
                              request is the one drawn), paging bar
@@ -727,18 +730,20 @@ reviews).
   markup inside the page, not `core/modal`: a press outside must close it only
   while it holds no choice. The dock's `bottom` adds core's sticky footer's
   height, measured into `--lgd-footer-h`.
-- **The bulk edit bar is the Design System's filter bar, and its hooks are `data-*`, not
-  classes.** `bulkedit.js` finds the scope (`data-region="scope"`, drawn only while groups are
-  selected, so every listener on it is guarded), the count, Filters (`data-action="filters"`, its
-  name carries the count in force because the badge is `aria-hidden`), Columns, the search box
-  (`data-region="searchbox"`, drawn open by the server and folded by the script: Behat opens it with
-  "Search groups by name" first) and the panel's options (`data-action="facetoption"`, buttons with
-  `aria-checked` in a radio group or `aria-pressed`; there are no inputs to `change`). The panel's
-  draft and "Show N" keep their meaning; a searched list (Groupings always) has no "Any" row, so
-  pressing its chosen row releases it. The panel hangs from the bar, and the chips row is the bar's
-  sibling, so the panel never drops below the chips. The scope's thumb is positioned inline from
-  `offsetLeft` (the RTL pass would flip a stylesheet `left`), and every keyframe move is vertical or a
-  logical margin for the same reason.
+- **The bulk edit bar is a generated copy of `local_dimensionskit`** (`js/esm/src/dimensionskit/`,
+  `classes/local/dimensionskit/`, the `kit_*` strings and the marked block that ends `styles.css`), written by
+  `mdl kit sync` and never edited here: what it lacks is changed in the kit (`dimensionskit_copy_test`).
+  - `bulkedit_page::bar()` writes its data once, in `data-bar`; `bulkedit_bar.js` fetches the bundle and mounts it,
+    and `bulkedit.js` tells it what changed (`drawBar()`, `drawSearch()`, `drawColumnMenu()`) and answers
+    `BAR_CALLBACKS`. The bar keeps no state: a press it is not told of springs back, so `applyView()` tells it before
+    the rows are drawn, and the search field in the same tick as the key.
+  - The filters' rule is one, `keeps()` in `js/esm/src/bulkeditbar.ts`, asked by the table and by the counts
+    (`counted()`), and tested by Jest. A new facet is a case of `valuesOf()` there and an entry of `facets()` in PHP.
+  - Under 720 px `styles.css` draws the rows as cards with every field, so `drawColumnMenu()` takes the columns off the bar.
+  - The bundle arrives on its own. Until it does nothing can be filtered, and one that never does hides the bar and
+    leaves the table whole. A scope without rows gives the facets no counts, which is not zero.
+  - `js/esm/bundle.json` makes `mdl grunt` build one self-contained `bundle.js`; `swizzle.json` keeps every component
+    `prohibited`, and grunt writes a new one as `risky`.
 - **The lock popover has two callers and one home.** `openLockPopover()` serves the table's lock and
   the settings modal's (`local_groupdist/form_lock`, added after each frozen setting by
   `group_settings_form::add_lock_buttons()`, once however often the late definition runs); the modal's

@@ -224,7 +224,6 @@
     --lgd-ink-faint: var(--dimensions-ink-faint, var(--bs-tertiary-color, #8f959e));
     --lgd-hover: var(--dimensions-hover, var(--bs-tertiary-bg, #f8f9fa));
     --lgd-brand-fill: var(--dimensions-brand-fill, var(--bs-primary, var(--primary, #0f6cbf)));
-    --lgd-on-brand-fill: var(--dimensions-on-brand-fill, #fff);
     --lgd-brand-ink: var(--dimensions-brand-ink, var(--bs-primary-text-emphasis, #063056));
     --lgd-danger-ink: var(--dimensions-danger-ink, var(--bs-danger-text-emphasis, #58151c));
     --lgd-surface-alt: var(--dimensions-surface-alt, var(--bs-tertiary-bg, #f8f9fa));
@@ -242,155 +241,15 @@
     --lgd-radius-sm: var(--dimensions-radius-sm, 6px);
     --lgd-radius-lg: var(--dimensions-radius-lg, 12px);
     --lgd-motion-fast: 150ms;
-    --lgd-motion-base: 250ms;
     --lgd-motion-ease: cubic-bezier(0.4, 0, 0.2, 1);
-    /* The height of a control inside the bar's platters and capsules; a finger gets more (filter-bar.md). */
-    --lgd-bar-inner: 2rem;
     --lgd-focus-ring: var(--dimensions-focus-ring, var(--bs-emphasis-color, #000));
     --lgd-focus-width: var(--dimensions-focus-width, 2px);
     --lgd-radius-xs: var(--dimensions-radius-xs, 4px);
     --lgd-radius-md: var(--dimensions-radius-md, 8px);
-    --lgd-elevation-sm: var(--dimensions-elevation-sm, 0 1px 2px rgba(7, 0, 147, 0.08), 0 1px 3px rgba(7, 0, 147, 0.06));
     --lgd-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, 0.1));
     --lgd-shadow: var(--dimensions-shadow, rgba(0, 0, 0, 0.1));
     /* Core's modal backdrop, black at half opacity in both colour modes. */
     --lgd-backdrop: var(--bs-black, #000);
-}
-
-@media (pointer: coarse) {
-    .local-groupdist-bulkedit {
-        --lgd-bar-inner: 2.25rem;
-    }
-}
-
-/* The Columns menu: the Design System's choice menu (menu.md, D113, D127, D183). */
-.local-groupdist-colmenu {
-    position: relative;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu {
-    position: absolute;
-    top: calc(100% + 0.5rem);
-    right: 0;
-    z-index: 20;
-    /* Sized by its widest item, not by the narrow trigger it hangs from, so a hint never squeezes its label (D185). */
-    width: max-content;
-    min-width: 16rem;
-    max-width: 24rem;
-    max-height: var(--lgd-layer-max, 70vh);
-    overflow-y: auto;
-    padding: 4px;
-    border: 1px solid var(--lgd-line);
-    border-radius: var(--lgd-radius-md);
-    background: var(--lgd-surface);
-    box-shadow: var(--lgd-elevation-md);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu[hidden] {
-    display: none;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-head {
-    padding: 6px 8px 2px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-sep {
-    height: 1px;
-    margin: 4px 0;
-    background: var(--lgd-line);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 32px;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: var(--lgd-radius-xs);
-    background: transparent;
-    color: var(--lgd-ink);
-    font-size: 0.875rem;
-    text-align: start;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item:hover {
-    background: var(--lgd-hover);
-    color: var(--lgd-brand-ink);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item:focus-visible {
-    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
-    outline-offset: -2px;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item[aria-checked="true"] {
-    font-weight: 600;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item[aria-disabled="true"],
-.local-groupdist-colmenu .local-groupdist-menu-item[aria-disabled="true"]:hover {
-    background: transparent;
-    color: var(--lgd-ink-faint);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-item > .icon {
-    width: 1rem;
-    height: 1rem;
-    margin: 0;
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-label {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-hint {
-    font-size: 0.75rem;
-    font-weight: 400;
-    color: var(--lgd-ink-muted);
-    white-space: nowrap;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-hint-new {
-    color: var(--lgd-brand-ink);
-    font-weight: 600;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-box {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--lgd-control-line);
-    border-radius: var(--lgd-radius-xs);
-    background: transparent;
-}
-
-.local-groupdist-colmenu .local-groupdist-menu-box .icon {
-    width: 12px;
-    height: 12px;
-    margin: 0;
-    font-size: 12px;
-    opacity: 0;
-}
-
-.local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box {
-    border-color: var(--lgd-brand-fill);
-    background: var(--lgd-brand-fill);
-    color: var(--lgd-on-brand-fill);
-}
-
-.local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box .icon {
-    opacity: 1;
-    color: var(--lgd-on-brand-fill);
 }
 
 /* Read-only core columns. */
@@ -425,27 +284,8 @@
 
 /* Bulk edit on narrow screens: rows become stacked cards. */
 @media (max-width: 720px) {
-    .local-groupdist-bulkedit .local-groupdist-legend,
-    .local-groupdist-bulkedit .local-groupdist-colmenu {
+    .local-groupdist-bulkedit .local-groupdist-legend {
         display: none;
-    }
-
-    /* The panel hangs under the control row at the bar's full width (filter-panel.md, narrow). */
-    .local-groupdist-bulkedit .local-groupdist-fpanel {
-        left: 0;
-        width: auto;
-    }
-
-    .local-groupdist-bulkedit .local-groupdist-search.is-open {
-        flex: 1 1 0;
-    }
-
-    .local-groupdist-bulkedit .local-groupdist-search.is-open .local-groupdist-search-field {
-        flex: 1 1 0;
-    }
-
-    .local-groupdist-bulkedit .local-groupdist-search-input {
-        width: 100%;
     }
 
     .local-groupdist-bulktable,
@@ -1066,25 +906,6 @@
     transition-delay: 0ms;
 }
 
-/* Under its control (a control at the page's top), and anchored at the end near the bar's end edge (D182). */
-.local-groupdist-bulkedit .local-groupdist-tip-below::after {
-    top: calc(100% + 0.5rem);
-    bottom: auto;
-}
-
-.local-groupdist-bulkedit .local-groupdist-tip-below::before {
-    top: calc(100% - 0.125rem);
-    bottom: auto;
-    border-top-color: transparent;
-    border-bottom-color: var(--lgd-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-tip-end::after {
-    right: 0;
-    left: auto;
-    transform: none;
-}
-
 /* The reveal and lock buttons beside a field (icon-button.md, "Beside a field", D179, D180). */
 .local-groupdist-bulkedit .local-groupdist-reveal {
     flex: none;
@@ -1279,289 +1100,39 @@
     color: var(--lgd-ink-muted);
 }
 
-/* The bulk edit filter bar (filter-bar.md): the scope, a spacer, the cluster (the result count and a capsule
-   with Filters and Columns), the search capsule. The Filters panel and the Columns menu hang from it. */
-.local-groupdist-bulkedit .local-groupdist-filterbar {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
+.local-groupdist-bulkedit .local-groupdist-sort:focus-visible,
+.local-groupdist-bulkedit .local-groupdist-linkbutton:focus-visible {
+    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
+    outline-offset: 2px;
+}
+
+/* The filter bar's place (amd/src/bulkedit_bar.js). The family's bar has no margin of its own; the skeleton is its height. */
+.local-groupdist-bulkedit .local-groupdist-filters {
     margin-bottom: 0.75rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-bar-spacer {
-    flex: 1 1 0;
-}
-
-/* The scope (segmented-control.md): a platter of cells, the chosen one on a surface thumb (D174, D184). */
-.local-groupdist-bulkedit .local-groupdist-seg {
-    position: relative;
-    display: inline-flex;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border: 1px solid transparent;
-    border-radius: var(--lgd-radius-lg);
-    background: var(--lgd-surface-inset);
-}
-
-/* Its left, width and transform are set by bulkedit.js from the chosen cell, inline, so the RTL pass leaves
-   the measured position alone. */
-.local-groupdist-bulkedit .local-groupdist-seg-thumb {
-    position: absolute;
-    top: 0.1875rem;
+.local-groupdist-bulkedit .local-groupdist-barskeleton {
     display: none;
-    height: var(--lgd-bar-inner);
-    border-radius: var(--lgd-radius-md);
-    background: var(--lgd-surface);
-    box-shadow: var(--lgd-elevation-sm);
-    pointer-events: none;
+    justify-content: space-between;
+    gap: 0.5rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-seg.has-thumb .local-groupdist-seg-thumb {
-    display: block;
-}
-
-.local-groupdist-bulkedit .local-groupdist-seg-item {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    height: var(--lgd-bar-inner);
-    padding: 0 0.75rem;
-    border: 0;
-    border-radius: var(--lgd-radius-md);
-    background: transparent;
-    color: var(--lgd-ink-muted);
-    font-size: 0.875rem;
-    font-weight: 500;
-    white-space: nowrap;
-}
-
-.local-groupdist-bulkedit .local-groupdist-seg-item[aria-checked="true"] {
-    background: var(--lgd-surface);
-    color: var(--lgd-ink);
-    font-weight: 600;
-    box-shadow: var(--lgd-elevation-sm);
-}
-
-/* With the thumb drawn, it is the chosen cell's ground. */
-.local-groupdist-bulkedit .local-groupdist-seg.has-thumb .local-groupdist-seg-item[aria-checked="true"] {
-    background: transparent;
-    box-shadow: none;
-}
-
-.local-groupdist-bulkedit .local-groupdist-seg-item small,
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt small,
-.local-groupdist-bulkedit .local-groupdist-fpanel-row small {
-    font-size: 0.75rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-bulkedit .local-groupdist-seg-item:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-iconbtn:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-eraser:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-sort:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-linkbutton:focus-visible,
-.local-groupdist-bulkedit .local-groupdist-chip-remove:focus-visible {
-    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
-    outline-offset: 2px;
-}
-
-/* The cluster: the result count on the inset ground, beside the capsule. */
-.local-groupdist-bulkedit .local-groupdist-cluster {
-    display: inline-flex;
-    align-items: center;
-    border-radius: var(--lgd-radius-lg);
-    background: var(--lgd-surface-inset);
-}
-
-.local-groupdist-bulkedit .local-groupdist-count {
-    padding: 0 0.5rem 0 0.75rem;
-    color: var(--lgd-ink-muted);
-    font-size: 0.875rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-
-.local-groupdist-bulkedit .local-groupdist-count:empty {
-    padding: 0;
-}
-
-.local-groupdist-bulkedit .local-groupdist-capsule {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    padding: 0.1875rem;
-    border: 1px solid var(--lgd-line);
-    border-radius: var(--lgd-radius-lg);
-    background: var(--lgd-surface);
-    box-shadow: var(--lgd-elevation-sm);
-}
-
-/* Icon buttons (icon-button.md): at rest ink-muted on nothing; open, brand-tint. */
-.local-groupdist-bulkedit .local-groupdist-iconbtn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.125rem;
-    min-width: var(--lgd-bar-inner);
-    height: var(--lgd-bar-inner);
-    padding: 0 0.375rem;
-    border: 0;
-    border-radius: var(--lgd-radius-md);
-    background: transparent;
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-bulkedit .local-groupdist-iconbtn:hover {
-    background: var(--lgd-surface-alt);
-    color: var(--lgd-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-iconbtn[aria-expanded="true"] {
-    background: var(--lgd-brand-tint);
-    color: var(--lgd-brand-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-iconbtn .icon,
-.local-groupdist-bulkedit .local-groupdist-search-field .icon,
-.local-groupdist-bulkedit .local-groupdist-eraser .icon {
-    margin: 0;
-}
-
-/* The menu's chevron, 12 px, turned while its menu is open. */
-.local-groupdist-bulkedit .local-groupdist-iconbtn .icon + .icon {
-    width: 0.75rem;
-    height: 0.75rem;
-    font-size: 0.75rem;
-}
-
-.local-groupdist-bulkedit .local-groupdist-iconbtn[aria-expanded="true"] .icon + .icon {
-    transform: rotate(180deg);
-}
-
-/* The loud counter on Filters (counter.md): the only round shape on the bar. */
-.local-groupdist-bulkedit .local-groupdist-badge {
-    position: absolute;
-    top: -0.25rem;
-    right: -0.25rem;
-    min-width: 1rem;
-    height: 1rem;
-    padding: 0 0.25rem;
-    border-radius: 50rem;
-    background: var(--lgd-brand-fill);
-    color: var(--lgd-on-brand-fill);
-    font-size: 0.75rem;
-    font-weight: 700;
-    line-height: 1rem;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-}
-
-.local-groupdist-bulkedit .local-groupdist-badge[hidden] {
-    display: none;
-}
-
-/* The search capsule: a button, and the field it opens in place. */
-.local-groupdist-bulkedit .local-groupdist-search.is-open [data-action="opensearch"],
-.local-groupdist-bulkedit .local-groupdist-search-field[hidden] {
-    display: none;
-}
-
-.local-groupdist-bulkedit .local-groupdist-search-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    height: var(--lgd-bar-inner);
-    padding: 0 0.5rem;
-    border-radius: var(--lgd-radius-md);
-    background: var(--lgd-surface-inset);
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-bulkedit .local-groupdist-search-field:focus-within {
-    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
-    outline-offset: 2px;
-}
-
-.local-groupdist-bulkedit .local-groupdist-search-input {
-    width: 190px;
-    min-width: 60px;
-    border: 0;
-    background: transparent;
-    color: var(--lgd-ink);
-    font-size: 0.875rem;
-    outline: 0;
-}
-
-.local-groupdist-bulkedit .local-groupdist-search-input::-webkit-search-cancel-button {
-    display: none;
-}
-
-.local-groupdist-bulkedit .local-groupdist-eraser {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    padding: 0;
-    border: 0;
-    border-radius: var(--lgd-radius-xs);
-    background: transparent;
-    color: var(--lgd-ink-muted);
-}
-
-.local-groupdist-bulkedit .local-groupdist-eraser:hover {
-    background: var(--lgd-surface-alt);
-    color: var(--lgd-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-eraser[hidden] {
-    display: none;
-}
-
-/* The chips of the filters in force and of the search text, on a row of their own after the bar. */
-.local-groupdist-bulkedit .local-groupdist-chips {
+/* Without JavaScript no bar ever takes the skeleton's place. */
+.jsenabled .local-groupdist-bulkedit .local-groupdist-barskeleton {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem;
-    margin: -0.25rem 0 0.75rem;
 }
 
-.local-groupdist-bulkedit .local-groupdist-chips[hidden] {
-    display: none;
+.local-groupdist-bulkedit .local-groupdist-barskeleton > span {
+    width: 12rem;
+    height: 2.5rem;
+    border-radius: var(--lgd-radius-lg);
+    background: var(--lgd-surface-inset);
 }
 
-.local-groupdist-bulkedit .local-groupdist-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    height: 1.75rem;
-    padding: 0 0.375rem 0 0.5rem;
-    border: 1px solid var(--lgd-brand-edge);
-    border-radius: var(--lgd-radius-sm);
-    background: var(--lgd-brand-tint);
-    color: var(--lgd-brand-ink);
-    font-size: 0.8125rem;
-    font-weight: 500;
-}
-
-.local-groupdist-bulkedit .local-groupdist-chip-remove {
-    padding: 0 0.25rem;
-    border: 0;
-    border-radius: var(--lgd-radius-xs);
-    background: transparent;
-    color: var(--lgd-brand-ink);
-    font-size: 1rem;
-    line-height: 1;
+@media (pointer: coarse) {
+    .local-groupdist-bulkedit .local-groupdist-barskeleton > span {
+        height: 2.75rem;
+    }
 }
 
 /* A text button standing alone: no underline, the colour changes on hover. */
@@ -1575,174 +1146,6 @@
 
 .local-groupdist-bulkedit .local-groupdist-linkbutton:hover {
     color: var(--lgd-brand-fill);
-}
-
-/* The Filters panel (filter-panel.md): a popover 22rem wide under the bar's end. */
-.local-groupdist-bulkedit .local-groupdist-fpanel {
-    position: absolute;
-    top: calc(100% + 0.375rem);
-    right: 0;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    width: 22rem;
-    max-width: 100%;
-    max-height: var(--lgd-layer-max, 70vh);
-    border: 1px solid var(--lgd-line);
-    border-radius: var(--lgd-radius-lg);
-    background: var(--lgd-surface);
-    box-shadow: var(--lgd-elevation-md);
-    color: var(--lgd-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel[hidden] {
-    display: none;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-body {
-    padding: 0.75rem;
-    overflow: auto;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-head {
-    padding: 0 0 0.375rem;
-    color: var(--lgd-ink-muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-opts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-    margin-bottom: 0.75rem;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-height: 1.75rem;
-    padding: 0.125rem 0.5rem;
-    border: 1px solid var(--lgd-control-line);
-    border-radius: var(--lgd-radius-sm);
-    background: var(--lgd-surface);
-    color: var(--lgd-ink);
-    font-size: 0.8125rem;
-    font-weight: 500;
-    line-height: 1.25;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt:hover {
-    background: var(--lgd-hover);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt[aria-checked="true"],
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt[aria-pressed="true"] {
-    border-color: var(--lgd-brand-edge);
-    background: var(--lgd-brand-tint);
-    color: var(--lgd-brand-ink);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-opt[hidden],
-.local-groupdist-bulkedit .local-groupdist-fpanel-row[hidden],
-.local-groupdist-bulkedit .local-groupdist-fpanel-note[hidden] {
-    display: none;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-find {
-    margin-bottom: 0.375rem;
-}
-
-/* A searched facet: a list of check rows, the chosen one first. */
-.local-groupdist-bulkedit .local-groupdist-fpanel-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-    max-height: 15rem;
-    margin-bottom: 0.75rem;
-    padding: 0.25rem;
-    overflow: auto;
-    border: 1px solid var(--lgd-line);
-    border-radius: var(--lgd-radius-md);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2rem;
-    padding: 0 0.5rem;
-    border: 0;
-    border-radius: var(--lgd-radius-xs);
-    background: transparent;
-    color: var(--lgd-ink);
-    font-size: 0.8125rem;
-    text-align: start;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row:hover {
-    background: var(--lgd-hover);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row:focus-visible {
-    outline: var(--lgd-focus-width) solid var(--lgd-focus-ring);
-    outline-offset: -2px;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] {
-    order: -1;
-    font-weight: 600;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-rowlabel {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-note {
-    margin: 0.25rem 0.5rem;
-    color: var(--lgd-ink-muted);
-    font-size: 0.75rem;
-}
-
-/* The check box of a list row and of the Columns menu (menu.md): the tick shows on the chosen ones. */
-.local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--lgd-control-line);
-    border-radius: var(--lgd-radius-xs);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box .icon {
-    width: 12px;
-    height: 12px;
-    margin: 0;
-    font-size: 12px;
-    opacity: 0;
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box {
-    border-color: var(--lgd-brand-fill);
-    background: var(--lgd-brand-fill);
-    color: var(--lgd-on-brand-fill);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box .icon {
-    opacity: 1;
-    color: var(--lgd-on-brand-fill);
-}
-
-.local-groupdist-bulkedit .local-groupdist-fpanel-foot {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.75rem;
-    border-top: 1px solid var(--lgd-line);
 }
 
 /* The status line, one line: the unsaved changes (or none) at the start, the legend at the end. */
@@ -1875,19 +1278,6 @@
     }
 }
 
-/* A logical margin, so the move comes from the start side in either direction without the RTL pass. */
-@keyframes local-groupdist-enter-inline {
-    from {
-        opacity: 0;
-        margin-inline-start: -0.25rem;
-    }
-
-    to {
-        opacity: 1;
-        margin-inline-start: 0;
-    }
-}
-
 @keyframes local-groupdist-backdrop-in {
     from {
         opacity: 0;
@@ -1895,16 +1285,6 @@
 
     to {
         opacity: 0.5;
-    }
-}
-
-@keyframes local-groupdist-tick-in {
-    from {
-        transform: scale(0.6);
-    }
-
-    to {
-        transform: none;
     }
 }
 
@@ -1916,70 +1296,15 @@
         transition: opacity var(--lgd-motion-fast) var(--lgd-motion-ease);
     }
 
-    /* The scope's thumb slides under the chosen cell; the cells' ink follows at fast. */
-    .local-groupdist-bulkedit .local-groupdist-seg-thumb {
-        transition: transform var(--lgd-motion-base) var(--lgd-motion-ease), width var(--lgd-motion-base) var(--lgd-motion-ease);
-    }
-
-    .local-groupdist-bulkedit .local-groupdist-seg-item {
-        transition: color var(--lgd-motion-fast) var(--lgd-motion-ease);
-    }
-
     /* Toggles: ground, edge and ink at fast, the open state included. */
-    .local-groupdist-bulkedit .local-groupdist-iconbtn,
-    .local-groupdist-bulkedit .local-groupdist-eraser,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-opt,
     .local-groupdist-bulkedit .local-groupdist-reveal,
     .local-groupdist-bulkedit .local-groupdist-lockbtn,
     .local-groupdist-formlock .local-groupdist-lockbtn,
-    .local-groupdist-bulkedit .local-groupdist-chip-remove,
     .local-groupdist-bulkedit .local-groupdist-linkbutton {
         transition:
             background-color var(--lgd-motion-fast) var(--lgd-motion-ease),
             border-color var(--lgd-motion-fast) var(--lgd-motion-ease),
             color var(--lgd-motion-fast) var(--lgd-motion-ease);
-    }
-
-    /* The open menu's chevron turns. */
-    .local-groupdist-bulkedit .local-groupdist-iconbtn .icon + .icon {
-        transition: transform var(--lgd-motion-base) var(--lgd-motion-ease);
-    }
-
-    /* Rows of a menu or a list: a hover leaves at base and comes in at fast. */
-    .local-groupdist-colmenu .local-groupdist-menu-item,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-row {
-        transition:
-            background-color var(--lgd-motion-base) var(--lgd-motion-ease),
-            color var(--lgd-motion-base) var(--lgd-motion-ease);
-    }
-
-    .local-groupdist-colmenu .local-groupdist-menu-item:hover,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-row:hover {
-        transition-duration: var(--lgd-motion-fast);
-    }
-
-    /* The check box: ground and edge at fast; the tick fades in at fast and grows from 0.6 at base. */
-    .local-groupdist-colmenu .local-groupdist-menu-box,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box {
-        transition:
-            background-color var(--lgd-motion-fast) var(--lgd-motion-ease),
-            border-color var(--lgd-motion-fast) var(--lgd-motion-ease);
-    }
-
-    .local-groupdist-colmenu .local-groupdist-menu-box .icon,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-row .local-groupdist-menu-box .icon {
-        transition: opacity var(--lgd-motion-fast) var(--lgd-motion-ease);
-    }
-
-    .local-groupdist-colmenu [aria-checked="true"] > .local-groupdist-menu-box .icon,
-    .local-groupdist-bulkedit .local-groupdist-fpanel-row[aria-pressed="true"] .local-groupdist-menu-box .icon {
-        animation: local-groupdist-tick-in var(--lgd-motion-base) var(--lgd-motion-ease);
-    }
-
-    /* Openings: a layer comes in from its anchor's side. The menu and the panel hang under the bar. */
-    .local-groupdist-colmenu .local-groupdist-menu,
-    .local-groupdist-bulkedit .local-groupdist-fpanel {
-        animation: local-groupdist-enter-down var(--lgd-motion-fast) var(--lgd-motion-ease);
     }
 
     .local-groupdist-pop {
@@ -1990,11 +1315,6 @@
         animation-name: local-groupdist-enter-up;
     }
 
-    /* The search field opens from its button, at the capsule's start; the script adds is-opening only when the user opens it. */
-    .local-groupdist-bulkedit .local-groupdist-search-field.is-opening {
-        animation: local-groupdist-enter-inline var(--lgd-motion-fast) var(--lgd-motion-ease);
-    }
-
     .local-groupdist-bulkedit .local-groupdist-dialogwrap .local-groupdist-dialog {
         animation: local-groupdist-enter-down var(--lgd-motion-fast) var(--lgd-motion-ease);
     }
@@ -2003,3 +1323,1064 @@
         animation: local-groupdist-backdrop-in var(--lgd-motion-fast) var(--lgd-motion-ease);
     }
 }
+
+/* mdl kit: start. Generated copy of local_dimensionskit: change it there, never here. */
+
+/* The tokens, on the bar, on every layer that can leave it, and on the -root class for a part drawn outside a bar.
+   Each reads the family's name, then Bootstrap's, then a literal, and no rule below holds a colour of its own. */
+.local-groupdist-kit-bar,
+.local-groupdist-kit-menu,
+.local-groupdist-kit-fpanel,
+.local-groupdist-kit-root {
+    --local-groupdist-kit-surface: var(--dimensions-surface, var(--bs-body-bg, #fff));
+    --local-groupdist-kit-surface-alt: var(--dimensions-surface-alt, var(--bs-tertiary-bg, #f8f9fa));
+    --local-groupdist-kit-surface-inset: var(--dimensions-surface-inset, var(--bs-secondary-bg, #e9ecef));
+    --local-groupdist-kit-line: var(--dimensions-line, var(--bs-border-color, #dee2e6));
+    --local-groupdist-kit-control-line: var(--dimensions-control-line, var(--bs-gray-500, #8f959e));
+    --local-groupdist-kit-ink: var(--dimensions-ink, var(--bs-body-color, #1d2125));
+    --local-groupdist-kit-ink-muted: var(--dimensions-ink-muted, var(--bs-secondary-color, rgba(29, 33, 37, .75)));
+    --local-groupdist-kit-ink-faint: var(--dimensions-ink-faint, var(--bs-tertiary-color, rgba(29, 33, 37, .5)));
+    --local-groupdist-kit-brand-fill: var(--dimensions-brand-fill, var(--bs-primary, #0f6cbf));
+    --local-groupdist-kit-on-brand-fill: var(--dimensions-on-brand-fill, #fff);
+    --local-groupdist-kit-brand-ink: var(--dimensions-brand-ink, var(--bs-primary-text-emphasis, #062b4c));
+    --local-groupdist-kit-brand-tint: var(--dimensions-brand-tint, var(--bs-primary-bg-subtle, #cfe2f2));
+    --local-groupdist-kit-brand-edge: var(--dimensions-brand-edge, var(--bs-primary-border-subtle, #9fc4e5));
+    --local-groupdist-kit-favourite: var(--dimensions-favourite, #e8590c);
+    --local-groupdist-kit-danger-ink: var(--dimensions-danger-ink, var(--bs-danger-text-emphasis, #51140d));
+    --local-groupdist-kit-danger-tint: var(--dimensions-danger-tint, var(--bs-danger-bg-subtle, #f4d6d2));
+    --local-groupdist-kit-hover:
+        var(
+            --dimensions-hover,
+            color-mix(in srgb, var(--local-groupdist-kit-brand-tint) 55%, var(--local-groupdist-kit-surface))
+        );
+    --local-groupdist-kit-pressed:
+        var(
+            --dimensions-pressed,
+            color-mix(in srgb, var(--local-groupdist-kit-brand-tint) 85%, var(--local-groupdist-kit-surface))
+        );
+    --local-groupdist-kit-focus-ring: var(--dimensions-focus-ring, var(--bs-emphasis-color, #000));
+    --local-groupdist-kit-focus-width: var(--dimensions-focus-width, 2px);
+    --local-groupdist-kit-radius-xs: var(--dimensions-radius-xs, 4px);
+    --local-groupdist-kit-radius-sm: var(--dimensions-radius-sm, 6px);
+    --local-groupdist-kit-radius-md: var(--dimensions-radius-md, 8px);
+    --local-groupdist-kit-radius-lg: var(--dimensions-radius-lg, 12px);
+    --local-groupdist-kit-radius-xl: var(--dimensions-radius-xl, 16px);
+    --local-groupdist-kit-elevation-sm:
+        var(
+            --dimensions-elevation-sm,
+            0 1px 2px rgba(7, 0, 147, .08),
+            0 1px 3px rgba(7, 0, 147, .06)
+        );
+    --local-groupdist-kit-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(7, 0, 147, .1));
+    --local-groupdist-kit-shadow: var(--dimensions-shadow, rgba(0, 0, 0, .1));
+    --local-groupdist-kit-motion-fast: var(--dimensions-motion-fast, 150ms);
+    --local-groupdist-kit-motion-base: var(--dimensions-motion-base, 250ms);
+    --local-groupdist-kit-motion-ease: var(--dimensions-motion-ease, cubic-bezier(.4, 0, .2, 1));
+    --local-groupdist-kit-bar-inner: 2rem;
+    --local-groupdist-kit-menu-least: min(13.75rem, 100%);
+}
+
+/* The dark mode's shadows, the only values of the kit's own that it must undo. */
+[data-bs-theme="dark"] .local-groupdist-kit-bar,
+[data-bs-theme="dark"] .local-groupdist-kit-menu,
+[data-bs-theme="dark"] .local-groupdist-kit-fpanel,
+[data-bs-theme="dark"] .local-groupdist-kit-root {
+    --local-groupdist-kit-elevation-sm: var(--dimensions-elevation-sm, 0 1px 2px rgba(0, 0, 0, .5));
+    --local-groupdist-kit-elevation-md: var(--dimensions-elevation-md, 0 4px 12px rgba(0, 0, 0, .55));
+    --local-groupdist-kit-shadow: var(--dimensions-shadow, rgba(0, 0, 0, .5));
+}
+
+@media (pointer: coarse) {
+    .local-groupdist-kit-bar,
+    .local-groupdist-kit-menu,
+    .local-groupdist-kit-fpanel,
+    .local-groupdist-kit-root {
+        --local-groupdist-kit-bar-inner: 2.25rem;
+    }
+}
+
+/* An icon as core's renderer wrote it, at the size of the control it is in. The outer element's font size is the
+   icon's size, so a control changes one property and an image icon follows it too. */
+.local-groupdist-kit-icon {
+    display: inline-flex;
+    flex: none;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.local-groupdist-kit-icon .icon {
+    font-size: 1em;
+    height: 1em;
+    margin: 0;
+    padding: 0;
+    width: 1em;
+}
+
+/* The bar. */
+.local-groupdist-kit-bar {
+    align-items: center;
+    color: var(--local-groupdist-kit-ink);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    position: relative;
+}
+
+.local-groupdist-kit-bar-spacer {
+    flex: 1 1 0;
+}
+
+/* The row of controls is the panel's anchor, so the panel hangs under it and never under the chips. */
+.local-groupdist-kit-bar-controls {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+    position: relative;
+}
+
+.local-groupdist-kit-bar-cluster {
+    align-items: center;
+    background: var(--local-groupdist-kit-surface-inset);
+    border-radius: var(--local-groupdist-kit-radius-lg);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    min-height: calc(var(--local-groupdist-kit-bar-inner) + 0.5rem);
+}
+
+.local-groupdist-kit-bar-count {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    padding-block: 0;
+    padding-inline: 0.75rem 0.5rem;
+    white-space: nowrap;
+}
+
+.local-groupdist-kit-bar-count:empty {
+    padding: 0;
+}
+
+.local-groupdist-kit-capsule {
+    align-items: center;
+    background: var(--local-groupdist-kit-surface);
+    border: 1px solid var(--local-groupdist-kit-line);
+    border-radius: var(--local-groupdist-kit-radius-lg);
+    box-shadow: var(--local-groupdist-kit-elevation-sm);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    position: relative;
+}
+
+/* A button and the menu that hangs under it, at its end. */
+.local-groupdist-kit-anchor {
+    display: inline-flex;
+    position: relative;
+}
+
+/* The focus ring of every control the kit draws. */
+.local-groupdist-kit-iconbtn:focus-visible,
+.local-groupdist-kit-seg-cell:focus-visible,
+.local-groupdist-kit-eraser:focus-visible,
+.local-groupdist-kit-chip:focus-visible,
+.local-groupdist-kit-clearall:focus-visible,
+.local-groupdist-kit-fpanel-opt:focus-visible,
+.local-groupdist-kit-search-field:focus-within {
+    outline: var(--local-groupdist-kit-focus-width) solid var(--local-groupdist-kit-focus-ring);
+    outline-offset: 2px;
+}
+
+/* Inwards where the items touch each other, or their container clips. */
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item:focus-visible,
+.local-groupdist-kit-fpanel-row:focus-visible {
+    outline: var(--local-groupdist-kit-focus-width) solid var(--local-groupdist-kit-focus-ring);
+    outline-offset: -2px;
+}
+
+/* Icon button. */
+.local-groupdist-kit-iconbtn {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--local-groupdist-kit-radius-md);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    gap: 0.125rem;
+    height: var(--local-groupdist-kit-bar-inner);
+    justify-content: center;
+    min-width: var(--local-groupdist-kit-bar-inner);
+    padding: 0 0.375rem;
+    position: relative;
+}
+
+.local-groupdist-kit-iconbtn:hover {
+    background: var(--local-groupdist-kit-surface-alt);
+    color: var(--local-groupdist-kit-ink);
+}
+
+.local-groupdist-kit-iconbtn[aria-disabled="true"],
+.local-groupdist-kit-iconbtn[aria-disabled="true"]:hover {
+    background: transparent;
+    color: var(--local-groupdist-kit-ink-faint);
+    cursor: default;
+}
+
+.local-groupdist-kit-iconbtn[aria-pressed="true"],
+.local-groupdist-kit-iconbtn[aria-expanded="true"] {
+    background: var(--local-groupdist-kit-brand-tint);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+/* The star is the only toggle of the capsule. */
+.local-groupdist-kit-iconbtn[aria-pressed="true"] > .local-groupdist-kit-icon {
+    color: var(--local-groupdist-kit-favourite);
+}
+
+.local-groupdist-kit-chevron {
+    font-size: 0.75rem;
+}
+
+/* Counters. */
+.local-groupdist-kit-counter {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.local-groupdist-kit-badge {
+    background: var(--local-groupdist-kit-brand-fill);
+    border-radius: 50rem;
+    color: var(--local-groupdist-kit-on-brand-fill);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    height: 1rem;
+    inset-inline-end: -0.25rem;
+    line-height: 1rem;
+    min-width: 1rem;
+    padding: 0 0.25rem;
+    position: absolute;
+    text-align: center;
+    top: -0.25rem;
+}
+
+.local-groupdist-kit-badge[hidden] {
+    display: none;
+}
+
+/* Tooltip: the balloon over its host with the arrow between them. Never while the host's own layer is open. */
+[data-local-groupdist-kit-tip]::after,
+[data-local-groupdist-kit-tip]::before {
+    inset-inline-start: 50%;
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
+    transform: translateX(-50%);
+}
+
+[data-local-groupdist-kit-tip]::after {
+    background: var(--local-groupdist-kit-ink);
+    border-radius: var(--local-groupdist-kit-radius-sm);
+    bottom: calc(100% + 0.5rem);
+    box-shadow: 0 0.5rem 1rem var(--local-groupdist-kit-shadow);
+    color: var(--local-groupdist-kit-surface);
+    content: attr(data-local-groupdist-kit-tip);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.35;
+    max-width: 16.25rem;
+    padding: 0.35rem 0.55rem;
+    text-align: center;
+    white-space: normal;
+    width: max-content;
+    z-index: 20;
+}
+
+[data-local-groupdist-kit-tip]::before {
+    border: 5px solid transparent;
+    border-top-color: var(--local-groupdist-kit-ink);
+    bottom: calc(100% - 0.125rem);
+    content: "";
+    z-index: 21;
+}
+
+/* A transform does not follow the direction, so the half step back needs its own. */
+.dir-rtl [data-local-groupdist-kit-tip]::after,
+.dir-rtl [data-local-groupdist-kit-tip]::before {
+    transform: translateX(50%);
+}
+
+/* The search ends the bar: its balloons end where their host does, and stay over the bar. */
+.local-groupdist-kit-search [data-local-groupdist-kit-tip]::after,
+.dir-rtl .local-groupdist-kit-search [data-local-groupdist-kit-tip]::after {
+    inset-inline: auto 0;
+    transform: none;
+}
+
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::after,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::before,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::after,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::before {
+    opacity: 1;
+}
+
+/* Escape puts them off, until the reader comes to a button again. */
+.local-groupdist-kit-bar--quiet [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::after,
+.local-groupdist-kit-bar--quiet [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::before,
+.local-groupdist-kit-bar--quiet [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::after,
+.local-groupdist-kit-bar--quiet [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::before {
+    opacity: 0;
+}
+
+/* One balloon at a time: under the pointer, the focused neighbour's goes. */
+.local-groupdist-kit-capsule:hover [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):not(:hover)::after,
+.local-groupdist-kit-capsule:hover [data-local-groupdist-kit-tip]:not([aria-expanded="true"]):not(:hover)::before {
+    opacity: 0;
+}
+
+/* Segmented control. */
+.local-groupdist-kit-seg {
+    background: var(--local-groupdist-kit-surface-inset);
+    border: 1px solid transparent;
+    border-radius: var(--local-groupdist-kit-radius-lg);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    position: relative;
+}
+
+.local-groupdist-kit-seg-cell {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--local-groupdist-kit-radius-md);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    font-size: 0.875rem;
+    font-weight: 500;
+    gap: 0.375rem;
+    min-height: var(--local-groupdist-kit-bar-inner);
+    padding: 0 0.75rem;
+    position: relative;
+}
+
+.local-groupdist-kit-seg-cell[aria-checked="true"] {
+    background: var(--local-groupdist-kit-surface);
+    box-shadow: var(--local-groupdist-kit-elevation-sm);
+    color: var(--local-groupdist-kit-ink);
+    font-weight: 600;
+}
+
+.local-groupdist-kit-seg-thumb {
+    background: var(--local-groupdist-kit-surface);
+    border-radius: var(--local-groupdist-kit-radius-md);
+    box-shadow: var(--local-groupdist-kit-elevation-sm);
+    color: var(--local-groupdist-kit-ink);
+    inset-inline-start: 0;
+    position: absolute;
+    top: 0;
+}
+
+.local-groupdist-kit-seg--thumb .local-groupdist-kit-seg-cell[aria-checked="true"] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--local-groupdist-kit-ink);
+}
+
+/* The search in place. */
+.local-groupdist-kit-search-field {
+    align-items: center;
+    background: var(--local-groupdist-kit-surface-inset);
+    border-radius: var(--local-groupdist-kit-radius-md);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    gap: 0.375rem;
+    height: var(--local-groupdist-kit-bar-inner);
+    padding: 0 0.5rem;
+}
+
+.local-groupdist-kit-search-field .local-groupdist-kit-search-input {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    color: var(--local-groupdist-kit-ink);
+    font-size: 0.875rem;
+    min-width: 60px;
+    outline: none;
+    padding: 0;
+    width: 190px;
+}
+
+/* iOS zooms the page into a field whose text is under 16px, and leaves it zoomed. */
+@media (pointer: coarse) {
+    .local-groupdist-kit-search-field .local-groupdist-kit-search-input,
+    .local-groupdist-kit-fpanel-find .form-control,
+    .local-groupdist-kit-fpanel-find .form-select {
+        font-size: 1rem;
+    }
+}
+
+/* The eraser is the one control that clears. */
+.local-groupdist-kit-search-input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.local-groupdist-kit-eraser {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--local-groupdist-kit-radius-xs);
+    color: var(--local-groupdist-kit-ink-muted);
+    display: inline-flex;
+    flex: none;
+    height: 1.5rem;
+    justify-content: center;
+    margin-inline-end: -0.25rem;
+    padding: 0;
+    position: relative;
+    width: 1.5rem;
+}
+
+.local-groupdist-kit-eraser:hover {
+    background: var(--local-groupdist-kit-surface-alt);
+    color: var(--local-groupdist-kit-ink);
+}
+
+.local-groupdist-kit-spin {
+    border: 2px solid var(--local-groupdist-kit-line);
+    border-radius: 50%;
+    border-top-color: var(--local-groupdist-kit-brand-fill);
+    flex: none;
+    height: 1rem;
+    width: 1rem;
+}
+
+/* The suggestions: the menu's measures under the field, at the bar's end. The focus stays in the field, so the active
+   option wears the ring. */
+.local-groupdist-kit-suggest {
+    background: var(--local-groupdist-kit-surface);
+    border: 1px solid var(--local-groupdist-kit-line);
+    border-radius: var(--local-groupdist-kit-radius-md);
+    box-shadow: var(--local-groupdist-kit-elevation-md);
+    color: var(--local-groupdist-kit-ink);
+    inset-inline-end: 0;
+    max-height: 22rem;
+    min-width: 100%;
+    overflow-y: auto;
+    padding: 0.25rem;
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    width: 20rem;
+    z-index: 21;
+}
+
+.local-groupdist-kit-suggest-option {
+    align-items: center;
+    border-radius: var(--local-groupdist-kit-radius-xs);
+    color: var(--local-groupdist-kit-ink);
+    cursor: pointer;
+    display: flex;
+    font-size: 0.875rem;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+}
+
+.local-groupdist-kit-suggest-option:hover,
+.local-groupdist-kit-suggest-option[aria-selected="true"] {
+    background: var(--local-groupdist-kit-hover);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-suggest-option[aria-selected="true"] {
+    outline: var(--local-groupdist-kit-focus-width) solid var(--local-groupdist-kit-focus-ring);
+    outline-offset: -2px;
+}
+
+.local-groupdist-kit-suggest-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.local-groupdist-kit-suggest-group,
+.local-groupdist-kit-suggest-count {
+    color: var(--local-groupdist-kit-ink-muted);
+    flex: none;
+    font-size: 0.75rem;
+}
+
+.local-groupdist-kit-suggest-group {
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.local-groupdist-kit-suggest-count {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.local-groupdist-kit-suggest-mark {
+    background: var(--local-groupdist-kit-brand-tint);
+    color: var(--local-groupdist-kit-brand-ink);
+    font-weight: 600;
+    padding: 0;
+}
+
+/* Chips. */
+.local-groupdist-kit-chips {
+    align-items: center;
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    min-width: 0;
+}
+
+.local-groupdist-kit-chips[hidden] {
+    display: none;
+}
+
+.local-groupdist-kit-chip {
+    align-items: center;
+    background: var(--local-groupdist-kit-brand-tint);
+    border: 1px solid var(--local-groupdist-kit-brand-edge);
+    border-radius: var(--local-groupdist-kit-radius-sm);
+    color: var(--local-groupdist-kit-brand-ink);
+    display: inline-flex;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    gap: 0.375rem;
+    height: 1.75rem;
+    max-width: 100%;
+    padding-block: 0;
+    padding-inline: 0.5rem 0.375rem;
+}
+
+.local-groupdist-kit-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.local-groupdist-kit-chip .local-groupdist-kit-icon {
+    font-size: 0.75rem;
+}
+
+.local-groupdist-kit-clearall {
+    background: none;
+    border: 0;
+    color: var(--local-groupdist-kit-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding: 0 0.25rem;
+}
+
+.local-groupdist-kit-clearall:hover {
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+/* The layers: a menu under its button, the panel under the row of controls, each at that box's end. */
+.local-groupdist-kit-menu,
+.local-groupdist-kit-fpanel {
+    background: var(--local-groupdist-kit-surface);
+    border: 1px solid var(--local-groupdist-kit-line);
+    box-shadow: var(--local-groupdist-kit-elevation-md);
+    color: var(--local-groupdist-kit-ink);
+    inset-inline-end: 0;
+    max-height: var(--local-groupdist-kit-room, 70vh);
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    z-index: 20;
+}
+
+.local-groupdist-kit-menu[hidden],
+.local-groupdist-kit-fpanel[hidden] {
+    display: none;
+}
+
+/* Menu. */
+.local-groupdist-kit-menu {
+    border-radius: var(--local-groupdist-kit-radius-md);
+    max-width: 24rem;
+    min-width: 13.75rem;
+    overflow-y: auto;
+    padding: 0.25rem;
+    width: max-content;
+}
+
+.local-groupdist-kit-menu-head {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.375rem 0.5rem 0.125rem;
+}
+
+/* No wider than its lines read well: the menu takes the width of its widest item. */
+.local-groupdist-kit-menu-note {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.75rem;
+    max-width: 16rem;
+    padding: 0.375rem 0.5rem;
+}
+
+.local-groupdist-kit-menu-sep {
+    border-top: 1px solid var(--local-groupdist-kit-line);
+    margin: 0.25rem 0;
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--local-groupdist-kit-radius-xs);
+    color: var(--local-groupdist-kit-ink);
+    display: flex;
+    font-size: 0.875rem;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.5rem;
+    text-align: start;
+    text-decoration: none;
+    white-space: normal;
+    width: 100%;
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item[aria-checked="true"] {
+    font-weight: 600;
+}
+
+.local-groupdist-kit-menu-item > .local-groupdist-kit-icon:first-child {
+    color: var(--local-groupdist-kit-ink-muted);
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item:hover {
+    background: var(--local-groupdist-kit-hover);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-menu-item:hover > .local-groupdist-kit-icon:first-child {
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item:active {
+    background: var(--local-groupdist-kit-pressed);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item--danger,
+.local-groupdist-kit-menu-item--danger > .local-groupdist-kit-icon:first-child,
+.local-groupdist-kit-menu-item--danger:hover > .local-groupdist-kit-icon:first-child {
+    color: var(--local-groupdist-kit-danger-ink);
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item--danger:hover {
+    background: var(--local-groupdist-kit-danger-tint);
+    color: var(--local-groupdist-kit-danger-ink);
+}
+
+.local-groupdist-kit-menu .local-groupdist-kit-menu-item[aria-disabled="true"],
+.local-groupdist-kit-menu-item[aria-disabled="true"] > .local-groupdist-kit-icon:first-child {
+    background: transparent;
+    color: var(--local-groupdist-kit-ink-faint);
+    cursor: default;
+}
+
+/* Never narrower than its longest word (no min-width of 0): in a menu held to the screen's width the hint beside it
+   would be drawn over it. */
+.local-groupdist-kit-menu-label {
+    flex: 1 1 auto;
+}
+
+.local-groupdist-kit-fpanel-row > .local-groupdist-kit-fpanel-label {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.local-groupdist-kit-menu-hint {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.local-groupdist-kit-menu-hint--new {
+    color: var(--local-groupdist-kit-brand-ink);
+    font-weight: 600;
+}
+
+.local-groupdist-kit-tick {
+    color: var(--local-groupdist-kit-brand-ink);
+    visibility: hidden;
+}
+
+[aria-checked="true"] > .local-groupdist-kit-tick {
+    visibility: visible;
+}
+
+/* The check box of a choice, in a menu or a searched list. */
+.local-groupdist-kit-box {
+    align-items: center;
+    border: 1px solid var(--local-groupdist-kit-control-line);
+    border-radius: var(--local-groupdist-kit-radius-xs);
+    display: inline-flex;
+    flex: none;
+    height: 1rem;
+    justify-content: center;
+    width: 1rem;
+}
+
+.local-groupdist-kit-box > .local-groupdist-kit-icon {
+    font-size: 0.75rem;
+    opacity: 0;
+}
+
+[aria-checked="true"] > .local-groupdist-kit-box,
+[aria-pressed="true"] > .local-groupdist-kit-box {
+    background: var(--local-groupdist-kit-brand-fill);
+    border-color: var(--local-groupdist-kit-brand-fill);
+    color: var(--local-groupdist-kit-on-brand-fill);
+}
+
+[aria-checked="true"] > .local-groupdist-kit-box > .local-groupdist-kit-icon,
+[aria-pressed="true"] > .local-groupdist-kit-box > .local-groupdist-kit-icon {
+    opacity: 1;
+}
+
+/* Filter panel: the groups scroll, the foot stays in view. */
+.local-groupdist-kit-fpanel {
+    border-radius: var(--local-groupdist-kit-radius-lg);
+    display: flex;
+    flex-direction: column;
+    min-width: 18.75rem;
+    outline: none;
+    width: 24rem;
+}
+
+.local-groupdist-kit-fpanel-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.75rem;
+}
+
+.local-groupdist-kit-fpanel-group {
+    margin-bottom: 0.75rem;
+}
+
+.local-groupdist-kit-fpanel-head {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0 0 0.375rem;
+}
+
+.local-groupdist-kit-fpanel-opts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.local-groupdist-kit-fpanel-opt {
+    align-items: center;
+    background: var(--local-groupdist-kit-surface);
+    border: 1px solid var(--local-groupdist-kit-control-line);
+    border-radius: var(--local-groupdist-kit-radius-sm);
+    color: var(--local-groupdist-kit-ink);
+    display: inline-flex;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    gap: 0.375rem;
+    line-height: 1.25;
+    min-height: 1.75rem;
+    padding: 0.125rem 0.5rem;
+    text-align: start;
+}
+
+.local-groupdist-kit-fpanel-opt[aria-checked="true"],
+.local-groupdist-kit-fpanel-opt[aria-pressed="true"] {
+    background: var(--local-groupdist-kit-brand-tint);
+    border-color: var(--local-groupdist-kit-brand-edge);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-fpanel-find {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.local-groupdist-kit-fpanel-find .form-control {
+    flex: 1 1 10rem;
+    width: auto;
+}
+
+.local-groupdist-kit-fpanel-find .form-select {
+    flex: 0 1 auto;
+    width: auto;
+}
+
+.local-groupdist-kit-fpanel-list {
+    border: 1px solid var(--local-groupdist-kit-line);
+    border-radius: var(--local-groupdist-kit-radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    margin-top: 0.375rem;
+    max-height: 15rem;
+    overflow-y: auto;
+    padding: 0.25rem;
+}
+
+.local-groupdist-kit-fpanel-row {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--local-groupdist-kit-radius-xs);
+    color: var(--local-groupdist-kit-ink);
+    display: flex;
+    flex: none;
+    font-size: 0.8125rem;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0 0.5rem;
+    text-align: start;
+}
+
+.local-groupdist-kit-fpanel-row:hover {
+    background: var(--local-groupdist-kit-hover);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-fpanel-row:active {
+    background: var(--local-groupdist-kit-pressed);
+    color: var(--local-groupdist-kit-brand-ink);
+}
+
+.local-groupdist-kit-fpanel-row[aria-pressed="true"] {
+    font-weight: 600;
+}
+
+.local-groupdist-kit-note {
+    color: var(--local-groupdist-kit-ink-muted);
+    font-size: 0.8125rem;
+    margin: 0.25rem 0;
+}
+
+.local-groupdist-kit-fpanel-foot {
+    border-top: 1px solid var(--local-groupdist-kit-line);
+    display: flex;
+    flex: none;
+    gap: 0.5rem;
+    justify-content: space-between;
+    padding: 0.75rem;
+}
+
+.local-groupdist-kit-fpanel-foot .btn {
+    min-height: 2rem;
+}
+
+/* A reader who asks for more contrast gets edges that stand out. */
+@media (prefers-contrast: more) {
+    .local-groupdist-kit-capsule,
+    .local-groupdist-kit-chip {
+        border-width: 2px;
+    }
+}
+
+/* The narrow step: the controls on a line of their own, then the scope, its cells sharing the width, then the
+   chips. A menu hangs from the controls' end, since under a button near the start it would leave the screen. */
+.local-groupdist-kit-bar--narrow > .local-groupdist-kit-bar-spacer {
+    display: none;
+}
+
+.local-groupdist-kit-bar--narrow > .local-groupdist-kit-bar-controls {
+    flex: 1 0 100%;
+}
+
+.local-groupdist-kit-bar--narrow > .local-groupdist-kit-seg {
+    flex: 1 0 100%;
+    order: 1;
+}
+
+/* An equal share each, but never less than the cell's words: in a side column a third of the line is too little. */
+.local-groupdist-kit-bar--narrow > .local-groupdist-kit-seg > .local-groupdist-kit-seg-cell {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: min-content;
+    padding: 0 0.375rem;
+}
+
+.local-groupdist-kit-bar--narrow > .local-groupdist-kit-chips {
+    order: 2;
+}
+
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-capsule,
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-anchor {
+    position: static;
+}
+
+/* At least its usual width, or the line's in a column narrower than that: a minimum wins over a maximum. */
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-menu {
+    max-width: 100%;
+    min-width: var(--local-groupdist-kit-menu-least);
+}
+
+/* The line's width, which in a side column is less than the list's and the panel's own. */
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-suggest {
+    width: auto;
+}
+
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-fpanel {
+    min-width: 100%;
+    width: 100%;
+}
+
+.local-groupdist-kit-bar--narrow.local-groupdist-kit-bar--searching .local-groupdist-kit-bar-cluster {
+    display: none;
+}
+
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-search-field,
+.local-groupdist-kit-bar--narrow.local-groupdist-kit-bar--searching .local-groupdist-kit-search {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.local-groupdist-kit-bar--narrow .local-groupdist-kit-search-field .local-groupdist-kit-search-input {
+    flex: 1 1 auto;
+    width: auto;
+}
+
+.local-groupdist-kit-fpanel--sheet {
+    border-radius: var(--local-groupdist-kit-radius-xl) var(--local-groupdist-kit-radius-xl) 0 0;
+    bottom: 0;
+    inset-inline: 0;
+    max-height: 80vh;
+    min-width: 0;
+    position: fixed;
+    top: auto;
+    width: auto;
+    z-index: 1050;
+}
+
+/* Motion: a toggle changes at fast, a hover arrives at fast and leaves at base, a layer enters from its button's
+   side and closes at once. */
+@media (prefers-reduced-motion: no-preference) {
+    .local-groupdist-kit-iconbtn,
+    .local-groupdist-kit-eraser,
+    .local-groupdist-kit-seg-cell,
+    .local-groupdist-kit-chip,
+    .local-groupdist-kit-clearall,
+    .local-groupdist-kit-fpanel-opt,
+    .local-groupdist-kit-box {
+        transition:
+            background-color var(--local-groupdist-kit-motion-fast) var(--local-groupdist-kit-motion-ease),
+            border-color var(--local-groupdist-kit-motion-fast) var(--local-groupdist-kit-motion-ease),
+            color var(--local-groupdist-kit-motion-fast) var(--local-groupdist-kit-motion-ease);
+    }
+
+    .local-groupdist-kit-menu .local-groupdist-kit-menu-item,
+    .local-groupdist-kit-menu-item > .local-groupdist-kit-icon:first-child,
+    .local-groupdist-kit-fpanel-row {
+        transition:
+            background-color var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease),
+            color var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease),
+            transform var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease);
+    }
+
+    .local-groupdist-kit-menu .local-groupdist-kit-menu-item:hover,
+    .local-groupdist-kit-menu-item:hover > .local-groupdist-kit-icon:first-child,
+    .local-groupdist-kit-fpanel-row:hover {
+        transition-duration: var(--local-groupdist-kit-motion-fast);
+    }
+
+    .local-groupdist-kit-menu-item:not([aria-disabled="true"]):hover > .local-groupdist-kit-icon:first-child {
+        transform: translateX(0.125rem);
+    }
+
+    .dir-rtl .local-groupdist-kit-menu-item:not([aria-disabled="true"]):hover > .local-groupdist-kit-icon:first-child {
+        transform: translateX(-0.125rem);
+    }
+
+    .local-groupdist-kit-chevron {
+        transition: transform var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease);
+    }
+
+    .local-groupdist-kit-box > .local-groupdist-kit-icon {
+        transform: scale(.6);
+        transition:
+            opacity var(--local-groupdist-kit-motion-fast) var(--local-groupdist-kit-motion-ease),
+            transform var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease);
+    }
+
+    [aria-checked="true"] > .local-groupdist-kit-box > .local-groupdist-kit-icon,
+    [aria-pressed="true"] > .local-groupdist-kit-box > .local-groupdist-kit-icon {
+        transform: none;
+    }
+
+    .local-groupdist-kit-seg-thumb {
+        transition: transform var(--local-groupdist-kit-motion-base) var(--local-groupdist-kit-motion-ease);
+    }
+
+    [data-local-groupdist-kit-tip]::after,
+    [data-local-groupdist-kit-tip]::before {
+        transition: opacity var(--local-groupdist-kit-motion-fast) ease;
+    }
+
+    .local-groupdist-kit-menu:not([hidden]),
+    .local-groupdist-kit-fpanel:not([hidden]),
+    .local-groupdist-kit-search-field {
+        animation: local-groupdist-kit-enter var(--local-groupdist-kit-motion-fast) var(--local-groupdist-kit-motion-ease);
+    }
+
+    .local-groupdist-kit-fpanel--sheet:not([hidden]) {
+        animation-name: local-groupdist-kit-rise;
+    }
+
+    .local-groupdist-kit-spin {
+        animation: local-groupdist-kit-spin 700ms linear infinite;
+    }
+}
+
+/* The rest before a tooltip shows is not motion: it holds with less motion too. */
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::after,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):hover::before,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::after,
+[data-local-groupdist-kit-tip]:not([aria-expanded="true"]):focus-visible::before {
+    transition-delay: 100ms;
+}
+
+.local-groupdist-kit-iconbtn[aria-expanded="true"] > .local-groupdist-kit-chevron {
+    transform: rotate(180deg);
+}
+
+@keyframes local-groupdist-kit-enter {
+    from {
+        opacity: 0;
+        transform: translateY(-0.25rem);
+    }
+}
+
+@keyframes local-groupdist-kit-rise {
+    from {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+}
+
+@keyframes local-groupdist-kit-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* mdl kit: end. */

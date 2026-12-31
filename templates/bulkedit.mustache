@@ -22,8 +22,7 @@
     model, runs the search, the filters, the sort and the paging over it, and
     draws the current page through local_groupdist/bulkedit_rows. Unsaved
     edits live in the model and are drawn again on every page. The shell holds
-    the bar (scope, count, Filters, Columns, search), the active filters'
-    chips, the Filters panel, the status line, the heading row (sortable
+    the filter bar's place and data, the status line, the heading row (sortable
     headings, the page's selection box), the bulk dock with its "Set a
     value..." dialog, the pager and the lock popover. Every column is drawn, the
     ones the user hides with local-groupdist-colhidden, so a choice takes
@@ -37,17 +36,13 @@
     Context variables required for this template:
     * courseid - course id
     * scope - the scope the page opens with: selected or all
-    * isall - whether that is "all"
     * selectedids - comma-separated ids of the selected groups
-    * selectedcount, hasselected - how many groups are selected, and whether any
-    * allcount - how many groups "All groups" lists
     * pagesize, pagesizes - the page size, and the offered ones (size, selected)
     * legendnoseatslabel, legendoverlabel - the two legend texts, built from the stored display name
       of the seats field
     * seatsshortname - shortname of the seats field
     * shown - comma-separated keys of the columns shown
     * defaultkeys - comma-separated keys of the default columns
-    * isdefault - whether the default columns are in force
     * knownids - comma-separated ids of every group custom field
     * sesskey - session key
     * idhidden, membershidden - whether ID number and Members are hidden
@@ -58,16 +53,11 @@
       shows, whose values this page holds
     * widths - JSON of column key => width, default and min (in pixels); the row
       action's carries no min, as it is neither resized nor stored
-    * resetwidthsdisabled - whether no width is stored, so "Reset column widths" has nothing to do
     * resizegroup, resizeidnumber, resizemembers - the resize handles' names of the three first headings
     * lockpopover - the lock popover's modes: value, label, description
     * headings - array of key/label/field/hidden/sortable/sorttype/resizelabel, the columns after Members
-    * facets - the Filters panel's facets: key, label, multi, searchable (a search
-      above a list of check rows, with no "Any" row) and options (value, label, isany)
-    * menugroups - the Columns menu's groups of check boxes, the core columns
-      then the custom fields: id, heading and items (key, label, checked,
-      fixed, readonly, isnew)
-    * sets, hassets - array of key/label/keys/checked, the column sets
+    * bar - JSON of the filter bar's data: the kit's words and icons, the scope (null with no group
+      selected), the filters, the columns' catalogue and sets, and the search
     * bulkfields - the fields "Set a value..." offers, the columns the user edits
       in place: key, label, field (the save's name), secret (an editor only while
       the page holds the column's values)
@@ -76,11 +66,7 @@
     {
         "courseid": 2,
         "scope": "selected",
-        "isall": false,
         "selectedids": "5,6",
-        "selectedcount": 2,
-        "hasselected": true,
-        "allcount": 12,
         "pagesize": 50,
         "pagesizes": [{"size": 30, "selected": false}, {"size": 50, "selected": true}, {"size": 100, "selected": false}],
         "legendnoseatslabel": "\"Seats\" not set",
@@ -88,7 +74,6 @@
         "seatsshortname": "groupdist_seats",
         "shown": "group,idnumber,members,cf4",
         "defaultkeys": "group,idnumber,members,cf4",
-        "isdefault": true,
         "knownids": "4",
         "sesskey": "abc",
         "idhidden": false,
@@ -97,7 +82,6 @@
         "secretkeys": "enrolmentkey,cf7",
         "loadedkeys": "",
         "widths": "{}",
-        "resetwidthsdisabled": false,
         "resizegroup": "Resize the Group column",
         "resizeidnumber": "Resize the ID number column",
         "resizemembers": "Resize the Members column",
@@ -110,35 +94,7 @@
             {"key": "picture", "label": "Picture", "field": "core_picture", "hidden": true, "sortable": false,
              "sorttype": "", "resizelabel": "Resize the Picture column"}
         ],
-        "facets": [
-            {"key": "members", "label": "Members", "multi": false, "searchable": false, "options": [
-                {"value": "", "label": "Any", "isany": true},
-                {"value": "empty", "label": "Empty", "isany": false}
-            ]},
-            {"key": "visibility", "label": "Visibility", "multi": true, "searchable": false, "options": [
-                {"value": "0", "label": "Visible", "isany": false}
-            ]},
-            {"key": "grouping", "label": "Groupings", "multi": false, "searchable": true, "searchlabel": "Search 2 groupings", "options": [
-                {"value": "", "label": "Any", "isany": true},
-                {"value": "none", "label": "No grouping", "isany": false},
-                {"value": "3", "label": "Morning & evening", "isany": false}
-            ]}
-        ],
-        "menugroups": [
-            {"id": "core", "heading": "Group", "items": [
-                {"key": "group", "label": "Group", "checked": true, "fixed": true, "readonly": false, "isnew": false},
-                {"key": "name", "label": "Group name", "checked": true, "fixed": false, "readonly": false, "isnew": false,
-                 "isname": true}
-            ]},
-            {"id": "fields", "heading": "Custom fields", "items": [
-                {"key": "cf4", "label": "Seats", "checked": true, "fixed": true, "readonly": false, "isnew": false},
-                {"key": "cf7", "label": "Room & lab", "checked": true, "fixed": false, "readonly": false, "isnew": true}
-            ]}
-        ],
-        "sets": [
-            {"key": "access", "label": "Access", "keys": "group,cf4,visibility", "checked": false}
-        ],
-        "hassets": true,
+        "bar": "{}",
         "bulkfields": [
             {"key": "cf4", "label": "Seats", "field": "cf_groupdist_seats", "secret": false},
             {"key": "enrolmentkey", "label": "Enrolment key", "field": "core_enrolmentkey", "secret": true}
@@ -157,180 +113,12 @@
     <p class="small text-muted">{{#str}} bulkeditfootnote, local_groupdist {{/str}}</p>
 
     {{!
-        The Design System's filter bar (filter-bar.md): the scope as a segmented
-        control (drawn only while groups are selected, as a cell counting zero is
-        not drawn), a spacer, the cluster (the result count and a capsule with
-        Filters and Columns), and the search capsule. The chips of the filters in
-        force sit on a row of their own after the bar, so the Filters panel hangs
-        under the control row and never below the chips (D117). The server draws
-        the search field open; bulkedit.js folds it to its button on load (D44).
+        The filter bar's place: bulkedit_bar.js draws the family's bar here from data-bar, in place of a
+        skeleton at its height. Without JavaScript no bar comes, as no group does, and the skeleton is not shown.
     }}
-    <div class="local-groupdist-filterbar" data-region="filterbar">
-        {{#hasselected}}
-        <div class="local-groupdist-seg" role="radiogroup" aria-label="{{#str}} scopelabel, local_groupdist {{/str}}"
-             data-region="scope">
-            <span class="local-groupdist-seg-thumb" aria-hidden="true"></span>
-            <button type="button" class="local-groupdist-seg-item" role="radio" data-action="scope" data-scope="selected"
-                    aria-checked="{{^isall}}true{{/isall}}{{#isall}}false{{/isall}}"
-                    tabindex="{{^isall}}0{{/isall}}{{#isall}}-1{{/isall}}">
-                {{#str}} scopeselected, local_groupdist {{/str}} <small>{{selectedcount}}</small>
-            </button>
-            <button type="button" class="local-groupdist-seg-item" role="radio" data-action="scope" data-scope="all"
-                    aria-checked="{{#isall}}true{{/isall}}{{^isall}}false{{/isall}}"
-                    tabindex="{{#isall}}0{{/isall}}{{^isall}}-1{{/isall}}">
-                {{#str}} scopeall, local_groupdist {{/str}} <small>{{allcount}}</small>
-            </button>
-        </div>
-        {{/hasselected}}
-        <span class="local-groupdist-bar-spacer"></span>
-        <div class="local-groupdist-cluster">
-            <span class="local-groupdist-count" data-region="count" aria-live="polite"></span>
-            <div class="local-groupdist-capsule">
-                <button type="button" class="local-groupdist-iconbtn local-groupdist-tip local-groupdist-tip-below"
-                        data-action="filters" id="local-groupdist-filtersbutton" aria-haspopup="dialog" aria-expanded="false"
-                        aria-controls="local-groupdist-filterpanel" aria-label="{{#str}} filtersbutton, local_groupdist {{/str}}"
-                        data-local-groupdist-tip="{{#str}} filtersbutton, local_groupdist {{/str}}">
-                    {{#pix}} i/filter, core {{/pix}}
-                    <span class="local-groupdist-badge" data-region="filtercounter" aria-hidden="true" hidden></span>
-                </button>
-                <div class="local-groupdist-colmenu">
-                    <button type="button" class="local-groupdist-iconbtn local-groupdist-tip local-groupdist-tip-below"
-                            data-action="columnsmenu" id="local-groupdist-columnsbutton" aria-haspopup="menu"
-                            aria-expanded="false" aria-controls="local-groupdist-columnmenu"
-                            aria-label="{{#str}} columnsbutton, local_groupdist {{/str}}"
-                            data-local-groupdist-tip="{{#str}} columnsbutton, local_groupdist {{/str}}">
-                        {{#pix}} columns, local_groupdist {{/pix}}{{#pix}} t/expanded, core {{/pix}}
-                    </button>
-                    <div class="local-groupdist-menu" id="local-groupdist-columnmenu" role="menu"
-                         aria-labelledby="local-groupdist-columnsbutton" data-region="columnmenu" hidden>
-                        {{!
-                            One item per column, a check box of the choice menu: a column
-                            always shown is checked and disabled with "Always shown"; one
-                            the table cannot edit says "Read-only"; a custom field the user
-                            has not seen yet says "New" (D183).
-                        }}
-                        {{#menugroups}}
-                        <div class="local-groupdist-menu-head" id="local-groupdist-colhead-{{id}}" aria-hidden="true">{{heading}}</div>
-                        <div role="group" aria-labelledby="local-groupdist-colhead-{{id}}">
-                            {{#items}}
-                            <button type="button" class="local-groupdist-menu-item" role="menuitemcheckbox" tabindex="-1"
-                                    data-action="togglecol" data-colkey="{{key}}"
-                                    aria-checked="{{#checked}}true{{/checked}}{{^checked}}false{{/checked}}"
-                                    {{#fixed}}aria-disabled="true"{{/fixed}}>
-                                <span class="local-groupdist-menu-box" aria-hidden="true">{{#pix}} i/checked, core {{/pix}}</span>
-                                <span class="local-groupdist-menu-label">{{label}}</span>
-                                {{#fixed}}<span class="local-groupdist-menu-hint">{{#str}} columnalwaysshown, local_groupdist {{/str}}</span>{{/fixed}}
-                                {{^fixed}}
-                                {{#isnew}}<span class="local-groupdist-menu-hint local-groupdist-menu-hint-new">{{#str}} columnnew, local_groupdist {{/str}}</span>{{/isnew}}
-                                {{^isnew}}{{#isname}}<span class="local-groupdist-menu-hint">{{#str}} columnnamehint, local_groupdist {{/str}}</span>{{/isname}}{{/isnew}}
-                                {{^isnew}}{{#readonly}}<span class="local-groupdist-menu-hint">{{#str}} columnreadonly, local_groupdist {{/str}}</span>{{/readonly}}{{/isnew}}
-                                {{/fixed}}
-                            </button>
-                            {{/items}}
-                        </div>
-                        {{/menugroups}}
-                        {{#hassets}}
-                        <div class="local-groupdist-menu-sep" role="separator"></div>
-                        <div class="local-groupdist-menu-head" id="local-groupdist-colhead-sets" aria-hidden="true">
-                            {{#str}} columnheadingsets, local_groupdist {{/str}}
-                        </div>
-                        <div role="group" aria-labelledby="local-groupdist-colhead-sets">
-                            {{#sets}}
-                            <button type="button" class="local-groupdist-menu-item" role="menuitemcheckbox" tabindex="-1"
-                                    data-action="columnset" data-keys="{{keys}}"
-                                    aria-checked="{{#checked}}true{{/checked}}{{^checked}}false{{/checked}}">
-                                <span class="local-groupdist-menu-box" aria-hidden="true">{{#pix}} i/checked, core {{/pix}}</span>
-                                <span class="local-groupdist-menu-label">{{label}}</span>
-                            </button>
-                            {{/sets}}
-                        </div>
-                        {{/hassets}}
-                        <div class="local-groupdist-menu-sep" role="separator"></div>
-                        <button type="button" class="local-groupdist-menu-item" role="menuitem" tabindex="-1" data-action="defaultcolumns"
-                                aria-disabled="{{#isdefault}}true{{/isdefault}}{{^isdefault}}false{{/isdefault}}">
-                            {{#pix}} i/reload, core {{/pix}}
-                            <span class="local-groupdist-menu-label">{{#str}} defaultcolumns, local_groupdist {{/str}}</span>
-                        </button>
-                        <button type="button" class="local-groupdist-menu-item" role="menuitem" tabindex="-1" data-action="resetwidths"
-                                aria-disabled="{{#resetwidthsdisabled}}true{{/resetwidthsdisabled}}{{^resetwidthsdisabled}}false{{/resetwidthsdisabled}}">
-                            {{#pix}} i/reload, core {{/pix}}
-                            <span class="local-groupdist-menu-label">{{#str}} resetwidths, local_groupdist {{/str}}</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="local-groupdist-capsule local-groupdist-search is-open" data-region="searchbox">
-            <button type="button" class="local-groupdist-iconbtn local-groupdist-tip local-groupdist-tip-below local-groupdist-tip-end"
-                    data-action="opensearch" aria-label="{{#str}} searchlabel, local_groupdist {{/str}}"
-                    data-local-groupdist-tip="{{#str}} searchlabel, local_groupdist {{/str}}">{{#pix}} i/search, core {{/pix}}</button>
-            <span class="local-groupdist-search-field" data-region="searchfield">
-                {{#pix}} i/search, core {{/pix}}
-                <input type="search" class="local-groupdist-search-input" data-region="search" autocomplete="off"
-                       aria-label="{{#str}} searchlabel, local_groupdist {{/str}}"
-                       placeholder="{{#str}} searchlabel, local_groupdist {{/str}}">
-                <button type="button" class="local-groupdist-eraser local-groupdist-tip local-groupdist-tip-below local-groupdist-tip-end"
-                        data-action="clearsearch" aria-label="{{#str}} cleartext, local_groupdist {{/str}}"
-                        data-local-groupdist-tip="{{#str}} cleartext, local_groupdist {{/str}}" hidden>{{#pix}} e/clear_formatting, core {{/pix}}</button>
-            </span>
-        </div>
-
-        {{!
-            The Design System's filter panel (filter-panel.md): a popover 22rem wide
-            under the bar's end. It holds a draft of the filters; each option says
-            how many groups it would keep, and "Show N" applies the draft. A
-            single-value facet is a radio group of toggle chips, a multi-value one
-            pressed toggles; Groupings and any facet with more than eight choices
-            is a search above a list of check rows.
-        }}
-        <div class="local-groupdist-fpanel" id="local-groupdist-filterpanel" role="dialog" data-region="filterpanel"
-             aria-label="{{#str}} filtersbutton, local_groupdist {{/str}}" hidden>
-            <div class="local-groupdist-fpanel-body">
-                {{#facets}}
-                <div class="local-groupdist-fpanel-group" data-facet="{{key}}" data-multi="{{#multi}}1{{/multi}}{{^multi}}0{{/multi}}">
-                    <div class="local-groupdist-fpanel-head" id="local-groupdist-facethead-{{key}}" data-region="facetlabel">{{label}}</div>
-                    {{^searchable}}
-                    <div class="local-groupdist-fpanel-opts" role="{{#multi}}group{{/multi}}{{^multi}}radiogroup{{/multi}}"
-                         aria-labelledby="local-groupdist-facethead-{{key}}">
-                        {{#options}}
-                        <button type="button" class="local-groupdist-fpanel-opt" data-action="facetoption" data-value="{{value}}"
-                                {{#multi}}aria-pressed="false"{{/multi}}{{^multi}}role="radio" aria-checked="{{#isany}}true{{/isany}}{{^isany}}false{{/isany}}"
-                                tabindex="{{#isany}}0{{/isany}}{{^isany}}-1{{/isany}}"{{/multi}}>
-                            <span data-region="optionlabel">{{label}}</span>{{^isany}} <small data-region="facetcount"></small>{{/isany}}
-                        </button>
-                        {{/options}}
-                    </div>
-                    {{/searchable}}
-                    {{#searchable}}
-                    <input type="search" class="form-control form-control-sm local-groupdist-fpanel-find" data-region="facetsearch"
-                           autocomplete="off" aria-label="{{searchlabel}}"
-                           placeholder="{{searchlabel}}">
-                    <div class="local-groupdist-fpanel-list" role="group" aria-labelledby="local-groupdist-facethead-{{key}}">
-                        {{#options}}
-                        {{^isany}}
-                        <button type="button" class="local-groupdist-fpanel-row" data-action="facetoption" data-value="{{value}}"
-                                aria-pressed="false">
-                            <span class="local-groupdist-menu-box" aria-hidden="true">{{#pix}} i/checked, core {{/pix}}</span>
-                            <span class="local-groupdist-fpanel-rowlabel" data-region="optionlabel">{{label}}</span>
-                            <small data-region="facetcount"></small>
-                        </button>
-                        {{/isany}}
-                        {{/options}}
-                        <p class="local-groupdist-fpanel-note" data-region="facetnote" hidden></p>
-                    </div>
-                    {{/searchable}}
-                </div>
-                {{/facets}}
-            </div>
-            <div class="local-groupdist-fpanel-foot">
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-action="clearfilters">
-                    {{#str}} filtersclear, local_groupdist {{/str}}
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" data-action="applyfilters" data-region="applyfilters"></button>
-            </div>
-        </div>
+    <div class="local-groupdist-filters" data-region="bar" data-bar="{{bar}}">
+        <div class="local-groupdist-barskeleton" aria-hidden="true"><span></span><span></span></div>
     </div>
-    <div class="local-groupdist-chips" data-region="chips" hidden></div>
 
     {{!
         The status line, one line: the unsaved changes (or that there are none) and

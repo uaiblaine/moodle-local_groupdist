@@ -19,6 +19,7 @@ namespace local_groupdist\output;
 use core_group\customfield\group_handler;
 use local_groupdist\local\bulkedit_columns;
 use local_groupdist\local\bulkedit_widths;
+use local_groupdist\local\dimensionskit\assets;
 use local_groupdist\local\fields;
 use local_groupdist\local\group_rules;
 
@@ -751,14 +752,13 @@ class bulkedit_page implements \renderable, \templatable {
     }
 
     /**
-     * The Filters panel's facets: each with its options, counted by the client
-     * over the rows it loaded. Groupings, whose number the course decides, and
-     * any facet whose options are many are a search above a list of check rows;
-     * a course without groupings has no Groupings facet.
+     * The filters of the bar: each a facet with its options, counted by the client over the rows it loaded. The bar
+     * searches a facet of many options; a course without groupings has no Groupings facet.
      *
      * @param \core\context\course $context The course.
      * @param array $columns Field column descriptors from {@see get_field_columns()}.
-     * @return array List of facets: key, label, multi, searchable, options (value, label, isany), searchlabel.
+     * @return array List of facets: key, label, kind ('single' or 'multi'), options (value, label) and, for
+     *   Groupings, find (label, nomatch: the words of its search).
      */
     protected function facets(\core\context\course $context, array $columns): array {
         $str = fn(string $id, $a = null): string => get_string($id, 'local_groupdist', $a);
@@ -767,16 +767,15 @@ class bulkedit_page implements \renderable, \templatable {
             array_keys($map),
             $map
         );
-        $any = ['' => $str('facetany')];
         $facets = [
-            ['key' => 'seats', 'label' => fields::get_seats_label(), 'multi' => false,
-                'options' => $choices($any + ['notset' => $str('facetnotset'), 'set' => $str('facetset')])],
-            ['key' => 'capacity', 'label' => $str('facetcapacity'), 'multi' => false,
-                'options' => $choices($any + ['over' => $str('facetover'), 'full' => $str('facetfull'),
+            ['key' => 'seats', 'label' => fields::get_seats_label(), 'kind' => 'single',
+                'options' => $choices(['notset' => $str('facetnotset'), 'set' => $str('facetset')])],
+            ['key' => 'capacity', 'label' => $str('facetcapacity'), 'kind' => 'single',
+                'options' => $choices(['over' => $str('facetover'), 'full' => $str('facetfull'),
                     'free' => $str('facetfree')])],
-            ['key' => 'members', 'label' => $str('memberscolumn'), 'multi' => false,
-                'options' => $choices($any + ['empty' => $str('facetempty'), 'with' => $str('facetwithmembers')])],
-            ['key' => 'visibility', 'label' => $str('columnvisibility'), 'multi' => true,
+            ['key' => 'members', 'label' => $str('memberscolumn'), 'kind' => 'single',
+                'options' => $choices(['empty' => $str('facetempty'), 'with' => $str('facetwithmembers')])],
+            ['key' => 'visibility', 'label' => $str('columnvisibility'), 'kind' => 'multi',
                 'options' => $choices(array_combine(
                     group_rules::VISIBILITIES,
                     array_map(fn(int $value): string => self::visibility_label($value), group_rules::VISIBILITIES)
@@ -789,13 +788,15 @@ class bulkedit_page implements \renderable, \templatable {
         \core_collator::asort($groupings, \core_collator::SORT_NATURAL);
         // Without a grouping in the course, "No grouping" holds every group and the search has nothing to find.
         if ($groupings) {
-            $facets[] = ['key' => 'grouping', 'label' => $str('columngroupings'), 'multi' => false,
-                'options' => $choices($any + ['none' => $str('facetnogrouping')] + $groupings)];
+            $facets[] = ['key' => 'grouping', 'label' => $str('columngroupings'), 'kind' => 'single',
+                'options' => $choices(['none' => $str('facetnogrouping')] + $groupings),
+                // The number is the client's to fill: the kit's own placeholder.
+                'find' => ['label' => $str('facetsearchgroupings', '{$a}'), 'nomatch' => $str('facetnomatch')]];
         }
-        $facets[] = ['key' => 'picture', 'label' => $str('columnpicture'), 'multi' => false,
-            'options' => $choices($any + ['with' => $str('facetwithpicture'), 'without' => $str('facetwithoutpicture')])];
-        $facets[] = ['key' => 'changes', 'label' => $str('facetchanges'), 'multi' => false,
-            'options' => $choices($any + ['unsaved' => $str('facetunsaved'), 'refused' => $str('facetrefused')])];
+        $facets[] = ['key' => 'picture', 'label' => $str('columnpicture'), 'kind' => 'single',
+            'options' => $choices(['with' => $str('facetwithpicture'), 'without' => $str('facetwithoutpicture')])];
+        $facets[] = ['key' => 'changes', 'label' => $str('facetchanges'), 'kind' => 'single',
+            'options' => $choices(['unsaved' => $str('facetunsaved'), 'refused' => $str('facetrefused')])];
         foreach ($columns as $column) {
             if ($column['isselect']) {
                 $options = ['0' => $str('facetnotset')];
@@ -807,25 +808,74 @@ class bulkedit_page implements \renderable, \templatable {
             } else {
                 continue;
             }
-            $facets[] = ['key' => $column['key'], 'label' => $column['label'], 'multi' => false,
-                'options' => array_merge($choices($any), $choices($options))];
-        }
-        foreach ($facets as &$facet) {
-            // The Design System's filter panel searches a list longer than eight choices, and Groupings always.
-            $facet['searchable'] = $facet['key'] === 'grouping' || count($facet['options']) > 9;
-            $facet['searchlabel'] = $facet['key'] === 'grouping'
-                ? $str('facetsearchgroupings', count($groupings))
-                : $str('facetsearch', $facet['label']);
-            $facet['options'] = array_map(
-                fn(array $option): array => $option + ['isany' => $option['value'] === ''],
-                $facet['options']
-            );
+            $facets[] = ['key' => $column['key'], 'label' => $column['label'], 'kind' => 'single',
+                'options' => $choices($options)];
         }
         return $facets;
     }
 
     /**
-     * Export the page shell's context: the bar, the Filters panel, the
+     * The filter bar's data, which bulkedit.js hands to the kit and keeps up to date.
+     *
+     * @param array $facets What {@see facets()} answers.
+     * @param array $catalogue The columns' catalogue ({@see bulkedit_columns::catalogue()}).
+     * @param array $choice The user's columns ({@see bulkedit_columns::read()}).
+     * @return array The kit's bar data; each set of columns also names its columns (keys).
+     */
+    protected function bar(array $facets, array $catalogue, array $choice): array {
+        $str = fn(string $id): string => get_string($id, 'local_groupdist');
+        $columns = [];
+        foreach ($catalogue as $column) {
+            $hint = null;
+            if ($column['key'] === 'name') {
+                // Group name adds no column: it makes the name in the first column editable.
+                $hint = $str('columnnamehint');
+            } else if (!$column['fixed'] && !$column['editable']) {
+                $hint = $str('columnreadonly');
+            }
+            $columns[] = [
+                'key' => $column['key'],
+                'label' => $column['label'],
+                'fixed' => $column['fixed'],
+                'isnew' => in_array($column['key'], $choice['new'], true),
+                'hint' => $hint,
+                'heading' => $str($column['core'] ? 'columnheadinggroup' : 'columnheadingfields'),
+            ];
+        }
+        $selected = count($this->groups);
+
+        return [
+            'id' => 'local-groupdist-bar',
+            'label' => $str('barlabel'),
+            'assets' => assets::export(),
+            'words' => ['things' => $str('barthings'), 'thingsOne' => $str('barthing')],
+            'count' => ['total' => null],
+            // Drawn only while groups are selected: "All groups" alone is no choice.
+            'scope' => $selected ? [
+                'label' => $str('scopelabel'),
+                'value' => $this->scope,
+                'cells' => [
+                    ['value' => 'selected', 'label' => $str('scopeselected'), 'count' => $selected],
+                    ['value' => 'all', 'label' => $str('scopeall'), 'count' => $this->allcount],
+                ],
+            ] : null,
+            'facets' => $facets,
+            'values' => (object) [],
+            'columns' => [
+                'catalogue' => $columns,
+                'shown' => $choice['shown'],
+                'sets' => array_map(fn(array $set): array => [
+                    'name' => $set['key'],
+                    'label' => $set['label'],
+                    'keys' => $set['keys'],
+                ], bulkedit_columns::sets($catalogue)),
+            ],
+            'search' => ['value' => '', 'min' => 1, 'placeholder' => $str('searchlabel')],
+        ];
+    }
+
+    /**
+     * Export the page shell's context: the filter bar's data, the
      * heading row, the pager and the selection the client loads the rows of.
      * The rows themselves come from {@see \local_groupdist\external\get_bulkedit_rows},
      * drawn a page at a time through the local_groupdist/bulkedit_row partial.
@@ -851,27 +901,10 @@ class bulkedit_page implements \renderable, \templatable {
         // The row action keeps its width: no minimum marks a column bulkedit.js neither resizes nor stores.
         $widths['actions'] = ['width' => bulkedit_widths::ACTIONS_WIDTH, 'default' => bulkedit_widths::ACTIONS_WIDTH];
         $headings = [];
-        $menucore = [];
-        $menufields = [];
         $knownids = [];
         foreach ($catalogue as $column) {
             if (!$column['core']) {
                 $knownids[] = $column['fieldid'];
-            }
-            $item = [
-                'key' => $column['key'],
-                'label' => $column['label'],
-                'checked' => in_array($column['key'], $shown, true),
-                'fixed' => $column['fixed'],
-                'readonly' => !$column['fixed'] && !$column['editable'],
-                // Group name adds no column: it makes the name in the first column editable.
-                'isname' => $column['key'] === 'name',
-                'isnew' => in_array($column['key'], $choice['new'], true),
-            ];
-            if ($column['core']) {
-                $menucore[] = $item;
-            } else {
-                $menufields[] = $item;
             }
             if (!in_array($column['key'], ['group', 'name', 'idnumber', 'members'], true)) {
                 $field = $byfield[$column['key']] ?? null;
@@ -888,12 +921,6 @@ class bulkedit_page implements \renderable, \templatable {
                 ];
             }
         }
-        $sets = array_map(fn(array $set): array => [
-            'key' => $set['key'],
-            'label' => $set['label'],
-            'keys' => implode(',', $set['keys']),
-            'checked' => $set['keys'] === $shown,
-        ], bulkedit_columns::sets($catalogue));
         $selectedids = array_map(fn(\stdClass $group): int => (int) $group->id, $this->groups);
         // The fields "Set a value..." offers: every column the table draws as an editor for this user.
         $bulkfields = [];
@@ -918,30 +945,20 @@ class bulkedit_page implements \renderable, \templatable {
         return [
             'courseid' => (int) $this->course->id,
             'scope' => $this->scope,
-            'isall' => $this->scope === 'all',
             'selectedids' => implode(',', $selectedids),
-            'selectedcount' => count($selectedids),
-            'hasselected' => (bool) $selectedids,
-            'allcount' => $this->allcount,
             'headings' => $headings,
             'idhidden' => !in_array('idnumber', $shown, true),
             'membershidden' => !in_array('members', $shown, true),
-            'facets' => $this->facets($context, $columns),
+            // Plain JSON, escaped once by the template's double stash; bulkedit.js parses the attribute.
+            'bar' => json_encode($this->bar($this->facets($context, $columns), $catalogue, $choice)),
             'pagesizes' => array_map(fn(int $size): array => [
                 'size' => $size,
                 'selected' => $size === self::DEFAULT_PAGE_SIZE,
             ], self::PAGE_SIZES),
             'pagesize' => self::DEFAULT_PAGE_SIZE,
-            'menugroups' => array_values(array_filter([
-                ['id' => 'core', 'heading' => get_string('columnheadinggroup', 'local_groupdist'), 'items' => $menucore],
-                ['id' => 'fields', 'heading' => get_string('columnheadingfields', 'local_groupdist'), 'items' => $menufields],
-            ], fn(array $group): bool => (bool) $group['items'])),
-            'sets' => $sets,
-            'hassets' => (bool) $sets,
             'bulkfields' => $bulkfields,
             'shown' => implode(',', $shown),
             'defaultkeys' => implode(',', $default),
-            'isdefault' => $choice['isdefault'] || $shown === $default,
             'knownids' => implode(',', $knownids),
             // Plain label, so each legend text is built from it here and printed escaped once.
             'legendnoseatslabel' => get_string('legendnoseats', 'local_groupdist', fields::get_seats_label()),
@@ -954,7 +971,6 @@ class bulkedit_page implements \renderable, \templatable {
             'lockpopover' => self::lock_popover_context(),
             // Plain JSON, escaped once by the template's double stash; bulkedit.js parses the attribute.
             'widths' => json_encode($widths),
-            'resetwidthsdisabled' => !$stored,
             'resizegroup' => get_string('resizecolumn', 'local_groupdist', get_string('group', 'group')),
             'resizeidnumber' => get_string('resizecolumn', 'local_groupdist', get_string('idnumbercolumn', 'local_groupdist')),
             'resizemembers' => get_string('resizecolumn', 'local_groupdist', get_string('memberscolumn', 'local_groupdist')),

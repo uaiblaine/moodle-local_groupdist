@@ -24,3 +24,5 @@
 /docs                 export-ignore
 /mutations            export-ignore
 /phpcs.xml            export-ignore
+/js/esm/build/**/*.dev.js export-ignore
+/js/esm/build/**/*.js.map export-ignore

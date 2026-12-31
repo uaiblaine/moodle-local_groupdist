@@ -197,6 +197,7 @@ export interface Organise {
 /** A link of a menu; icon is a key of the assets' icons. */
 export interface Link {
     label: string;
+    /** Relative, or of http or https: a link of any other scheme is drawn off, leading nowhere. */
     href: string;
     icon?: string;
 }
@@ -245,7 +246,7 @@ export interface Suggestions {
     filters: Suggestion[];
     /** The items a text may name, in the list's order. */
     items?: Suggestion[];
-    /** The heading over the items. */
+    /** The heading over the items; none is drawn when absent. */
     itemsLabel?: string;
     /** A filter was chosen: the text has been emptied, and the search stays open for the next one. */
     onFilter(key: string): void;

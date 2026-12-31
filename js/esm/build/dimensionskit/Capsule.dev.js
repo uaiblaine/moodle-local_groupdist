@@ -46,7 +46,7 @@ const Capsule = /* @__PURE__ */ __name(({
           ...button,
           chevron: ismenu,
           popup: ismenu ? "menu" : "dialog",
-          expanded: layer === name && !button.held,
+          expanded: layer === name,
           controls: `${id}-${name}`,
           onClick: () => setLayer(layer === name ? null : name),
           onKeyDown: (event) => {
@@ -131,7 +131,6 @@ const Capsule = /* @__PURE__ */ __name(({
       Menu,
       {
         ...menu("download", strings.download),
-        open: layer === "download" && !downloadsHeld,
         sections: [{ items: linkItems(downloads, "download") }],
         onClose: closeLayer
       },

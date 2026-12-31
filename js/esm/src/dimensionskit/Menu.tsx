@@ -17,7 +17,8 @@
  * The menus a button of the bar opens: actions and groups of choices, or independent on/off choices.
  *
  * One item holds the tab stop, the chosen one until the arrows move it; an opened menu takes the focus on it. The
- * arrows go through every item of every section and wrap; an item with nothing to do is reached and does nothing.
+ * arrows go through every item of every section and wrap; an item with nothing to do is reached and does nothing. A
+ * link to anything but a page of the web is such an item: the addresses come from the surface's data.
  *
  * Generated copy of local_dimensionskit: change it there and run mdl kit sync, never here.
  *
@@ -46,7 +47,7 @@ export type MenuItem = {
     checked?: boolean,
     disabled?: boolean,
     destructive?: boolean,
-    /** The item is a link to this address. */
+    /** The item is a link to this address, relative or of http or https; one of any other scheme is off. */
     href?: string,
     onSelect?: () => void,
 };
@@ -107,6 +108,20 @@ const menuKeys = (event: KeyboardEvent<HTMLElement>): void => {
     }
 };
 
+/**
+ * Whether an address leads to a page of the web, read as the browser would read it: javascript: and data: do not.
+ *
+ * @param {string} href The address.
+ * @returns {boolean} True for http and https, relative addresses included.
+ */
+const isWebAddress = (href: string): boolean => {
+    try {
+        return ['http:', 'https:'].includes(new URL(href, document.baseURI).protocol);
+    } catch {
+        return false;
+    }
+};
+
 type ItemProps = {
     assets: BarAssets,
     item: MenuItem,
@@ -148,6 +163,8 @@ const Item = ({assets, item, kind, stop, reason, onFocus, onSelect}: ItemProps):
         className: 'local-groupdist-kit-menu-item' + (item.destructive ? ' local-groupdist-kit-menu-item--danger' : ''),
         role: kind,
         tabIndex: stop ? 0 : -1,
+        'aria-disabled': item.disabled ? true : undefined,
+        'aria-describedby': reason,
         onFocus,
         onClick: onSelect,
     };
@@ -156,15 +173,13 @@ const Item = ({assets, item, kind, stop, reason, onFocus, onSelect}: ItemProps):
         <button
             type="button"
             aria-checked={kind === 'menuitem' ? undefined : Boolean(item.checked)}
-            aria-disabled={item.disabled ? true : undefined}
-            aria-describedby={reason}
             {...shared}
         >
             {inside}
         </button>
     ) : (
         // Core underlines every link of a dark page but those of its own menus, which it knows by this class.
-        <a href={item.href} {...shared} className={`${shared.className} dropdown-item`}>{inside}</a>
+        <a href={item.disabled ? undefined : item.href} {...shared} className={`${shared.className} dropdown-item`}>{inside}</a>
     );
 };
 
@@ -174,11 +189,14 @@ const Item = ({assets, item, kind, stop, reason, onFocus, onSelect}: ItemProps):
  * @param {object} props See LayerProps.
  * @returns {object} The menu.
  */
-const Layer = ({assets, id, label, open, sections, onSelect}: LayerProps): ReactElement => {
+const Layer = ({assets, id, label, open, sections: given, onSelect}: LayerProps): ReactElement => {
     const uid = useId();
     const layer = useRef<HTMLDivElement | null>(null);
     const [visited, setVisited] = useState<string | null>(null);
     useRoom(layer, open);
+    const sections = given.map((section) => ({...section, items: section.items.map((item) => (
+        item.href === undefined || isWebAddress(item.href) ? item : {...item, disabled: true}
+    ))}));
     const items = sections.flatMap((section) => section.items);
     const usable = items.filter((item) => !item.disabled);
     const stop = (items.find((item) => item.key === visited)

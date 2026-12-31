@@ -143,8 +143,14 @@ export const SuggestionList = ({assets, id, label, offer, itemsLabel, typed, act
             onMouseDown={(event) => event.preventDefault()}
         >
             {groups.map(({name, head, from, list}) => (
-                <div key={name} role="group" aria-labelledby={`${id}-${name}`}>
-                    <div className="local-groupdist-kit-menu-head" id={`${id}-${name}`} role="presentation">{head}</div>
+                <div
+                    key={name}
+                    role={head ? 'group' : 'presentation'}
+                    aria-labelledby={head ? `${id}-${name}` : undefined}
+                >
+                    {head
+                        ? <div className="local-groupdist-kit-menu-head" id={`${id}-${name}`} role="presentation">{head}</div>
+                        : null}
                     {list.map((suggestion, place) => (
                         <Option
                             key={suggestion.key}

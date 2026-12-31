@@ -130,12 +130,25 @@ const toProps = /* @__PURE__ */ __name(({ scope, favourites, organise, columns, 
     onRemove: /* @__PURE__ */ __name(() => callbacks.onRemoveChip?.(chip.key), "onRemove")
   }))
 }), "toProps");
+const readData = /* @__PURE__ */ __name((element) => {
+  let data = null;
+  let cause;
+  try {
+    data = JSON.parse(element.getAttribute(ATTRIBUTE) ?? "");
+  } catch (error) {
+    cause = error;
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`The filter bar cannot be drawn: ${ATTRIBUTE} does not hold its data.`, { cause });
+  }
+  return data;
+}, "readData");
 const mount = /* @__PURE__ */ __name((element, callbacks) => {
-  let data = JSON.parse(element.getAttribute(ATTRIBUTE) ?? "");
+  let data = readData(element);
   const root = createRoot(element);
   const draw = /* @__PURE__ */ __name(() => root.render(/* @__PURE__ */ jsxDEV(FilterBar, { ...toProps(data, callbacks) }, void 0, false, {
     fileName: "public/local/groupdist/js/esm/src/dimensionskit/mount.tsx",
-    lineNumber: 218,
+    lineNumber: 242,
     columnNumber: 42
   })), "draw");
   draw();

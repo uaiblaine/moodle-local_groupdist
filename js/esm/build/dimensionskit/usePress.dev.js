@@ -20,6 +20,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 import { useCallback, useEffect, useRef } from "react";
 import { hold } from "./pending";
 const CLICK_WAIT = 400;
+const HOLD_MAX = 2e3;
 const usePress = /* @__PURE__ */ __name((key) => {
   const pressed = useRef(false);
   const waiting = useRef(null);
@@ -42,12 +43,16 @@ const usePress = /* @__PURE__ */ __name((key) => {
     const end = /* @__PURE__ */ __name(() => {
       window.clearTimeout(timer);
       pressed.current = false;
-      waiting.current?.();
-      forget();
+      try {
+        waiting.current?.();
+      } finally {
+        forget();
+      }
     }, "end");
     const pointerdown = /* @__PURE__ */ __name(() => {
       window.clearTimeout(timer);
       pressed.current = true;
+      timer = window.setTimeout(end, HOLD_MAX);
     }, "pointerdown");
     const pointerup = /* @__PURE__ */ __name(() => {
       window.clearTimeout(timer);
@@ -63,6 +68,8 @@ const usePress = /* @__PURE__ */ __name((key) => {
     document.addEventListener("click", end, true);
     document.addEventListener("contextmenu", end, true);
     document.addEventListener("pointercancel", end, true);
+    document.addEventListener("dragend", end, true);
+    window.addEventListener("blur", end);
     document.addEventListener("keydown", keydown, true);
     return () => {
       document.removeEventListener("pointerdown", pointerdown, true);
@@ -70,6 +77,8 @@ const usePress = /* @__PURE__ */ __name((key) => {
       document.removeEventListener("click", end, true);
       document.removeEventListener("contextmenu", end, true);
       document.removeEventListener("pointercancel", end, true);
+      document.removeEventListener("dragend", end, true);
+      window.removeEventListener("blur", end);
       document.removeEventListener("keydown", keydown, true);
       window.clearTimeout(timer);
       pressed.current = false;

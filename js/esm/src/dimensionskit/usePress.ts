@@ -40,6 +40,12 @@ import {hold} from './pending';
  */
 const CLICK_WAIT = 400;
 
+/**
+ * How long a press lasts with no release heard, in ms: longer than any press that means a click. A pointer held down,
+ * or one whose release the page never hears of, keeps no change waiting.
+ */
+const HOLD_MAX = 2000;
+
 /** The two things a component does with a press. */
 type Press = {
     /** Run a change now, or once the press in course has ended; the last one given wins. */
@@ -86,8 +92,11 @@ export const usePress = (key: string): Press => {
         const end = (): void => {
             window.clearTimeout(timer);
             pressed.current = false;
-            waiting.current?.();
-            forget();
+            try {
+                waiting.current?.();
+            } finally {
+                forget();
+            }
         };
         /**
          * A press begins.
@@ -97,6 +106,8 @@ export const usePress = (key: string): Press => {
         const pointerdown = (): void => {
             window.clearTimeout(timer);
             pressed.current = true;
+            // The one timer is this press's: its release, its end or the next press takes the bound off.
+            timer = window.setTimeout(end, HOLD_MAX);
         };
         /**
          * The pointer is up: its click is still to come, or never will.
@@ -124,6 +135,11 @@ export const usePress = (key: string): Press => {
         document.addEventListener('click', end, true);
         document.addEventListener('contextmenu', end, true);
         document.addEventListener('pointercancel', end, true);
+        // A link or an image dragged and dropped: no release and no click come, and not every browser cancels the pointer.
+        document.addEventListener('dragend', end, true);
+        // Another window, or a frame, has the reader: a release there is not heard here. Not captured, or it would be the
+        // blur of every element.
+        window.addEventListener('blur', end);
         document.addEventListener('keydown', keydown, true);
 
         return () => {
@@ -132,6 +148,8 @@ export const usePress = (key: string): Press => {
             document.removeEventListener('click', end, true);
             document.removeEventListener('contextmenu', end, true);
             document.removeEventListener('pointercancel', end, true);
+            document.removeEventListener('dragend', end, true);
+            window.removeEventListener('blur', end);
             document.removeEventListener('keydown', keydown, true);
             window.clearTimeout(timer);
             pressed.current = false;

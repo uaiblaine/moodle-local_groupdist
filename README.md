@@ -74,7 +74,7 @@ Below the totals, a sample of each group: its location, a bar of members against
 
 ### Bulk edit groups
 
-![Bulk edit table of the eight lab benches with editable Seats and Location cells](docs/screenshots/bulk-edit.png)
+![Bulk edit table of six groups with the filter panel open: seats, capacity, members, visibility, picture and shift, each option with its count](docs/screenshots/bulk-edit-filters.png)
 
 Seats, location and any other group custom field are edited inline for every selected group, or set for all of them at once. Only the changed cells are saved. *Edit* opens the group's full settings in a modal.
 

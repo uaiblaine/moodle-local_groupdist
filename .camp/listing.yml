@@ -42,7 +42,7 @@ screenshots:
   - path: docs/screenshots/camp/02-preview.png
     caption: "The preview before anything is written: totals, warnings and a sample of members for each group, within its seats"
   - path: docs/screenshots/camp/03-bulk-edit.png
-    caption: "Bulk edit groups: seats, location and other group fields edited inline for every selected group"
+    caption: "Bulk edit groups: seats, location and other group fields edited inline, with a filter bar and a choice of columns"
   - path: docs/screenshots/camp/04-audit-log.png
     caption: "The distribution log: the options and rules of an applied run, and where each participant was placed and why"
   - path: docs/screenshots/camp/05-settings.png

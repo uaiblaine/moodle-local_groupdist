@@ -33,8 +33,26 @@
     "user": "gddemo.t01",
     "theme": "boost",
     "url": "/local/groupdist/bulkedit.php?id=190&groupids=13690,13691,13692,13693,13694,13695",
-    "caption": "Bulk edit groups: seats, location and other group fields edited inline for every selected group",
+    "caption": "Bulk edit groups: seats, location and other group fields edited inline, with a filter bar and a choice of columns",
     "camp": true,
+    "viewport": "1440x1100"
+  },
+  {
+    "name": "bulk-edit-filters",
+    "user": "gddemo.t01",
+    "theme": "boost",
+    "url": "/local/groupdist/bulkedit.php?id=190&groupids=13690,13691,13692,13693,13694,13695",
+    "actions": [
+      {
+        "wait-for": "[data-region=\"local-groupdist-kit-bar\"] button[aria-label^=\"Filters\"]"
+      },
+      {
+        "click": "[data-region=\"local-groupdist-kit-bar\"] button[aria-label^=\"Filters\"]"
+      },
+      {
+        "wait": 600
+      }
+    ],
     "viewport": "1440x1100"
   },
   {
